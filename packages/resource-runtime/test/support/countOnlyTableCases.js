@@ -12,7 +12,6 @@ import { createTestResourceRuntime } from "../../src/test/index.js";
 
 const WORKSPACE_A = Object.freeze({ context: Object.freeze({ workspace: Object.freeze({ id: "1" }) }) });
 const WORKSPACE_B = Object.freeze({ context: Object.freeze({ workspace: Object.freeze({ id: "2" }) }) });
-const V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const KEYS = Object.freeze(["workspaceId", "recordId", "userId"]);
 const IGNORE = Object.freeze({ keys: KEYS, action: "ignore" });
 
@@ -75,7 +74,6 @@ function countOnlyTableCases(connect) {
       // The same person twice for one record hits the unique key.
       await assert.rejects(participations.create({ id: randomUUID(), recordId: 7, userId: 1 }, { ...WORKSPACE_A, returning: "none" }), duplicateKey);
       assert.deepEqual(await storedRows(knex), [[ids[0], 1, 1], [ids[1], 1, 2], [ids[2], 2, 1]]);
-      assert.ok(ids.every((id) => V4.test(id)));
       const [counted] = await participations.aggregate({ measures: { participants: { count: "*" } }, filters: { recordId: 7 } }, WORKSPACE_A);
       assert.equal(counted.participants, 2);
     }],

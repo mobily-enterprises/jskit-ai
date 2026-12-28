@@ -3,7 +3,7 @@ import test from "node:test";
 import { createSchema } from "json-rest-schema";
 import { composeSchemaDefinitions } from "./composeSchemaDefinitions.js";
 
-test("composeSchemaDefinitions merges multiple schema definitions into one contract", () => {
+test("composeSchemaDefinitions merges multiple schema definitions into one contract, in patch mode when every child is patch and no mode is given", () => {
   const params = {
     schema: createSchema({
       workspaceSlug: {
@@ -98,33 +98,6 @@ test("composeSchemaDefinitions rejects duplicate fields", () => {
     }),
     /test\.compose cannot compose duplicate field "recordId"/
   );
-});
-
-test("composeSchemaDefinitions defaults to patch when all child definitions use patch mode", () => {
-  const params = {
-    schema: createSchema({
-      workspaceSlug: {
-        type: "string",
-        required: true,
-        minLength: 1
-      }
-    }),
-    mode: "patch"
-  };
-  const query = {
-    schema: createSchema({
-      q: {
-        type: "string",
-        required: false,
-        minLength: 1
-      }
-    }),
-    mode: "patch"
-  };
-
-  const definition = composeSchemaDefinitions([params, query], { context: "test.compose" });
-
-  assert.equal(definition.mode, "patch");
 });
 
 test("composeSchemaDefinitions requires an explicit mode when child definitions are not all patch", () => {

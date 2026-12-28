@@ -54,13 +54,14 @@ test("Firecrawl searches and imports bounded crawl pages without leaking the key
   const before = requests.length;
   for (const next of ["https://evil.example/v2/crawl/job-one", "https://api.firecrawl.dev/v2/crawl/another", "https://key@api.firecrawl.dev/v2/crawl/job-one"]) await assert.rejects(invoke("crawls.get", { id: job.id, next }), { code: "connector_input_invalid", statusCode: 422 });
   for (const input of [{ url: "https://example.com" }, { url: "file:///secret", limit: 1 }, { url: "https://user:pass@example.com", limit: 1 }, { url: "https://example.com", limit: 1001 }]) await assert.rejects(invoke("crawls.start", input), { code: "connector_input_invalid" });
-  deny = true; await assert.rejects(invoke("pages.search", { query: "docs" })); deny = false;
+  deny = true; await assert.rejects(invoke("pages.search", { query: "docs" }), { message: "denied" }); deny = false;
   assert.equal(requests.length, before);
   malformed = true; await assert.rejects(invoke("crawls.get", { id: job.id }), { code: "connector_response_invalid" }); malformed = false;
   for (const [httpStatus, code] of [[403, "connector_permission_denied"], [429, "connector_rate_limited"], [500, "connector_provider_failed"]]) { status = httpStatus; await assert.rejects(invoke("crawls.start", { url: "https://example.com", limit: 1 }), { code }); }
-  status = 200; fail = true; const failedBefore = requests.length; await assert.rejects(invoke("crawls.start", { url: "https://example.com", limit: 1 })); assert.equal(requests.length, failedBefore + 1); fail = false;
+  status = 200; fail = true; const failedBefore = requests.length;
+  await assert.rejects(invoke("crawls.start", { url: "https://example.com", limit: 1 }), { code: "connector_provider_failed" }); assert.equal(requests.length, failedBefore + 1); fail = false;
   key = "rotated-key"; await service.connectApiKey(owner);
   await service.disconnect(owner); const disconnected = requests.length;
-  await assert.rejects(invoke("pages.search", { query: "docs" })); assert.equal(requests.length, disconnected);
+  await assert.rejects(invoke("pages.search", { query: "docs" }), { code: "connector_reconnect_required" }); assert.equal(requests.length, disconnected);
   await service.connectApiKey(owner); assert.equal((await invoke("credits.read")).data.remainingCredits, 0);
 });

@@ -127,6 +127,7 @@ test("specialized settings and invite operations expose canonical validators", (
 
   for (const { label, operation } of operationSpecs) {
     assert.equal(typeof operation?.method, "string", `${label}.method must exist.`);
+    assert.equal(typeof operation?.messages, "object", `${label}.messages must be an object.`);
     assert.equal(
       typeof resolveSchemaTransportSchemaDefinition(operation?.output, {
         context: `${label}.output`,

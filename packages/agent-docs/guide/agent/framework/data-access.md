@@ -2109,10 +2109,18 @@ A test of the routes themselves boots the application's server and signs
 people in over `app.inject`. Keep one cookie jar per person and send the
 session's `csrfToken` as `csrf-token` with every write. The session answer
 carries no user id, so the test finds each person by email
-(`users.profiles.findByEmail(email)`).
+(`users.profiles.findByEmail(email)`). The server gets a test-only
+environment: the settings the run gives the file, such as `APP_ENV=test` and
+its database, and the test's own. A route test never loads `.env` or spreads
+the shell's whole environment, which may hold a development environment's real
+keys.
 
 ```js
-const app = await createServer({ runtimeEnv: { ...resolveRuntimeEnv(), AUTH_LOCAL_EMAIL_CONFIRMATION: "false" } });
+const RUN_SETTINGS = ["APP_ENV", "LOG_LEVEL", "DB_CLIENT", "DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD"];
+const runtimeEnv = Object.fromEntries(
+  RUN_SETTINGS.filter((key) => process.env[key] !== undefined).map((key) => [key, process.env[key]])
+);
+const app = await createServer({ runtimeEnv: { ...runtimeEnv, AUTH_LOCAL_EMAIL_CONFIRMATION: "false" } });
 
 async function signUp(email, password) {
   const cookies = new Map();

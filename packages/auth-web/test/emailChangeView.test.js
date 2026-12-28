@@ -27,10 +27,10 @@ const renderer = createRenderer({
   }
 });
 
-function createJsonResponse(payload = {}) {
+function createJsonResponse(payload = {}, status = 200) {
   return {
-    ok: true,
-    status: 200,
+    ok: status < 400,
+    status,
     headers: {
       get: (name) => (String(name || "").toLowerCase() === "content-type" ? "application/json" : null)
     },
@@ -42,10 +42,10 @@ function createJsonResponse(payload = {}) {
 // Opens the email change page with a link whose confirmation the server answers with `answer`, and gives what the
 // page says once it is done, and where its Continue goes. `placementContext` is the app's placement, when it has one;
 // `options` are the view's own.
-async function openLink(t, answer, { placementContext = null, options } = {}) {
+async function openLink(t, answer, { placementContext = null, options, href = "https://example.com/auth/email-change?token=link-token", answerStatus = 200, asked = [] } = {}) {
   const originalWindow = globalThis.window;
   globalThis.window = {
-    location: { href: "https://example.com/auth/email-change?token=link-token", origin: "https://example.com", pathname: "/auth/email-change" },
+    location: { href, origin: "https://example.com", pathname: "/auth/email-change" },
     history: { state: null, replaceState() {} }
   };
   t.after(() => {
@@ -53,8 +53,12 @@ async function openLink(t, answer, { placementContext = null, options } = {}) {
     else globalThis.window = originalWindow;
     clearAuthCsrfTokenCache();
   });
-  t.mock.method(globalThis, "fetch", async (url) =>
-    createJsonResponse(String(url).endsWith("/confirm") ? answer : { ok: true, authenticated: false, csrfToken: "csrf" }));
+  t.mock.method(globalThis, "fetch", async (url) => {
+    asked.push(String(url));
+    return String(url).endsWith("/confirm")
+      ? createJsonResponse(answer, answerStatus)
+      : createJsonResponse({ ok: true, authenticated: false, csrfToken: "csrf" });
+  });
 
   let view = null;
   const app = renderer.createApp(
@@ -90,6 +94,19 @@ test("an email change link's page says the account's email is now the new one", 
 test("an address confirmation link's page says the address is confirmed", async (t) => {
   assert.deepEqual(await openLink(t, { ok: true, email: "ada@example.com", confirmed: true }),
     { status: "done", message: "Your email address ada@example.com is confirmed.", continueTo: "/" });
+});
+
+test("a page opened without a link's token asks nothing and says to open it from the email", async (t) => {
+  const asked = [];
+  assert.deepEqual(await openLink(t, { ok: true, email: "new@example.com" }, { href: "https://example.com/auth/email-change", asked }),
+    { status: "error", message: "Open this page from the link in the email.", continueTo: "/" });
+  assert.deepEqual(asked, []);
+});
+
+test("a link the server refuses shows the server's reason", async (t) => {
+  const refusal = { error: "This email change link has expired or was already used." };
+  assert.deepEqual(await openLink(t, refusal, { answerStatus: 400 }),
+    { status: "error", message: "This email change link has expired or was already used.", continueTo: "/" });
 });
 
 const APP_ON_HOME_SURFACE = Object.freeze({

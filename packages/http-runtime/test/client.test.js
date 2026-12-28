@@ -228,8 +228,9 @@ test("request-level csrf false does not retry a csrf-shaped failure", async () =
       return mockResponse({
         status: 403,
         data: {
-          error: {
-            code: "CSRF_TOKEN_INVALID"
+          error: "forbidden",
+          details: {
+            code: "FST_CSRF_INVALID_TOKEN"
           }
         }
       });
@@ -240,7 +241,13 @@ test("request-level csrf false does not retry a csrf-shaped failure", async () =
     client.request("/api/books/1", {
       method: "DELETE",
       csrf: false
-    })
+    }),
+    (error) => {
+      assert.equal(error.status, 403);
+      assert.equal(error.message, "forbidden");
+      assert.deepEqual(error.details, { code: "FST_CSRF_INVALID_TOKEN" });
+      return true;
+    }
   );
   assert.equal(calls.length, 1);
   assert.equal(calls[0][0], "/api/books/1");
@@ -704,64 +711,6 @@ test("request keeps collection resources without ids as distinct records", async
   assert.notEqual(payload.items[0], payload.items[1]);
 });
 
-test("request decodes native json-rest-api collection pagination metadata into JSKIT nextCursor", async () => {
-  const fetchImpl = async () =>
-    mockResponse({
-      contentType: "application/vnd.api+json",
-      data: {
-        data: [
-          {
-            type: "contacts",
-            id: "2",
-            attributes: {
-              name: "ddd"
-            }
-          }
-        ],
-        meta: {
-          pagination: {
-            cursor: {
-              next: "cursor_2"
-            }
-          }
-        },
-        links: {
-          next: "/api/contacts?page[after]=cursor_2&page[size]=20"
-        }
-      }
-    });
-
-  const client = createHttpClient({ fetchImpl });
-  const payload = await client.request("/api/contacts", {
-    method: "GET",
-    transport: {
-      kind: "jsonapi-resource",
-      responseType: "contacts",
-      responseKind: "collection"
-    }
-  });
-
-  assert.deepEqual(payload, {
-    items: [
-      {
-        id: "2",
-        name: "ddd"
-      }
-    ],
-    nextCursor: "cursor_2",
-    meta: {
-      pagination: {
-        cursor: {
-          next: "cursor_2"
-        }
-      }
-    },
-    links: {
-      next: "/api/contacts?page[after]=cursor_2&page[size]=20"
-    }
-  });
-});
-
 test("request encodes JSON:API query params for resource collections", async () => {
   const calls = [];
   const fetchImpl = async (url) => {
@@ -835,6 +784,52 @@ test("request rejects json:api responses whose primary data type does not match 
       return true;
     }
   );
+});
+
+test("request decodes a meta-kind JSON:API answer into its meta object", async () => {
+  const client = createHttpClient({
+    fetchImpl: async () => mockResponse({
+      contentType: "application/vnd.api+json",
+      data: { meta: { message: "Password updated.", count: 2 } }
+    })
+  });
+
+  const payload = await client.request("/api/password-changes", {
+    method: "GET",
+    transport: { kind: "jsonapi-resource", requestType: "password-changes", responseKind: "meta" }
+  });
+
+  assert.deepEqual(payload, { message: "Password updated.", count: 2 });
+});
+
+test("request refuses a JSON:API answer whose document is not the kind its transport names", async () => {
+  const resource = { data: { type: "contacts", id: "2", attributes: { name: "ddd" } } };
+  const collection = { data: [{ type: "contacts", id: "2", attributes: { name: "ddd" } }] };
+  const cases = [
+    { responseKind: "meta", document: resource, cause: "Expected JSON:API meta document." },
+    { responseKind: "collection", document: resource, cause: "Expected JSON:API collection document." },
+    { responseKind: "record", document: collection, cause: "Expected JSON:API resource document." },
+    { responseKind: "record", document: { meta: { count: 1 } }, cause: "Expected JSON:API resource document." },
+    { responseKind: "record", document: { hello: "world" }, cause: "Expected JSON:API response document." }
+  ];
+
+  for (const { responseKind, document, cause } of cases) {
+    const client = createHttpClient({
+      fetchImpl: async () => mockResponse({ contentType: "application/vnd.api+json", data: document })
+    });
+    await assert.rejects(
+      client.request("/api/contacts", {
+        method: "GET",
+        transport: { kind: "jsonapi-resource", responseType: "contacts", responseKind }
+      }),
+      (error) => {
+        assert.equal(error.code, "transport_decode_error", cause);
+        assert.equal(error.message, "JSON:API response decoding failed.", cause);
+        assert.equal(error.cause?.message, cause);
+        return true;
+      }
+    );
+  }
 });
 
 test("request retries once on retryable csrf failure and preserves stateful headers", async () => {

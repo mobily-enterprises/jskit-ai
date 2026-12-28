@@ -4,7 +4,6 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
 const options = { tag: "@auth-web-browser-integration" };
-test.describe.configure({ timeout: 120_000 });
 const PHONE = { width: 390, height: 844 };
 const SESSION = {
   authenticated: true,
@@ -40,8 +39,6 @@ function refused(status, code, message) {
  */
 async function openApp(page, routes) {
   await page.setViewportSize(PHONE);
-  page.setDefaultTimeout(15_000);
-  page.setDefaultNavigationTimeout(60_000);
   const api = { requests: [], unexpected: [], errors: [], page };
   page.on("pageerror", (error) => api.errors.push(error.message));
   await page.route("**/api/**", async (route) => {

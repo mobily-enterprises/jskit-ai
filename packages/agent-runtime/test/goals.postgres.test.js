@@ -135,11 +135,9 @@ test("a job stops at its cost limit and says so", { skip: OTHER_DATABASE }, asyn
   assert.match(recorded.at(-1).detail, /cost limit \(\$0.5\)/u);
 });
 
-test("a reply running in the conversation goes first; the round waits, and an error pauses the goal", { skip: OTHER_DATABASE }, async (context) => {
-  let fail = false;
+test("a reply running in the conversation goes first, and the round waits for it", { skip: OTHER_DATABASE }, async (context) => {
   const { knex, runs, goals, goalOf, prompts } = await setup(context, async (tools, prompt) => {
     if (!prompt) return tools.createGoal.execute({ objective: "Wait your turn." });
-    if (fail) throw new Error("the model is unavailable");
     return tools.updateGoal.execute({ action: "complete" });
   });
   await goals.operationsFor({ conversation_id: 1 }, { human: true }).create("Wait your turn.");
@@ -158,15 +156,7 @@ test("a reply running in the conversation goes first; the round waits, and an er
   await goals.runDue();
   assert.equal((await goalOf()).status, "complete");
   assert.equal(prompts.length, 1);
-
-  fail = true;
-  await goals.operationsFor({ conversation_id: 3 }, { human: true }).create("Fails.");
-  await goals.afterTurn(3);
-  await goals.runDue();
-  const failed = await goalOf(3);
-  assert.equal(failed.status, "paused", "an error stops the rounds");
-  assert.equal(failed.reason, "the model is unavailable");
-  assert.equal(await runs.saved(3), undefined, "and frees the conversation");
+  // An error in a round pauses the goal: goals.characterization.postgres.test.js proves it.
 });
 
 // A round that cannot start (its goal row cannot be written) stops renewing its lease and frees the

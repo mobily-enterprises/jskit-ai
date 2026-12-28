@@ -156,8 +156,10 @@ dependencies, not dependencies of the connector runtime.
 Copy the `example/formats` directory to an isolated working directory, run
 `npm ci --ignore-scripts`, then `npm test`. This exercises only the format
 libraries; it does not generate or launch an application or contact AWS.
-The repository's checks (`npm run verify`) do not run it, so run it by hand
-after changing the example or upgrading one of its pinned libraries.
+JSKIT's CI runs it the same way, in the `verify` job's "Test the AWS storage
+format example" step (`.github/workflows/verify.yml`), on each Node version;
+`npm run verify` does not, so run it by hand after changing the example or
+upgrading one of its pinned libraries.
 An existing application can instead install the listed libraries using its
 normal dependency workflow and adapt `data-formats.js` into its own server code.
 

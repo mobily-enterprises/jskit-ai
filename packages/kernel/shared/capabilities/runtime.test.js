@@ -186,6 +186,73 @@ test("failed startup shuts down initialized providers and normal shutdown is ide
   assert.deepEqual(await healthyRuntime.shutdown(), []);
 });
 
+test("capability runtime refuses bad inputs, a capability supplied twice and a provider requiring its own capability", () => {
+  const envProvider = defineProvider({ id: "feature.env", provides: { env: "runtime.env" }, setup: () => ({ env: {} }) });
+  const selfProvider = defineProvider({
+    id: "feature.self",
+    requires: { self: "feature.self" },
+    provides: { value: "feature.self" },
+    setup: () => ({ value: true })
+  });
+  for (const [options, name, message] of [
+    [{ inputs: ["runtime.env"] }, "TypeError", "Capability runtime inputs must be an object keyed by capability id."],
+    [{ inputs: "runtime.env" }, "TypeError", "Capability runtime inputs must be an object keyed by capability id."],
+    [
+      { inputs: { "runtime.env": {} }, providers: [envProvider] },
+      "Error",
+      'Capability "runtime.env" is supplied both as a runtime input and by feature.env.'
+    ],
+    [{ providers: [selfProvider] }, "Error", 'Provider "feature.self" cannot require capability "feature.self" that it provides.']
+  ]) {
+    assert.throws(() => createCapabilityRuntime(options), { name, message });
+  }
+});
+
+test("capability runtime starts once, from created only, and shuts down only once started", async () => {
+  const started = createCapabilityRuntime({ providers: [shutdownProvider("feature.plain")] });
+  await assert.rejects(started.shutdown(), { message: 'Capability runtime cannot shut down from state "created".' });
+  await started.start();
+  await assert.rejects(started.start(), { message: 'Capability runtime cannot start from state "started".' });
+  await started.shutdown();
+  await assert.rejects(started.start(), { message: 'Capability runtime cannot start from state "stopped".' });
+
+  const failed = createCapabilityRuntime({ providers: [defineProvider({ id: "feature.broken", setup() { throw new Error("setup failed"); } })] });
+  await assert.rejects(failed.start(), { message: "setup failed" });
+  await assert.rejects(failed.start(), { message: 'Capability runtime cannot start from state "failed".' });
+  await assert.rejects(failed.shutdown(), { message: 'Capability runtime cannot shut down from state "failed".' });
+});
+
+test("a failed startup whose cleanup also fails throws both failures together", async () => {
+  const setupError = new Error("setup failed");
+  const runtime = createCapabilityRuntime({ providers: [
+    defineProvider({
+      id: "feature.first",
+      provides: { first: "feature.first" },
+      setup: () => ({ first: true }),
+      shutdown() {
+        throw new Error("close failed");
+      }
+    }),
+    defineProvider({
+      id: "feature.failing",
+      requires: { first: "feature.first" },
+      setup() {
+        throw setupError;
+      }
+    })
+  ] });
+
+  const error = await runtime.start().then(() => assert.fail("start() should fail"), (thrown) => thrown);
+  assert.ok(error instanceof AggregateError);
+  assert.equal(error.message, "Capability runtime startup failed and cleanup also failed.");
+  assert.equal(error.cause, setupError);
+  assert.equal(error.errors[0], setupError);
+  assert.ok(error.errors[1] instanceof AggregateError);
+  assert.equal(error.errors[1].message, "Capability runtime shutdown failed: feature.first.");
+  assert.deepEqual(error.errors[1].errors.map(({ message }) => message), ['Provider "feature.first" shutdown failed: close failed']);
+  assert.equal(runtime.diagnostics().lifecycleState, "failed");
+});
+
 // What reading a late requirement throws before every provider has booted.
 function readTooEarly(providerId, localName, capabilityId) {
   return {
@@ -395,8 +462,7 @@ test("diagnostics name the provider whose shutdown is still running and how long
     { id: "feature.b-quick", status: "stopped" },
     { id: "feature.a-slow", status: "stopping" }
   ], "providers without a shutdown hook are not listed");
-  assert.ok(pending.every(({ durationMs }) => Number.isInteger(durationMs) && durationMs >= 0));
-  assert.equal(pending[1].durationMs, 30, "the pending provider reports its elapsed time");
+  assert.deepEqual(pending.map(({ durationMs }) => durationMs), [0, 30], "the pending provider reports its elapsed time");
 
   held.resolve();
   assert.deepEqual(await stopping, ["feature.c-plain", "feature.b-quick", "feature.a-slow"]);

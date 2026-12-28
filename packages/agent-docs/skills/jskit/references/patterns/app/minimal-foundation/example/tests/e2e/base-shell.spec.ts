@@ -6,18 +6,17 @@ const VIEWPORTS = Object.freeze([
   Object.freeze({ name: "expanded", width: 1280, height: 900 })
 ]);
 
-test.describe("application responsive smoke", () => {
-  for (const viewport of VIEWPORTS) {
-    test(`${viewport.name} home route renders without horizontal overflow`, async ({ page }) => {
-      await page.setViewportSize(viewport);
-      await page.goto("/home");
-      await expect(page.getByText("Recent work, saved records, and next actions will appear here once this app has data.")).toBeVisible();
+// The page loads and shows its text once; only the overflow depends on the width, so only it repeats at each one.
+test("home route renders its empty state without horizontal overflow at every width", async ({ page }) => {
+  await page.goto("/home");
+  await expect(page.getByText("Recent work, saved records, and next actions will appear here once this app has data.")).toBeVisible();
 
-      const dimensions = await page.evaluate(() => ({
-        clientWidth: document.documentElement.clientWidth,
-        scrollWidth: document.documentElement.scrollWidth
-      }));
-      expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth + 1);
-    });
+  for (const viewport of VIEWPORTS) {
+    await page.setViewportSize(viewport);
+    const dimensions = await page.evaluate(() => ({
+      clientWidth: document.documentElement.clientWidth,
+      scrollWidth: document.documentElement.scrollWidth
+    }));
+    expect(dimensions.scrollWidth, viewport.name).toBeLessThanOrEqual(dimensions.clientWidth + 1);
   }
 });

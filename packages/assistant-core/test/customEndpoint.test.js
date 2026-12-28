@@ -161,6 +161,35 @@ test("the connection check names the fix for each failure", async (t) => {
   await rejects({ engineId: "codex", baseUrl: `http://127.0.0.1:${redirect.address().port}/v1` }, "custom_endpoint_unreachable", /Nothing answers/u);
 });
 
+test("the connection check refuses a 200 answer that is not a usable answer on the engine's own API", async () => {
+  const unusable = {
+    codex: [{ error: "ok" }, { id: "resp_1", output: [], status: "failed" }, { id: "resp_1", status: "completed" }, recorded.chatCompletion],
+    claude: [{ error: "ok" }, { id: "msg_1", type: "error", content: [] }, { id: "msg_1", type: "message" }, recorded.response],
+    opencode: [{ error: "ok" }, { id: "chat_1", choices: [] }, { choices: [{ index: 0 }] }, recorded.messages]
+  };
+  const names = { codex: "Responses API", claude: "Anthropic Messages API", opencode: "Chat Completions API" };
+  const hints = {
+    codex: "Codex needs an OpenAI Responses-compatible base URL, which usually ends in /v1.",
+    claude: "Claude Code needs an Anthropic-compatible base URL without /v1.",
+    opencode: "OpenCode needs an OpenAI-compatible base URL, which usually ends in /v1."
+  };
+  for (const [engineId, bodies] of Object.entries(unusable)) {
+    for (const body of [...bodies, "not json"]) {
+      const fetchImpl = async () => new Response(typeof body === "string" ? body : JSON.stringify(body), { status: 200 });
+      await assert.rejects(verifyCustomEndpoint({ engineId, baseUrl: "http://models.test/v1/", model: MODEL, fetchImpl }), (error) => {
+        assert.equal(error.code, "custom_endpoint_answer_unusable");
+        assert.equal(error.message, `The server at http://models.test/v1 did not return a usable ${names[engineId]} answer. ${hints[engineId]}`);
+        return true;
+      }, `${engineId}: ${JSON.stringify(body)}`);
+    }
+  }
+  const usable = { codex: recorded.response, claude: recorded.messages, opencode: recorded.chatCompletion };
+  for (const [engineId, body] of Object.entries(usable)) {
+    await verifyCustomEndpoint({ engineId, baseUrl: "http://models.test/v1", model: MODEL,
+      fetchImpl: async () => new Response(JSON.stringify(body), { status: 200 }) });
+  }
+});
+
 test("the Codex history adapter routes a custom endpoint to the base URL its thread names, in any runtime", async (t) => {
   const calls = [];
   const adapter = await startCodexHistoryAdapter({ token: randomUUID(),

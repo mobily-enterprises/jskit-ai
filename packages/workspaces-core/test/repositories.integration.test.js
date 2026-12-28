@@ -321,6 +321,36 @@ describe(`users and workspaces repositories on migrated ${databaseLabel}`, () =>
     );
   });
 
+  test("hasActiveMembership answers whether a user is active in any workspace in one statement with a limit, however many memberships it has", async () => {
+    const owner = await createProfile("Owner");
+    const none = await createProfile("None");
+    const one = await createProfile("One");
+    const left = await createProfile("Left");
+    const ids = await insertWorkspaces(40, owner.id);
+    await memberships.addMember({ workspaceId: ids[0], userId: one.id });
+    await memberships.addMember({ workspaceId: ids[0], userId: left.id });
+    await memberships.upsertMembership(ids[0], left.id, { status: "removed" });
+    for (const workspaceId of ids) await memberships.addMember({ workspaceId, userId: owner.id });
+
+    for (const [label, userId, expected] of [
+      ["no membership", none.id, false],
+      ["one active membership", one.id, true],
+      ["40 active memberships", owner.id, true],
+      ["only a removed membership", left.id, false]
+    ]) {
+      const asked = await statementsOf(() => memberships.hasActiveMembership(userId));
+      assert.equal(asked.result, expected, label);
+      assert.equal(asked.statements, 1, `${label}: ${asked.sql.join(" | ")}`);
+      // The limit bounds the read: without it, 40 memberships would all be read to answer one yes.
+      assert.match(asked.sql[0], /\blimit\b/iu, `${label}: the read is bounded`);
+    }
+    for (const invalid of [null, "", "not-an-id"]) {
+      const asked = await statementsOf(() => memberships.hasActiveMembership(invalid));
+      assert.equal(asked.result, false, `${String(invalid)} is no user id`);
+      assert.equal(asked.statements, 0, `${String(invalid)} is refused before any statement`);
+    }
+  });
+
   // The system context of a test job that walks every workspace.
   const walkContext = () => runtime.declareSystemScope("test.workspace-walk", "walk every workspace")("list every workspace a page at a time");
 

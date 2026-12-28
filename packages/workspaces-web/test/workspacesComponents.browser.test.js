@@ -242,7 +242,7 @@ async function checkInvitesSection(page, viewport) {
   bootstrapGate = null;
   await page.waitForURL((url) => url.pathname === "/w/orbit");
   await page.getByText("Opened orbit", { exact: true }).waitFor();
-  assert.deepEqual(await page.locator(".fixture-feedback li").allTextContents(), ["success: Invitation refused."]);
+  assert.deepEqual(await page.getByRole("list", { name: "Feedback", exact: true }).getByRole("listitem").allTextContents(), ["success: Invitation refused."]);
 
   // Nothing pending.
   await page.goto("/account");
@@ -260,9 +260,8 @@ async function checkInvitesSection(page, viewport) {
 const options = { tag: "@workspaces-web-components-browser" };
 test.use({ fixtureApp: { fixtureRoot: fileURLToPath(new URL("../fixtures/workspaces-components/", import.meta.url)) } });
 
-// Each check at each width is a test of its own, within the time limit the checks had together.
+// Each check at each width is a test of its own.
 test.describe("The workspace selector and the account invitations work in a real browser", () => {
-  test.describe.configure({ timeout: 240_000 });
   for (const [name, check] of [
     ["the selector lists the workspaces, marks the current one and opens the chosen one", checkWorkspaceSelector],
     ["the invitations load, list, refuse and join through the redeem endpoint", checkInvitesSection]

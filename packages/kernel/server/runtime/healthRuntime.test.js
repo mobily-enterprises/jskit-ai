@@ -33,7 +33,11 @@ test("health passes with no checks, and fails when one check fails, without its 
   assert.match(warnings[0].fields.err.message, /ECONNREFUSED/u);
 });
 
-test("a check that hangs fails after the timeout, and calls during a run share it", async () => {
+/** Lets every pending promise callback run; setImmediate is not one of the mocked timers. */
+const flushPromises = () => new Promise((resolve) => setImmediate(resolve));
+
+test("a check that hangs fails after the timeout, and calls during a run share it", async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
   const { logger, warnings } = createRecordingLogger();
   const health = createHealthRuntime({ logger, timeoutMs: 30 });
   let runs = 0;
@@ -41,15 +45,20 @@ test("a check that hangs fails after the timeout, and calls during a run share i
     runs += 1;
     return new Promise(() => {});
   });
-  const started = Date.now();
-  const results = await Promise.all([health.check(), health.check(), health.check()]);
-  assert.ok(Date.now() - started < 1000);
-  assert.deepEqual(results.map((result) => result.ok), [false, false, false]);
+  const results = Promise.all([health.check(), health.check(), health.check()]);
+  context.mock.timers.tick(29);
+  await flushPromises();
+  assert.deepEqual(warnings, [], "the check still has 1 ms to answer");
+  context.mock.timers.tick(1);
+  assert.deepEqual((await results).map((result) => result.ok), [false, false, false]);
   assert.equal(runs, 1);
-  assert.equal(warnings[0].message, "Health check timed out.");
+  assert.deepEqual(warnings.map(({ fields, message }) => ({ fields, message })), [
+    { fields: { healthCheck: "database", timeoutMs: 30 }, message: "Health check timed out." }
+  ]);
 });
 
-test("a check that timed out is not started again while it still runs, and runs again once it settles", async () => {
+test("a check that timed out is not started again while it still runs, and runs again once it settles", async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
   const { logger, warnings } = createRecordingLogger();
   const health = createHealthRuntime({ logger, timeoutMs: 30 });
   let runs = 0;
@@ -60,15 +69,17 @@ test("a check that timed out is not started again while it still runs, and runs 
       settle = resolve;
     });
   });
-  assert.equal((await health.check()).ok, false);
+  const first = health.check();
+  context.mock.timers.tick(30);
+  assert.equal((await first).ok, false);
   assert.equal((await health.check()).ok, false);
   assert.equal(runs, 1, "the hung run is still the only one");
   assert.deepEqual(warnings.map(({ message }) => message), ["Health check timed out.", "Health check is still running."]);
 
   settle();
-  await new Promise((resolve) => setImmediate(resolve));
+  await flushPromises();
   const next = health.check();
-  await new Promise((resolve) => setImmediate(resolve));
+  await flushPromises();
   settle();
   assert.deepEqual(await next, { ok: true, checks: { database: { ok: true } } });
   assert.equal(runs, 2);

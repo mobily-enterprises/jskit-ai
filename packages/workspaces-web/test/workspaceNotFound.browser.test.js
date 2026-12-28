@@ -28,7 +28,6 @@ function answerApi(page, sent) {
 }
 
 test("a workspace that doesn't exist, or that the person isn't in, opens the Not found page at its address", options, async ({ page }) => {
-  test.setTimeout(180_000);
   page.setDefaultTimeout(15_000);
   page.setDefaultNavigationTimeout(60_000);
   const errors = [];

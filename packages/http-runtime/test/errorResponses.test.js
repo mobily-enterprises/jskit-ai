@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import Fastify from "fastify";
 
 import {
   STANDARD_ERROR_STATUS_CODES,
@@ -12,6 +13,8 @@ import {
   withStandardErrorResponses
 } from "../src/shared/validators/errorResponses.js";
 import { JSON_API_ERROR_DOCUMENT_SCHEMA, withJsonApiErrorResponses } from "../src/shared/validators/jsonApiResourceSchemas.js";
+import { registerApiErrorHandler } from "../../kernel/server/http/errorHandling.js";
+import { AppError } from "../../kernel/server/runtime/errors.js";
 
 function frozenThroughout(value, seen = new Set()) {
   if (value === null || typeof value !== "object" || seen.has(value)) return true;
@@ -141,9 +144,6 @@ test("standard error schemas preserve optional transaction outcomes during seria
 });
 
 test("standard error response schemas keep the params, messageCode and field codes of real errors", async (t) => {
-  const { default: Fastify } = await import("fastify");
-  const { registerApiErrorHandler } = await import("../../kernel/server/http/errorHandling.js");
-  const { AppError } = await import("../../kernel/server/runtime/errors.js");
   const app = Fastify();
   t.after(() => app.close());
   registerApiErrorHandler(app);

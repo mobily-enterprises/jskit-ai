@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { conversationAgentRunEvent, conversationAgentRunRecord } from "../src/server/conversation/agentRun.js";
+import { conversationAgentRunEvent, conversationAgentRunRecord, prepareCopiedConversationAgentRun } from "../src/server/conversation/agentRun.js";
 import { createCodexConversationRunStore, createCodexConversationStore } from "../src/server/conversation/codexConversationStore.js";
 import { createMemoryConversationStorage } from "../src/server/conversation/memoryStorage.js";
 import { createReentrantConversationStorage } from "../src/server/conversation/storage.js";
@@ -505,4 +505,28 @@ test("marked native pending stream completion cannot borrow a successor's author
   const completed = await store.completeConversationStreamMessage(scope, "captured-item", { nativeIdentity, text: "Late old final" });
   assert.equal(completed.completedMessages, undefined);
   assert.equal((await transcript.readConversationLog(scope))[0].user.messageId, "successor");
+});
+
+test("a run copied into a stopped development environment is interrupted, its active goal paused, and an idle one copied as it is", () => {
+  const copiedAt = "2026-10-02T09:00:00.000Z";
+  const started = { at: start, kind: "active", message: "", state: "active" };
+  const working = { id: runId, state: "active", active: true, startedAt: start, providerPhase: "streaming", providerStatus: "inProgress",
+    pendingUserMessageClientIds: ["queued-message"], providerGoalStatus: "active", events: [started], error: "" };
+  const copy = { at: copiedAt, kind: "development-copy", message: "Copied into a stopped development environment." };
+  assert.deepEqual(prepareCopiedConversationAgentRun(working, { at: copiedAt }), {
+    ...working, active: false, state: "interrupted", providerPhase: "", providerStatus: "interrupted", pendingUserMessageClientIds: [],
+    providerGoalStatus: "paused", finishedAt: copiedAt, updatedAt: copiedAt, events: [started, { ...copy, state: "interrupted" }]
+  }, "nothing runs the copied turn, so it is interrupted and its goal waits to be resumed");
+
+  const between = { id: runId, state: "completed", active: false, startedAt: start, finishedAt: finish, providerPhase: "idle",
+    providerStatus: "completed", pendingUserMessageClientIds: [], providerGoalStatus: "active", events: [started], error: "" };
+  assert.deepEqual(prepareCopiedConversationAgentRun(between, { at: copiedAt }), {
+    ...between, providerPhase: "", providerGoalStatus: "paused", updatedAt: copiedAt, events: [started, { ...copy, state: "completed" }]
+  }, "a goal between turns is paused, its finished turn kept as it ended");
+
+  const idle = { ...between, providerGoalStatus: "paused", events: [started] };
+  const cloned = prepareCopiedConversationAgentRun(idle, { at: copiedAt });
+  assert.deepEqual(cloned, idle, "an idle run with no active goal is copied unchanged");
+  assert.notEqual(cloned, idle);
+  assert.notEqual(cloned.events, idle.events, "the copy shares nothing with the source");
 });

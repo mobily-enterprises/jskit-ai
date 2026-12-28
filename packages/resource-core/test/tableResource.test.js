@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   OWNERSHIP_KINDS,
+  RECORD_TIMESTAMPS,
   defineTableResource,
   isTableResource,
-  resourceNameFromNamespace
+  resourceNameFromNamespace,
+  storedTimestamps
 } from "../src/shared/tableResource.js";
 
 function receivals(overrides = {}) {
@@ -164,4 +166,21 @@ test("a blob field names maxBytes, the most bytes a value holds, and takes no se
     assert.throws(() => blob({ type: "blob", maxBytes: 10, [key]: value }), new RegExp(`schema\\.image is a blob, which takes no ${key}: a blob is read and written whole`, "u"));
   }
   assert.throws(() => blob({ type: "string", maxBytes: 10 }), /schema\.image\.maxBytes is a blob's limit; a string's is maxLength/u);
+});
+
+test("storedTimestamps names the record timestamps a schema stores as date-times, never one computed or not a date-time", () => {
+  assert.deepEqual(RECORD_TIMESTAMPS, ["createdAt", "updatedAt"]);
+  assert.equal(Object.isFrozen(RECORD_TIMESTAMPS), true);
+  assert.deepEqual(storedTimestamps({
+    createdAt: { type: "dateTime" },
+    updatedAt: { type: "dateTime", virtual: true }
+  }), ["createdAt"]);
+  assert.deepEqual(storedTimestamps({
+    createdAt: { type: "dateTime", storage: { virtual: true } },
+    updatedAt: { type: "dateTime", storage: { queryProjection: "max(events.at)" } }
+  }), []);
+  assert.deepEqual(storedTimestamps({ createdAt: { type: "date" }, updatedAt: { type: "dateTime" } }), ["updatedAt"]);
+  assert.deepEqual(storedTimestamps({ status: { type: "string" } }), []);
+  assert.deepEqual(storedTimestamps({ archivedAt: { type: "dateTime" }, createdAt: { type: "dateTime" } }, ["archivedAt"]),
+    ["archivedAt"]);
 });

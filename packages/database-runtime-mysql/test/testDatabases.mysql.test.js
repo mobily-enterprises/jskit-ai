@@ -29,6 +29,7 @@ import {
   testDatabaseRun
 } from "@jskit-ai/database-runtime/server/testDatabases";
 import { MysqlDatabaseDriverProvider } from "../src/server/providers/MysqlDatabaseDriverProvider.js";
+import { testEnvironment } from "../../../tooling/test-support/testEnvironment.mjs";
 
 const BOOKS = `exports.up = async (knex) => {
   await knex.schema.createTable("books", (table) => { table.increments("id"); table.string("title"); table.date("published_on"); });
@@ -585,11 +586,9 @@ async function fixtureApplication(context, suffix, { tests, concurrency }) {
   await symlink(path.join(REPO_ROOT, "node_modules", "@jskit-ai"), path.join(appRoot, "node_modules", "@jskit-ai"), "dir");
   await symlink(path.join(REPO_ROOT, "node_modules", "knex"), path.join(appRoot, "node_modules", "knex"), "dir");
 
-  const env = { ...process.env, V64_TEST_CONCURRENCY: String(concurrency), DB_NAME: `${name}_application`,
-    TEST_DB_NAME: name, DATABASE_URL: "" };
-  for (const variable of ["NODE_TEST_CONTEXT", "FIXTURE_ONLY_IN_DOTENV", "DB_CLIENT", "DB_HOST", "DB_PORT", "DB_USER", "DB_PASSWORD"]) {
-    delete env[variable];
-  }
+  // No DB_CLIENT or connection: the fixture's knexfile reads those from its .env.
+  const env = testEnvironment({ V64_TEST_CONCURRENCY: String(concurrency), DB_NAME: `${name}_application`,
+    TEST_DB_NAME: name, DATABASE_URL: "" });
   return { appRoot, name, server, env };
 }
 
@@ -840,9 +839,8 @@ test("a browser run's launcher, stopped by SIGTERM, stops its servers and drops 
   const settings = { workers, host: "127.0.0.1", basePort: await freePorts(workers), server: `${process.execPath} server.mjs`,
     build: `${process.execPath} build.mjs`, prepare: "tests/e2e/databases.js", env: {}, health: "/",
     workerEnvironments: path.join(appRoot, "test-results", "workers.json") };
-  const env = { ...process.env, JSKIT_BROWSER_TESTS: JSON.stringify(settings), BROWSER_TEST_DB_NAME: name,
-    DB_NAME: `${name}_application`, DATABASE_URL: "" };
-  for (const variable of ["NODE_TEST_CONTEXT", "TEST_DB_NAME", "DB_HOST", "DB_PORT", "DB_USER", "DB_PASSWORD"]) delete env[variable];
+  const env = testEnvironment({ JSKIT_BROWSER_TESTS: JSON.stringify(settings), BROWSER_TEST_DB_NAME: name,
+    DB_NAME: `${name}_application`, DATABASE_URL: "" });
 
   launcher = spawn(process.execPath, [BROWSER_LAUNCHER], { cwd: appRoot, env, stdio: ["pipe", "pipe", "pipe"] });
   let output = "";

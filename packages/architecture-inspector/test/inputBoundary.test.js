@@ -24,6 +24,27 @@ test("the declared snapshot itself is inspected", async (t) => {
   assert.deepEqual(result.inputs.map((file) => file.path), ["src/a.js"]);
 });
 
+test("a relative project root or input of another schema or without a file list is refused", async (t) => {
+  const { root, input } = await project(t, SOURCE);
+  const refusal = { name: "TypeError", message: /^An absolute project root and architecture inspection input are required\.$/u };
+  await assert.rejects(inspect("relative/root", input), refusal);
+  await assert.rejects(inspect(root, { ...input, schema: "jskit.architecture-inspection-input.v2" }), refusal);
+  await assert.rejects(inspect(root, { ...input, files: {} }), refusal);
+});
+
+test("an alias that resolves outside the project is refused", async (t) => {
+  const { root, input } = await project(t, SOURCE);
+  const refusal = { name: "TypeError", message: /^Aliases must resolve within the project\.$/u };
+  await assert.rejects(inspect(root, input, { aliases: { "@": "../outside" } }), refusal);
+  await assert.rejects(inspect(root, input, { aliases: { "@": "/src" } }), refusal);
+});
+
+test("a declared script that is not UTF-8 is refused", async (t) => {
+  const bytes = Buffer.from([0x65, 0x78, 0x70, 0x6f, 0x72, 0x74, 0x20, 0xff, 0xfe, 0x0a]);
+  const { root, input } = await project(t, { ...SOURCE, "src/latin.js": bytes });
+  await assert.rejects(inspect(root, input), { message: "Source is not UTF-8: src/latin.js" });
+});
+
 test("non-canonical, duplicate and unhashed file entries are refused", async (t) => {
   const { root, input } = await project(t, SOURCE);
   const refusal = { name: "TypeError", message: /^Invalid indexed input file\.$/u };

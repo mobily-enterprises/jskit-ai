@@ -3,6 +3,7 @@ import test from "node:test";
 import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { generateKeyPair, exportPKCS8 } from "jose";
 import { parseIntegrationConfiguration } from "../../connectors-core/src/shared/configuration.js";
 import { connectorDefinitions } from "../src/shared/definitions.js";
 import { firebaseMessagingScope } from "../src/shared/firebase-cloud-messaging.js";
@@ -54,11 +55,23 @@ test("the api-key-connection example composes a connection service from its own 
   const root = await directory(t, "pattern-api-key-");
   const configFile = path.join(root, "integrations.json");
   await writeFile(configFile, await readFile(path.join(PATTERNS, "api-key-connection", "example", "integrations.json")));
+  // The example uses the global fetch, so the provider's API is stubbed there before it composes.
+  const requests = [], domains = { object: "list", has_more: false, data: [] };
+  t.mock.method(globalThis, "fetch", async (address, init) => { requests.push({ url: String(address), init }); return Response.json(domains); });
   const service = await applicationConnections({ authorize, configFile, env: {
-    APP_ENV: "test", CONNECTOR_STATE_DIRECTORY: root, CONNECTOR_STORAGE_KEY: Buffer.alloc(32, 3).toString("base64")
+    APP_ENV: "test", CONNECTOR_STATE_DIRECTORY: root, CONNECTOR_STORAGE_KEY: Buffer.alloc(32, 3).toString("base64"),
+    RESEND_API_KEY: "example-resend-key"
   } });
-  assert.equal(typeof service.invoke, "function");
-  assert.equal(typeof service.connectApiKey, "function");
+  const mail = { context, integrationId: "mail" };
+  assert.equal((await service.connectApiKey(mail)).status, "connected");
+  assert.deepEqual(await service.invoke({ ...mail, operation: "domains.list" }), domains);
+  assert.deepEqual(requests.map(({ url }) => url), ["https://api.resend.com/domains?limit=20", "https://api.resend.com/domains?limit=20"]);
+  assert.equal(new Headers(requests[1].init.headers).get("authorization"), "Bearer example-resend-key");
+  // Outside production (APP_ENV) an email is logged and answered as simulated, never sent.
+  t.mock.method(console, "info", () => {});
+  assert.deepEqual(await service.invoke({ ...mail, operation: "emails.send", input: { from: "app@example.com", to: ["one@example.com"],
+    subject: "Hello", text: "Hello", idempotencyKey: "example-1" } }), { simulated: true });
+  assert.equal(requests.length, 2);
 });
 
 test("the firebase-messaging example composes a connection service", async (t) => {
@@ -69,9 +82,28 @@ test("the firebase-messaging example composes a connection service", async (t) =
     settings: { projectId: "example-project", clientMode: "server" },
     authentication: { method: "service-account", secretRef: "env:FIREBASE_SERVICE_ACCOUNT" }
   } } }));
+  // The example reads the service account from its environment and uses the global fetch, stubbed here.
+  const keys = await generateKeyPair("RS256", { extractable: true });
+  const account = { type: "service_account", project_id: "example-project", private_key_id: "a".repeat(40),
+    private_key: await exportPKCS8(keys.privateKey), client_email: "messaging@example-project.iam.gserviceaccount.com",
+    token_uri: "https://oauth2.googleapis.com/token", universe_domain: "googleapis.com" };
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (address, init) => {
+    requests.push(String(address));
+    return String(address) === account.token_uri ? Response.json({ token_type: "Bearer", access_token: "example-access", expires_in: 3600 })
+      : Response.json({ name: "projects/example-project/messages/example-receipt" });
+  });
   const service = await openNotificationConnections({ configurationPath, runtimeDirectory: root,
-    credentialKey: Buffer.alloc(32, 4), environment: { APP_ENV: "test" }, authorizeConnectionOperation: authorize });
-  assert.equal(typeof service.invoke, "function");
+    credentialKey: Buffer.alloc(32, 4), environment: { APP_ENV: "test", FIREBASE_SERVICE_ACCOUNT: JSON.stringify(account) },
+    authorizeConnectionOperation: authorize });
+  const push = { context, integrationId: "push" };
+  assert.equal((await service.connectServiceAccount(push)).status, "connected");
+  assert.deepEqual(requests, [account.token_uri, "https://fcm.googleapis.com/v1/projects/example-project/messages:send"]);
+  // Outside production (APP_ENV) a push notification is logged and answered as simulated, never sent.
+  t.mock.method(console, "info", () => {});
+  assert.deepEqual(await service.invoke({ ...push, operation: "messages.send",
+    input: { message: { topic: "news", notification: { title: "Hello" } } } }), { simulated: true });
+  assert.equal(requests.length, 2);
 });
 
 test("the source-scanning example composes a Wiz scanner", async (t) => {
@@ -82,8 +114,10 @@ test("the source-scanning example composes a Wiz scanner", async (t) => {
   }, integrations: { security: { provider: "wiz", accountMode: "shared", scopes: [],
     authentication: { method: "oauth2", registrationRef: "wiz" }, settings: {} } } }));
   const scanner = await projectSourceScanner({ configFile, installedWizCliPath: path.join(root, "wizcli"), authorize,
-    resolveReference: async () => "secret", resolveScanTarget: async () => root });
-  assert.equal(typeof scanner.scan, "function");
+    resolveReference: async () => "secret", resolveScanTarget: async () => ({ directory: root, revision: "example-revision" }) });
+  // The configured integration reaches the runner: the CLI the example names is not installed here.
+  await assert.rejects(scanner.scan({ context, integrationId: "security" }), { code: "connector_runner_unavailable" });
+  await assert.rejects(scanner.scan({ context, integrationId: "other" }), { code: "connector_not_found" });
 });
 
 test("the ai-connections example resolves the configured model and hands it to the application's factory", async () => {

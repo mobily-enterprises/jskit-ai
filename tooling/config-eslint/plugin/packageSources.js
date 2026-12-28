@@ -12,7 +12,7 @@ const SKIPPED_DIRECTORIES = new Set([
   "node_modules", ".git", "dist", "coverage", "test", "tests", "client", "components", "pages", "templates", "patterns"
 ]);
 const SOURCE_FILE = /\.m?js$/u;
-const TEST_FILE = /\.test\./u;
+const TEST_FILE = /\.(?:test|spec|vitest)\./u;
 // Client code: modules and Vue components, in every directory of the package but its dependencies, builds, tests,
 // scaffolding templates and pattern examples.
 const CLIENT_SKIPPED_DIRECTORIES = new Set([

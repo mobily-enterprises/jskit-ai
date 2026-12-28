@@ -12,6 +12,8 @@ RuleTester.itOnly = it.only;
 const HELPER = "function toText(value) {\n  return String(value ?? \"\");\n}\nexport { toText };\n";
 const ARROW = "const toLabel = (value) => String(value).trim();\nexport { toLabel };\n";
 const SLOT_HELPER = "function slotName(slot) {\n  return `slot:${slot}`;\n}\nexport { slotName };\n";
+const SPEC_HELPER = "function readerKey(value) {\n  return `reader:${value}`;\n}\nexport { readerKey };\n";
+const VITEST_HELPER = "function vitestKey(value) {\n  return `vitest:${value}`;\n}\nexport { vitestKey };\n";
 const root = mkdtempSync(path.join(tmpdir(), "jskit-duplicate-helper-"));
 const server = path.join(root, "booking", "src", "server");
 
@@ -26,6 +28,9 @@ writeSource("booking/src/server/format.js", HELPER);
 writeSource("booking/src/server/noop.js", "function ignoreDenial() {}\nexport { ignoreDenial };\n");
 writeSource("booking/src/server/answers.js", "async function answerNothing() {\n  return null;\n}\nfunction alwaysCurrent() {\n  return true;\n}\nexport { answerNothing, alwaysCurrent };\n");
 writeSource("booking/src/server/test/fixture.js", HELPER.replace("toText", "fixtureText"));
+// Spec and Vitest files are tests, as *.test.* files are: not compared.
+writeSource("booking/src/server/reader.spec.js", SPEC_HELPER);
+writeSource("booking/src/server/reader.vitest.js", VITEST_HELPER);
 writeSource("booking/src/server/vendor/package.json", "{}\n");
 writeSource("booking/src/server/vendor/aaa.js", HELPER);
 writeSource("booking/src/client/format.js", HELPER);
@@ -68,7 +73,9 @@ new RuleTester().run("jskit/no-duplicate-helper", noDuplicateHelper, {
     { code: HELPER, filename: path.join(root, "shell", "patterns", "page", "example", "src", "topology.js") },
     { code: SLOT_HELPER, filename: path.join(root, "shell", "zeta.js") },
     { code: HELPER, filename: path.join(root, "docs", "skills", "jskit", "references", "patterns", "page", "format.js") },
-    { code: SLOT_HELPER, filename: path.join(root, "docs", "zeta.js") }
+    { code: SLOT_HELPER, filename: path.join(root, "docs", "zeta.js") },
+    { code: SPEC_HELPER.replaceAll("readerKey", "keyOfReader"), filename: path.join(server, "zeta.js") },
+    { code: VITEST_HELPER.replaceAll("vitestKey", "keyOfVitest"), filename: path.join(server, "zeta.js") }
   ],
   invalid: [
     {

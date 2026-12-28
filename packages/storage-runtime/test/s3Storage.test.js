@@ -192,7 +192,7 @@ test("with JSKIT_STORAGE_S3_PREFIX a listing asks only for the prefix and never 
   assert.deepEqual((await storage.getKeys()).sort(), ["notes:a&b", "notes:today", "users:avatars:7:avatar"]);
   assert.deepEqual((await storage.getKeys("notes")).sort(), ["notes:a&b", "notes:today"]);
   const listings = bucket.requests.filter((request) => request.method === "GET" && request.path.includes("?"));
-  assert.ok(listings.length >= 2);
+  assert.equal(listings.length, 2, "one listing for each getKeys call");
   for (const listing of listings) {
     const prefix = new URL(listing.path, "http://bucket").searchParams.get("prefix");
     assert.ok(prefix.startsWith("jskit/"), listing.path);
@@ -200,6 +200,39 @@ test("with JSKIT_STORAGE_S3_PREFIX a listing asks only for the prefix and never 
 
   await storage.clear();
   assert.deepEqual([...bucket.objects.keys()].filter((key) => key.startsWith("jskit/")), []);
+  assertNeighboursUntouched(bucket);
+});
+
+test("with JSKIT_STORAGE_S3_PREFIX a listing past 1,000 objects reads the first 1,000 under the prefix, and clear removes only those", async (t) => {
+  const bucket = await startBucket(t);
+  seedNeighbours(bucket);
+  // Another application's objects that sort before the prefix: a listing of the whole bucket would fill its page with
+  // them, so a listing that counts them fails this test.
+  for (let index = 0; index < 1000; index += 1) {
+    bucket.objects.set(`aaa-theirs/${String(index).padStart(4, "0")}`, Buffer.from("theirs"));
+  }
+  const ours = Array.from({ length: 1005 }, (_, index) => `bulk/${String(index).padStart(4, "0")}`);
+  for (const key of ours) {
+    bucket.objects.set(`jskit/${key}`, Buffer.from(key));
+  }
+  const storage = await startStorage(t, s3Env(bucket.endpoint, { JSKIT_STORAGE_S3_PREFIX: "jskit" }));
+  const firstPage = ours.slice(0, 1000).map((key) => key.replace("/", ":"));
+
+  // README's limit: one listing reads at most 1,000 objects, counted under the prefix only.
+  assert.deepEqual((await storage.getKeys()).sort(), firstPage);
+  assert.deepEqual((await storage.getKeys("bulk")).sort(), firstPage);
+
+  await storage.clear();
+  assert.deepEqual(
+    [...bucket.objects.keys()].filter((key) => key.startsWith("jskit/")).sort(),
+    ours.slice(1000).map((key) => `jskit/${key}`)
+  );
+  const listings = bucket.requests.filter((request) => request.method === "GET" && request.path.includes("?"));
+  assert.equal(listings.length, 3, "one listing for each getKeys call and one for clear");
+  const deletes = bucket.requests.filter((request) => request.method === "DELETE");
+  assert.equal(deletes.length, 1000, "clear sends one delete for each listed key");
+  assert.equal(deletes.every((request) => request.path.startsWith(`/${BUCKET.bucket}/jskit/bulk/`)), true);
+  assert.equal([...bucket.objects.keys()].filter((key) => key.startsWith("aaa-theirs/")).length, 1000);
   assertNeighboursUntouched(bucket);
 });
 

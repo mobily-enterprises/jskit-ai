@@ -158,10 +158,12 @@ function supplierClient(calls) {
   };
 }
 
-async function settle(check) {
+// Waits for `check` to hold, failing with `message` when it never does.
+async function settle(check, message) {
   for (let attempt = 0; attempt < 200 && !check(); attempt += 1) {
     await new Promise((resolve) => setTimeout(resolve, 0));
   }
+  assert.ok(check(), message);
 }
 
 async function mountSupplierLookup(values) {
@@ -210,45 +212,40 @@ test("a lookup filter reads nothing until its options are shown, and labels a se
     configureHttpWebClient({});
   });
 
-  await settle(() => filterLookups.resolveLookupLabel("supplierContactId", "44", "Supplier") === "Farm 44");
+  await settle(() => filterLookups.resolveLookupLabel("supplierContactId", "44", "Supplier") === "Farm 44",
+    "The selected supplier's label loads.");
   // One request, for the selected value alone; the closed sheet's options were not read.
   assert.deepEqual(calls.map((call) => call.query.id ?? null), ["44"]);
   assert.equal(filterLookups.resolveLookupLabel("supplierContactId", "44", "Supplier"), "Farm 44");
 
   const lookup = filterLookups.resolveLookup("supplierContactId");
   assert.deepEqual(lookup.options.map((option) => option.label), ["Farm 44"]);
-  await settle(() => lookup.options.length > 1);
+  await settle(() => lookup.options.length > 1, "The first page of options loads once they are shown.");
   // The first page keeps the server's order after the selected value, and says more rows remain.
   assert.deepEqual(lookup.options.slice(0, 3).map((option) => option.label), ["Farm 44", "Farm 01", "Farm 02"]);
   assert.equal(lookup.options.length, 21);
   assert.equal(filterLookups.resolveLookupHasMore("supplierContactId"), true);
 
   await filterLookups.loadMoreLookup("supplierContactId");
-  await settle(() => lookup.options.length > 21);
+  await settle(() => lookup.options.length > 21, "The second page of options loads.");
   await filterLookups.loadMoreLookup("supplierContactId");
-  await settle(() => filterLookups.resolveLookupHasMore("supplierContactId") === false);
+  await settle(() => filterLookups.resolveLookupHasMore("supplierContactId") === false, "The last page of options loads.");
   // Every row loaded: the list is complete, so it is sorted by label.
   assert.equal(lookup.options.length, 45);
   assert.equal(lookup.options[0].label, "Farm 01");
   assert.equal(lookup.options[44].label, "Farm 45");
-});
 
-// A filter's options show no load error of their own, so both of its reads keep the shell's request recovery banner,
-// which useList leaves out for a screen that shows its own: their queries carry the recovery hints, never `false`.
-test("a lookup filter's reads ask for the shell's request recovery", async (t) => {
-  const values = reactive({ supplierContactId: ["44"] });
-  const { app, filterLookups, queryClient } = await mountSupplierLookup(values);
-  t.after(() => {
-    app.unmount();
-    queryClient.clear();
-    configureHttpWebClient({});
-  });
-  await settle(() => filterLookups.resolveLookupLabel("supplierContactId", "44", "Supplier") === "Farm 44");
-
-  // The options' query and the selected values' query, one per key they have had.
-  const recoveries = queryClient.getQueryCache().getAll().map((query) => query.meta?.jskit || {});
-  assert.ok(recoveries.length >= 2);
-  for (const recovery of recoveries) {
+  // A filter's options show no load error of their own, so both of its reads, the options and the selected values,
+  // keep the shell's request recovery banner, which useList leaves out for a screen that shows its own: their queries
+  // carry the recovery hints, never `false`. The selected values' read has had two keys: the id 44 it asked for, and
+  // none once the loaded options held it.
+  const queries = queryClient.getQueryCache().getAll();
+  assert.deepEqual(queries.map((query) => JSON.stringify(query.queryKey)).sort(), [
+    '["supplierContactId","","","__search__","q",""]',
+    '["supplierContactId","__selected__","","","__request_query__","id=44"]',
+    '["supplierContactId","__selected__","",""]'
+  ]);
+  for (const recovery of queries.map((query) => query.meta?.jskit || {})) {
     assert.notEqual(recovery.requestRecovery, false);
     assert.equal(recovery.requestRecoveryMethod, "GET");
   }

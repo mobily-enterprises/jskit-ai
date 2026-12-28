@@ -4108,47 +4108,42 @@ test("continuous daemon reset retains the captured review policy without merging
 });
 
 
-for (const failedReader of ["global", "coding", "colleague"]) {
-  test(`active Pause and fresh restart retain explicit cached saved review through ${failedReader} refetch failure without disabling input or changing immediate defaults`, async t => {
-    // The preceding actual reader/Host case proves this same explicit profile survives
-    // refetch error. This original microphone fixture proves its fresh-capture use.
-    const profile = vue.reactive({ sendMode: "edit", readers: { global: true, coding: true, colleague: true } });
-    const view = mountVoice(t, { colleague: true, defaults: {
-      get reviewBeforeSend() { return profile.sendMode === "edit"; }
-    } });
-    const deliveries = [];
-    view.colleagueProps.submit = async (text, details) => { deliveries.push({ text, ...details }); return { ok: true }; };
-    const call = view.colleague;
-    const start = call.toggleLive(); await flushVue(); view.media[0].resolve(); await start;
-    const socket = view.sockets[0], originalListen = view.voice.activeListenTurnId.value;
-    profile.readers[failedReader] = false; // Original reader/Host proof retains this explicit cached sendMode without inventing review.
-    await call.toggleHandsFree();
-    assert.equal(call.microphoneMuted.value, true);
-    socket.receive({ type: "transcript.final", turnId: originalListen, text: "" }); await flushVue();
-    assert.equal(call.pendingTranscript.value, null);
-    const restarting = call.toggleHandsFree(); await flushVue();
-    assert.equal(view.media.length, 2, "the original active microphone can restart; no readiness gate or disabled input");
-    view.media[1].resolve(); await restarting;
-    const restarted = view.voice.activeListenTurnId.value;
-    assert.notEqual(restarted, originalListen);
-    socket.receive({ type: "transcript.partial", turnId: restarted, text: "Review after refetch failure", revision: 1 });
-    socket.receive({ type: "transcript.endpoint", turnId: restarted, text: "Review after refetch failure", revision: 1 }); await flushVue();
-    socket.receive({ type: "transcript.final", turnId: restarted, text: "Review after refetch failure", revision: 1, continuous: true });
-    socket.receive({ type: "transcript.reset", turnId: restarted, revision: 2 }); await flushVue();
-    assert.equal(call.pendingTranscript.value.reviewBeforeSend, true); assert.deepEqual(deliveries, []);
-    await call.deliverTranscript(); await flushVue(); assert.equal(deliveries.length, 1);
-    await call.cancelRecording(); profile.sendMode = "immediately";
-    const fresh = call.toggleHandsFree(); await flushVue();
-    assert.equal(view.media.length, 3); view.media[2].resolve(); await fresh;
-    const immediate = view.voice.activeListenTurnId.value;
-    socket.receive({ type: "transcript.partial", turnId: immediate, text: "Explicit immediate direction", revision: 1 });
-    socket.receive({ type: "transcript.endpoint", turnId: immediate, text: "Explicit immediate direction", revision: 1 }); await flushVue();
-    socket.receive({ type: "transcript.final", turnId: immediate, text: "Explicit immediate direction", revision: 1, continuous: true });
-    socket.receive({ type: "transcript.reset", turnId: immediate, revision: 2 }); await flushVue();
-    assert.equal(deliveries.length, 2, "the existing immediate default still automatically delivers completed words");
-    assert.equal(deliveries[1].text, "Explicit immediate direction");
-  });
-}
+test("active Pause and fresh restart keep the saved review default without disabling input, and a changed default applies to the next capture", async t => {
+  const profile = vue.reactive({ sendMode: "edit" });
+  const view = mountVoice(t, { colleague: true, defaults: {
+    get reviewBeforeSend() { return profile.sendMode === "edit"; }
+  } });
+  const deliveries = [];
+  view.colleagueProps.submit = async (text, details) => { deliveries.push({ text, ...details }); return { ok: true }; };
+  const call = view.colleague;
+  const start = call.toggleLive(); await flushVue(); view.media[0].resolve(); await start;
+  const socket = view.sockets[0], originalListen = view.voice.activeListenTurnId.value;
+  await call.toggleHandsFree();
+  assert.equal(call.microphoneMuted.value, true);
+  socket.receive({ type: "transcript.final", turnId: originalListen, text: "" }); await flushVue();
+  assert.equal(call.pendingTranscript.value, null);
+  const restarting = call.toggleHandsFree(); await flushVue();
+  assert.equal(view.media.length, 2, "the original active microphone can restart; no readiness gate or disabled input");
+  view.media[1].resolve(); await restarting;
+  const restarted = view.voice.activeListenTurnId.value;
+  assert.notEqual(restarted, originalListen);
+  socket.receive({ type: "transcript.partial", turnId: restarted, text: "Review after restart", revision: 1 });
+  socket.receive({ type: "transcript.endpoint", turnId: restarted, text: "Review after restart", revision: 1 }); await flushVue();
+  socket.receive({ type: "transcript.final", turnId: restarted, text: "Review after restart", revision: 1, continuous: true });
+  socket.receive({ type: "transcript.reset", turnId: restarted, revision: 2 }); await flushVue();
+  assert.equal(call.pendingTranscript.value.reviewBeforeSend, true); assert.deepEqual(deliveries, []);
+  await call.deliverTranscript(); await flushVue(); assert.equal(deliveries.length, 1);
+  await call.cancelRecording(); profile.sendMode = "immediately";
+  const fresh = call.toggleHandsFree(); await flushVue();
+  assert.equal(view.media.length, 3); view.media[2].resolve(); await fresh;
+  const immediate = view.voice.activeListenTurnId.value;
+  socket.receive({ type: "transcript.partial", turnId: immediate, text: "Explicit immediate direction", revision: 1 });
+  socket.receive({ type: "transcript.endpoint", turnId: immediate, text: "Explicit immediate direction", revision: 1 }); await flushVue();
+  socket.receive({ type: "transcript.final", turnId: immediate, text: "Explicit immediate direction", revision: 1, continuous: true });
+  socket.receive({ type: "transcript.reset", turnId: immediate, revision: 2 }); await flushVue();
+  assert.equal(deliveries.length, 2, "the existing immediate default still automatically delivers completed words");
+  assert.equal(deliveries[1].text, "Explicit immediate direction");
+});
 
 
 test("discarding an interrupted review allows fresh Talk without resubmitting stale partial words, while active capture and transcription remain guarded", async t => {
@@ -4383,4 +4378,39 @@ test("a native first-audio allowance preserves connection liveness and Stop's ne
     }
     assert.equal(socket.readyState, 3);
   });
+});
+
+test("voice refuses a socket address that is not a path on the application's own server", async (t) => {
+  const socketPath = vue.ref("");
+  const view = mountVoice(t, { voiceOptions: { socketPath: () => socketPath.value } });
+  for (const address of ["ws://other.example/voice", "//other.example/voice"]) {
+    socketPath.value = address;
+    await assert.rejects(view.voice.connect(), {
+      name: "TypeError",
+      message: "Voice requires a server path such as /api/conversations/:id/voice."
+    });
+  }
+  assert.deepEqual(view.sockets, []);
+  assert.deepEqual(view.tickets, []);
+});
+
+test("voice ends the connection when the microphone falls behind the socket", async (t) => {
+  const view = mountVoice(t);
+  const starting = view.start();
+  await flushVue();
+  view.media[0].resolve();
+  assert.deepEqual(await starting, { value: true });
+  const socket = view.sockets[0];
+  view.worklets[0].emit(new Float32Array([0.1]));
+  assert.equal(socket.sent.filter(item => typeof item !== "string").length, 1);
+  socket.bufferedAmount = 32 * 1024 + 1;
+  view.worklets[0].emit(new Float32Array([0.2]));
+  assert.equal(socket.sent.filter(item => typeof item !== "string").length, 1, "the frame that fell behind is not sent");
+  assert.equal(view.voice.error.value,
+    "The microphone connection fell behind. Review the unfinished recording before sending.");
+  assert.equal(view.voice.state.value, "error");
+  assert.equal(view.voice.ready.value, false);
+  assert.equal(view.voice.listening.value, false);
+  assert.equal(socket.readyState, 3);
+  await until(() => view.media[0].stops === 1, "the microphone is released once the connection ends");
 });

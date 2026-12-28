@@ -107,10 +107,19 @@ function answersOnceReleased(released, text) {
 }
 
 test("a turn whose stream closed during a slow tool is stopped at its time limit, and its replay says so", async t => {
+  // The turn's time limit is the test's to end: its timer, and only its, is held here and run when the test says.
+  const TIME_LIMIT_MS = 654_321;
+  const timeLimits = [];
+  const realSetTimeout = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (callback, ms, ...args) => {
+    if (ms !== TIME_LIMIT_MS) return realSetTimeout(callback, ms, ...args);
+    timeLimits.push(callback);
+    return realSetTimeout(() => {}, 2 ** 31 - 1).unref();
+  });
   const tool = slowDraftTool(t);
   let draftTool = "";
   const f = await assistantServer(t, [() => callsTool(draftTool, { text: "Dear agent" }), () => answer("Draft 143 is saved.")],
-    { actions: [tool.action], turnTimeoutMs: 2000 });
+    { actions: [tool.action], turnTimeoutMs: TIME_LIMIT_MS });
   draftTool = f.toolName("drafts.write");
   const request = { messageId: "draft", input: "Draft a reply to the vessel's agent" };
   const leaving = new AbortController();
@@ -118,7 +127,10 @@ test("a turn whose stream closed during a slow tool is stopped at its time limit
   await tool.started.promise;
   await leaves(f, leaving, first);
 
-  await eventually(() => tool.heardStop, "The turn's time limit stops it, its browser gone", 6000);
+  assert.equal(tool.heardStop, false, "Nothing stops the turn before its time limit");
+  assert.equal(timeLimits.length, 1, "The turn set its time limit");
+  timeLimits[0]();
+  await eventually(() => tool.heardStop, "The turn's time limit stops it, its browser gone");
   tool.finish.resolve();
   await eventually(async () => (await f.turnRequests())[0]?.status === "aborted", "The turn is saved as stopped");
   const replayed = await f.stream(request).ended;

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
 import http from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import Fastify from "fastify";
@@ -78,29 +79,67 @@ async function eventually(check, message, timeoutMs = 3000) {
   assert.fail(message);
 }
 
+const sqliteSnapshots = [];
+
 /**
- * The assistant's tables on a SQLite database of the test's own, with the signed-in user "1". Two servers given the
- * same database (assistantServer's `database`) are two copies of the application on it; the test destroys it after
- * them (register its t.after once the servers are made, as t.after hooks run in the order they were added).
+ * The assistant's SQLite database with the users `userIds` and its tables (migrateAssistantDatabase's, then `more`),
+ * serialized: the migrations run once per test file's process for each such pair, and each test opens a copy of the
+ * result instead of replaying them.
+ * @param {{ userIds?: number[], more?: Array<{ up: (db: import("knex").Knex) => Promise<unknown> }> }} [options]
+ * @returns {Promise<Buffer>}
  */
-async function assistantDatabase() {
-  const db = knex({ client: "better-sqlite3", connection: { filename: ":memory:" }, useNullAsDefault: true, pool: { min: 1, max: 1 } });
-  await db.schema.createTable("users", table => table.bigInteger("id").primary());
-  await db("users").insert([{ id: 1 }]);
-  return migrateAssistantDatabase(db);
+function assistantSqliteSnapshot({ userIds = [1], more = [] } = {}) {
+  let entry = sqliteSnapshots.find(candidate => candidate.userIds.join() === userIds.join()
+    && candidate.more.length === more.length && candidate.more.every((migration, index) => migration === more[index]));
+  if (!entry) {
+    entry = { userIds, more, snapshot: (async () => {
+      const db = knex({ client: "better-sqlite3", connection: { filename: ":memory:" }, useNullAsDefault: true, pool: { min: 1, max: 1 } });
+      try {
+        await db.schema.createTable("users", table => table.bigInteger("id").primary());
+        await db("users").insert(userIds.map(id => ({ id })));
+        await migrateAssistantDatabase(db, { more });
+        const connection = await db.client.acquireConnection();
+        try {
+          return connection.serialize();
+        } finally {
+          await db.client.releaseConnection(connection);
+        }
+      } finally {
+        await db.destroy();
+      }
+    })() };
+    sqliteSnapshots.push(entry);
+  }
+  return entry.snapshot;
+}
+
+/**
+ * The assistant's tables on a SQLite database of the test's own, with the signed-in user "1" (or the users
+ * `userIds`), copied from assistantSqliteSnapshot's: in memory, or in the new file `filename`, which the test removes.
+ * Two servers given the same database (assistantServer's `database`) are two copies of the application on it; the
+ * test destroys it after them (register its t.after once the servers are made, as t.after hooks run in the order they
+ * were added).
+ * @param {{ userIds?: number[], more?: Array<{ up: (db: import("knex").Knex) => Promise<unknown> }>, filename?: string }} [options]
+ */
+async function assistantDatabase({ userIds, more, filename } = {}) {
+  const snapshot = await assistantSqliteSnapshot({ userIds, more });
+  if (filename) await writeFile(filename, snapshot, { flag: "wx" });
+  // better-sqlite3 opens a serialized database given as a Buffer in memory, as a copy of its own.
+  return knex({ client: "better-sqlite3", connection: { filename: filename || Buffer.from(snapshot) }, useNullAsDefault: true,
+    pool: { min: 1, max: 1 } });
 }
 
 /**
  * Runs the migrations of the assistant's tables the chat stream uses on `db`, such as a MySQL or PostgreSQL test
- * database (createPackageTestKnex's), and answers it.
+ * database (createPackageTestKnex's), then `more`, the migrations of a fixture's other tables, and answers it.
  * @param {import("knex").Knex} db
+ * @param {{ more?: Array<{ up: (db: import("knex").Knex) => Promise<unknown> }> }} [options]
  */
-async function migrateAssistantDatabase(db) {
-  await transcriptsMigration.up(db);
-  await withdrawnDraftColumnMigration.up(db);
-  await summaryMigration.up(db);
-  await claimsMigration.up(db);
-  await leasesMigration.up(db);
+async function migrateAssistantDatabase(db, { more = [] } = {}) {
+  for (const migration of [transcriptsMigration, withdrawnDraftColumnMigration, summaryMigration, claimsMigration, leasesMigration,
+    ...more]) {
+    await migration.up(db);
+  }
   return db;
 }
 
@@ -219,4 +258,4 @@ async function assistantServer(t, steps, { actions: applicationActions = [], tur
       .map(row => JSON.parse(row.metadata_json || "{}").conversationRuntime?.turnMetadata?.runtime?.error) };
 }
 
-export { answer, assistantDatabase, assistantServer, callsTool, eventually, migrateAssistantDatabase, slowDraftTool };
+export { answer, assistantDatabase, assistantServer, assistantSqliteSnapshot, callsTool, eventually, migrateAssistantDatabase, slowDraftTool };

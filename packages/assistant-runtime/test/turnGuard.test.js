@@ -1,17 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import Fastify from "fastify";
-import knex from "knex";
 import { createActionCatalogue } from "@jskit-ai/kernel/server/actions";
 import { AppError } from "@jskit-ai/kernel/server/runtime";
 import { createRouter } from "../../kernel/server/http/lib/router.js";
 import { registerRoutes as registerFastifyRoutes } from "../../kernel/server/http/lib/routeRegistration.js";
 import { registerApiErrorHandler } from "../../kernel/server/http/errorHandling.js";
-import transcriptsMigration from "../migrations/assistant_transcripts_initial.cjs";
-import withdrawnDraftColumnMigration from "../migrations/assistant_transcripts_withdrawn_draft_column.cjs";
-import summaryMigration from "../migrations/assistant_transcripts_summary.cjs";
-import claimsMigration from "../migrations/assistant_turn_requests.cjs";
-import leasesMigration from "../migrations/assistant_turn_leases.cjs";
 import { createAssistantActions } from "../src/server/actions.js";
 import { registerRoutes } from "../src/server/registerRoutes.js";
 import { createAssistantConversationRuntime } from "../src/server/createAssistantRuntime.js";
@@ -22,6 +16,7 @@ import { NO_PERSON_CONTEXT, createPersonContextPrompt } from "../src/server/supp
 import { NO_TURN_GUARD, createTurnAdmission } from "../src/server/support/turnGuard.js";
 import { createScriptedModel } from "./support/scriptedModel.js";
 import { createTestAssistantStore } from "./support/assistantStore.js";
+import { assistantDatabase } from "./support/chatStreamServer.js";
 
 const config = Object.freeze({
   surfaceDefinitions: { assistant: { enabled: true, requiresWorkspace: false } },
@@ -34,7 +29,7 @@ const HEADERS = Object.freeze({ "x-jskit-surface": "assistant" });
 // its SQL rows on SQLite, the conversation runtime over them with a scripted model, its chat
 // service and actions, and its routes on Fastify, with the signed-in user "1".
 async function guardedApp(t, turnGuard) {
-  const db = knex({ client: "better-sqlite3", connection: { filename: ":memory:" }, useNullAsDefault: true, pool: { min: 1, max: 1 } });
+  const db = await assistantDatabase();
   const store = await createTestAssistantStore(db);
   const app = Fastify();
   const logged = [];
@@ -61,13 +56,6 @@ async function guardedApp(t, turnGuard) {
     await store.close();
     await db.destroy();
   });
-  await db.schema.createTable("users", table => table.bigInteger("id").primary());
-  await db("users").insert([{ id: 1 }]);
-  await transcriptsMigration.up(db);
-  await withdrawnDraftColumnMigration.up(db);
-  await summaryMigration.up(db);
-  await claimsMigration.up(db);
-  await leasesMigration.up(db);
 
   const chatService = createChatService({
     conversationRuntime, conversationStorage, aiClientFactory, serviceToolCatalog: toolCatalog,

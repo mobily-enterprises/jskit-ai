@@ -55,19 +55,32 @@ test("service-account configuration requires an indirect credential, declared mo
   const f = await fixture(t);
   const validate = (config, providers = f.options.providers) => validateIntegrationConfiguration(config, { providers });
   assert.deepEqual(validate(f.options.configuration), f.options.configuration);
-  for (const change of [
-    { authentication: { method: "service-account" } },
-    { authentication: { method: "service-account", secretRef: f.state.credential } },
-    { authentication: { method: "service-account", secretRef: "env:KEY", registrationRef: "unused" } },
-    { accountMode: "per-user" }, { scopes: [] }, { scopes: ["admin"] }, { scopes: ["send", "send"] }
+  const refused = (config, field, message, code, providers) => assert.throws(() => validate(config, providers), (error) => {
+    assert.equal(error.code, "integration_configuration_invalid");
+    assert.equal(error.fieldErrors[`integrations.notifications.${field}`], message, field);
+    assert.equal(error.fieldErrorCodes[`integrations.notifications.${field}`].code, code, field);
+    return true;
+  });
+  for (const [change, field, message, code] of [
+    [{ authentication: { method: "service-account" } }, "authentication.secretRef", "This value is required.", "connectors.configuration.valueRequired"],
+    [{ authentication: { method: "service-account", secretRef: f.state.credential } }, "authentication.secretRef",
+      "Use a reference such as env:VARIABLE_NAME.", "connectors.configuration.secretReference"],
+    [{ authentication: { method: "service-account", secretRef: "env:KEY", registrationRef: "unused" } }, "authentication.registrationRef",
+      "Service-account credentials do not use a browser OAuth registration.", "connectors.configuration.serviceAccountRegistration"],
+    [{ accountMode: "per-user" }, "accountMode", "This provider does not support this account mode.", "connectors.configuration.accountModeUnsupported"],
+    [{ scopes: [] }, "scopes", "Select at least one permission.", "connectors.configuration.scopeRequired"],
+    [{ scopes: ["admin"] }, "scopes", "A selected permission is not supported by this provider configuration.", "connectors.configuration.scopeUnsupported"],
+    [{ scopes: ["send", "send"] }, "scopes", "Select each permission only once.", "connectors.configuration.duplicateScope"]
   ]) {
     const config = structuredClone(f.options.configuration); Object.assign(config.integrations.notifications, change);
-    assert.throws(() => validate(config), { code: "integration_configuration_invalid" });
+    refused(config, field, message, code);
   }
-  assert.throws(() => validate(f.options.configuration, [{ ...f.options.providers[0], authenticationMethods: ["api-key"] }]), { code: "integration_configuration_invalid" });
+  refused(f.options.configuration, "authentication.method", "This provider configuration does not support this credential mode.",
+    "connectors.configuration.credentialModeUnsupported", [{ ...f.options.providers[0], authenticationMethods: ["api-key"] }]);
   // Even a mistaken provider declaration cannot turn service credentials into end-user identity.
   const personal = structuredClone(f.options.configuration); personal.integrations.notifications.accountMode = "per-user";
-  assert.throws(() => validate(personal, [{ ...f.options.providers[0], accountModes: ["per-user"] }]), { code: "integration_configuration_invalid" });
+  refused(personal, "accountMode", "A service account cannot connect as each app user.", "connectors.configuration.serviceAccountPerUser",
+    [{ ...f.options.providers[0], accountModes: ["per-user"] }]);
   assert.equal(f.state.resolutions, 0);
 });
 

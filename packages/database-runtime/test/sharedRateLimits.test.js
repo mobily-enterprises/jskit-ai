@@ -38,3 +38,58 @@ test("a limiter made before the test mocks Date measures its windows by the mock
   t.mock.timers.tick(50_000);
   assert.deepEqual({ ...(await limits.hit("GET /api/x 10.0.0.1", 60_000)) }, { hits: 1, ttlMs: 60_000 }, "the window ended by the mocked clock");
 });
+
+// The cleanup's schedule, its failures and its stop, over a Knex double whose deletes the test answers.
+function deletingKnex() {
+  const deletes = [];
+  function knex(table) {
+    return {
+      where(column, operator, value) {
+        return {
+          delete() {
+            return new Promise((resolve, reject) => deletes.push({ table, column, operator, value, resolve, reject }));
+          }
+        };
+      }
+    };
+  }
+  return { knex, deletes };
+}
+
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+test("each server deletes the ended windows every 5 minutes, logs a failed run and carries on, and stop waits for a run in progress", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const { knex, deletes } = deletingKnex();
+  const warnings = [];
+  const logger = { ...silentLogger, warn: (fields, message) => warnings.push({ fields, message }) };
+  let clock = 1_000;
+  const limits = createDatabaseRateLimits({ knex, logger, now: () => clock });
+  limits.start();
+
+  t.mock.timers.tick(5 * 60_000 - 1);
+  assert.equal(deletes.length, 0, "no run before 5 minutes");
+  clock = 2_000;
+  t.mock.timers.tick(1);
+  assert.deepEqual(deletes.map(({ table, column, operator, value }) => ({ table, column, operator, value })),
+    [{ table: "http_rate_limits", column: "expires_at_ms", operator: "<=", value: 2_000 }]);
+  const failure = new Error("connect ECONNREFUSED");
+  deletes[0].reject(failure);
+  await settle();
+  assert.deepEqual(warnings, [{ fields: { error: failure }, message: "Deleting the rate-limit windows that ended failed; the next run retries it." }]);
+
+  clock = 3_000;
+  t.mock.timers.tick(5 * 60_000);
+  assert.equal(deletes.length, 2, "the next run retries after a failed one");
+  assert.equal(deletes[1].value, 3_000);
+  let stopped = false;
+  const stopping = limits.stop().then(() => { stopped = true; });
+  await settle();
+  assert.equal(stopped, false, "stop waits for the run in progress");
+  deletes[1].resolve(4);
+  await stopping;
+  assert.equal(warnings.length, 1);
+
+  t.mock.timers.tick(15 * 60_000);
+  assert.equal(deletes.length, 2, "no run after stop");
+});

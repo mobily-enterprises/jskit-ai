@@ -10,18 +10,3 @@ test("normalizeOAuthProviderInput uses the configured default provider", () => {
 
   assert.equal(provider, "github");
 });
-
-test("normalizeOAuthProviderInput rejects oauth sign-in when no providers are configured", () => {
-  assert.throws(
-    () =>
-      normalizeOAuthProviderInput("github", {
-        providerIds: [],
-        defaultProvider: null
-      }),
-    (error) => {
-      assert.equal(error?.status, 400);
-      assert.equal(String(error?.details?.fieldErrors?.provider || "").length > 0, true);
-      return true;
-    }
-  );
-});

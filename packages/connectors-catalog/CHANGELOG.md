@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Xero `budgets.list` refuses a `DateFrom` after its `DateTo` with "The budget start date must not follow its end date." (`messageCode: connectors.xero.budgetDatesOrder`), as `budgets.get` does. It said "The report start date must not follow its end date." (`connectors.xero.reportDatesOrder`). `test/xero.test.js` covers it.
 - AI beta models (status `beta`: 62 framework and 7 configurable) are marked: the model picker's subtitle and selected-model hint say "Beta", and `./shared/ai` exports `aiStatusLabels` (`beta`: "Beta · may change or be withdrawn"). They showed exactly like stable models. Beta and stable models stay listed; only deprecated ones are hidden. A catalogue model with a status other than `beta` or `deprecated` now fails when the snapshot loads, naming the model.
 - Wix answers a stale revision or failed condition (409) with `connector_conflict`, a change its current state refuses (428: a slot no longer available, too little stock) with `connector_precondition_failed`, and a missing record (404) with `connector_resource_not_found`; Storyblok and Contentful answer a 404 with `connector_resource_not_found`. Each was `connector_provider_failed`, "Try again".
 - The Google Ads Search service's `discover(customerId)` lists every enabled website conversion and Search campaign, and `report()` every Search campaign, in ID order across Google's result pages. Each stopped at 50 rows with nothing saying the list was cut short.

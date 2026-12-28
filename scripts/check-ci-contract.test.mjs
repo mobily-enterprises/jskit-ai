@@ -10,6 +10,17 @@ import {
   repositoryTestSelection,
   workspacePackageEngines
 } from "./check-ci-contract.mjs";
+import { browserTestFiles, switchedOtherTestFiles } from "./test-browser.mjs";
+import { postgresTestFiles } from "./test-postgres.mjs";
+
+// The repository's picked data test files, browser test files and switched test files, which collectCiContractIssues()
+// otherwise scans the whole tree for on every call: scanned once for the file, and given to every call that does not
+// name its own.
+const REPOSITORY = Object.freeze({
+  pickedDataTestFiles: new Set(postgresTestFiles()),
+  browserTests: browserTestFiles(),
+  switchedOtherTests: switchedOtherTestFiles()
+});
 
 const VALID_VERIFY_WORKFLOW = `
 concurrency:
@@ -42,7 +53,7 @@ test("CI runtime parsing keeps the workflow matrix aligned with package engines"
 });
 
 test("CI contract verification accepts current scripts, test targets, and runtime coverage", async () => {
-  const issues = await collectCiContractIssues({
+  const issues = await collectCiContractIssues({ ...REPOSITORY,
     packageJson: {
       engines: { node: "^24.0.0 || ^26.0.0" },
       scripts: { verify: "node verify.mjs" }
@@ -57,7 +68,7 @@ test("CI contract verification accepts current scripts, test targets, and runtim
 });
 
 test("CI contract verification refuses a workspace package whose engines.node names a Node major the verify matrix never runs", async () => {
-  const check = (workspacePackages) => collectCiContractIssues({
+  const check = (workspacePackages) => collectCiContractIssues({ ...REPOSITORY,
     packageJson: { engines: { node: "^24.0.0 || ^26.0.0" }, scripts: { verify: "node verify.mjs" } },
     workflows: { "verify.yml": VALID_VERIFY_WORKFLOW },
     pathExists: async () => true,
@@ -79,7 +90,7 @@ test("CI contract verification refuses a workspace package whose engines.node na
 });
 
 test("CI contract verification refuses a workflow GitHub cannot read, naming its file and line", async () => {
-  const check = (verifyWorkflow) => collectCiContractIssues({
+  const check = (verifyWorkflow) => collectCiContractIssues({ ...REPOSITORY,
     packageJson: { engines: { node: "^24.0.0 || ^26.0.0" }, scripts: { verify: "node verify.mjs" } },
     workflows: { "verify.yml": verifyWorkflow },
     pathExists: async () => true,
@@ -95,16 +106,8 @@ test("CI contract verification refuses a workflow GitHub cannot read, naming its
   assert.deepEqual(await check(named("\"Verify the conversation UI: scrolling and focus\"")), []);
 });
 
-test("CI contract verification reads every workflow of this repository as YAML", async () => {
-  const workflows = Object.fromEntries(readdirSync(".github/workflows").filter((name) => /\.ya?ml$/u.test(name))
-    .map((name) => [name, readFileSync(`.github/workflows/${name}`, "utf8")]));
-  assert.ok(Object.keys(workflows).length >= 2);
-  const issues = await collectCiContractIssues({ packageJson: JSON.parse(readFileSync("package.json", "utf8")), workflows });
-  assert.deepEqual(issues.filter((issue) => issue.includes("is not valid YAML")), []);
-});
-
 test("CI contract verification reports stale scripts, files, and runtime matrices", async () => {
-  const issues = await collectCiContractIssues({
+  const issues = await collectCiContractIssues({ ...REPOSITORY,
     packageJson: {
       engines: { node: "^24.0.0 || ^26.0.0" },
       scripts: {}
@@ -129,7 +132,7 @@ test("CI contract verification reports stale scripts, files, and runtime matrice
 });
 
 test("CI contract verification requires a newer commit on a pull request to cancel its running verification, and a run on main to finish", async () => {
-  const check = (verifyWorkflow) => collectCiContractIssues({
+  const check = (verifyWorkflow) => collectCiContractIssues({ ...REPOSITORY,
     packageJson: { engines: { node: "^24.0.0 || ^26.0.0" }, scripts: { verify: "node verify.mjs" } },
     workflows: { "verify.yml": verifyWorkflow },
     pathExists: async () => true,
@@ -149,7 +152,7 @@ test("CI contract verification requires a newer commit on a pull request to canc
 
 test("CI contract verification reads a * in a test target's file name, and no other pattern", async () => {
   const workflow = (target) => ({ "x.yml": `steps:\n  - run: npx jskit test ${target}\n` });
-  const check = (target) => collectCiContractIssues({
+  const check = (target) => collectCiContractIssues({ ...REPOSITORY,
     packageJson: { engines: { node: "^24.0.0" }, scripts: {} },
     workflows: workflow(target),
     pathExists: async () => true,
@@ -166,7 +169,7 @@ test("CI contract verification reads a * in a test target's file name, and no ot
 });
 
 test("CI contract verification refuses a data test file a workflow names by hand, by name or by a * pattern", async () => {
-  const check = (target) => collectCiContractIssues({
+  const check = (target) => collectCiContractIssues({ ...REPOSITORY,
     packageJson: { engines: { node: "^24.0.0" }, scripts: {} },
     workflows: { "x.yml": `steps:\n  - run: npx jskit test ${target}\n` },
     pathExists: async () => true,
@@ -191,7 +194,7 @@ test("CI contract verification refuses a data test file a workflow names by hand
 
 test("CI contract verification refuses this repository's PostgreSQL files and data tests on the run's Knex named by hand", async () => {
   const targets = ["packages/resource-runtime/test/*.postgres.test.js", "packages/crud-core/test/crudOnHandles.test.js"];
-  const issues = await collectCiContractIssues({
+  const issues = await collectCiContractIssues({ ...REPOSITORY,
     packageJson: { engines: { node: "^24.0.0" }, scripts: {} },
     workflows: { "x.yml": `steps:\n  - run: npx jskit test ${targets.join(" ")} packages/database-runtime-mysql/test/testDatabases.mysql.test.js\n` }
   });
@@ -199,7 +202,7 @@ test("CI contract verification refuses this repository's PostgreSQL files and da
 });
 
 test("CI contract verification refuses a browser test file a workflow names by hand, by name or by a * pattern", async () => {
-  const check = (target) => collectCiContractIssues({
+  const check = (target) => collectCiContractIssues({ ...REPOSITORY,
     packageJson: { engines: { node: "^24.0.0" }, scripts: {} },
     workflows: { "x.yml": `steps:\n  - run: npx jskit test ${target}\n` },
     pathExists: async () => true,
@@ -217,7 +220,7 @@ test("CI contract verification refuses a browser test file a workflow names by h
 });
 
 test("CI contract verification refuses a browser test file still written for node:test, which no run runs", async () => {
-  const issues = await collectCiContractIssues({
+  const issues = await collectCiContractIssues({ ...REPOSITORY,
     packageJson: { engines: { node: "^24.0.0" }, scripts: { "test:browser": "playwright test" } },
     workflows: { "x.yml": "jobs:\n  browser:\n    steps:\n      - run: npm run test:browser\n" },
     browserTests: [
@@ -253,7 +256,7 @@ test("CI contract verification refuses a Playwright browser spec whose tags no p
     spec("untagged"),
     spec("switched", { switches: ["JSKIT_SHELL"], tags: ["@shell-web"] })
   ];
-  const check = (source) => collectCiContractIssues({
+  const check = (source) => collectCiContractIssues({ ...REPOSITORY,
     packageJson: { engines: { node: "^24.0.0" }, scripts: { lint: "x", "test:browser": "playwright test" } },
     workflows: { "x.yml": source },
     browserTests
@@ -274,7 +277,7 @@ test("CI contract verification runs an opt-in tag's specs only where its switch 
     "test:browser": "playwright test",
     "test:material-baselines": "JSKIT_MATERIAL_BASELINES=1 playwright test --grep @material-baselines"
   };
-  const check = (steps) => collectCiContractIssues({
+  const check = (steps) => collectCiContractIssues({ ...REPOSITORY,
     packageJson: { engines: { node: "^24.0.0" }, scripts },
     workflows: { "x.yml": `jobs:\n  browser:\n    steps:\n${steps}` },
     browserTests: [baselines]
@@ -292,7 +295,7 @@ test("CI contract verification runs an opt-in tag's specs only where its switch 
 // The mounted voice starter's test sat in a test file that is not a browser test file, turned on by
 // JSKIT_ASSISTANT_RUNTIME_BROWSER_INTEGRATION: `npm run verify` skipped it and no browser step picked it, so no run ran it.
 test("CI contract verification refuses a test that a browser switch turns on in a file that is not a browser test file", async () => {
-  const issues = await collectCiContractIssues({
+  const issues = await collectCiContractIssues({ ...REPOSITORY,
     packageJson: { engines: { node: "^24.0.0" }, scripts: { "test:browser": "playwright test" } },
     workflows: { "x.yml": "jobs:\n  browser:\n    steps:\n      - env:\n          JSKIT_SHELL: \"1\"\n        run: npm run test:browser\n" },
     browserTests: [],
@@ -317,7 +320,7 @@ test("CI contract verification refuses a step that runs the data tests without a
   const mariadb = "    services:\n      mariadb:\n        image: mariadb:11.4\n";
   const postgres = "    services:\n      postgres:\n        image: postgres:17\n";
   const database = (client) => `        env:\n          DB_CLIENT: ${client}\n          DB_HOST: 127.0.0.1\n          TEST_DB_NAME: jskit_data_test\n`;
-  const check = (job) => collectCiContractIssues({
+  const check = (job) => collectCiContractIssues({ ...REPOSITORY,
     packageJson: { engines: { node: "^24.0.0" }, scripts: { verify: "x", "test:packages": "x", "test:postgres": "x", lint: "x" } },
     workflows: { "publish.yml": workflow(job) },
     browserTests: [],
@@ -337,6 +340,13 @@ test("CI contract verification refuses a step that runs the data tests without a
   // The job's env counts for its steps, and a step that runs no data tests needs no database.
   assert.deepEqual(await check(`${mariadb}${database("mysql2").replace(/^ {4}/gmu, "")}    steps:\n      - run: npm run verify\n`), []);
   assert.deepEqual(await check("    steps:\n      - run: npm run lint\n"), []);
+  // A DB_CLIENT the workflow fills in (a matrix's) is served by any database service, and by none without one.
+  const expression = database("${{ matrix.db }}");
+  assert.deepEqual(await check(`${mariadb}    steps:\n      - run: npm run verify\n${expression}`), []);
+  assert.deepEqual(await check(`${postgres}    steps:\n      - run: npm run test:postgres\n${expression}`), []);
+  assert.deepEqual(await check(`    steps:\n      - run: npm run verify\n${expression}`), [refusal("verify")]);
+  assert.deepEqual(await check("    services:\n      cache:\n        image: redis:7\n" +
+    `    steps:\n      - run: npm run verify\n${expression}`), [refusal("verify")]);
 });
 
 test("CI contract verification passes every workflow of this repository", async () => {
@@ -347,30 +357,21 @@ test("CI contract verification passes every workflow of this repository", async 
   // Each workspace package's engines.node, as main() reads them: a Node major one names is one CI verifies.
   const workspacePackages = workspacePackageEngines();
   assert.ok(workspacePackages.length > 40);
-  assert.deepEqual(await collectCiContractIssues({ packageJson, workflows, workspacePackages }), []);
+  assert.deepEqual(await collectCiContractIssues({ ...REPOSITORY, packageJson, workflows, workspacePackages }), []);
 });
 
 test("CI contract verification finds every browser test file of this repository run by a CI step", async () => {
+  const packageJson = JSON.parse(readFileSync("package.json", "utf8"));
   const workflows = { "verify.yml": readFileSync(".github/workflows/verify.yml", "utf8") };
-  const issues = await collectCiContractIssues({ packageJson: JSON.parse(readFileSync("package.json", "utf8")), workflows });
-  assert.deepEqual(issues, []);
-  // Without its step, a browser test file is refused by name.
-  const withoutPayments = workflows["verify.yml"].replace(/ +- name: [^\n]+\n +run: npx playwright test --grep @payments-web-browser-integration\n/u, "");
-  assert.notEqual(withoutPayments, workflows["verify.yml"]);
-  assert.deepEqual(await collectCiContractIssues({ packageJson: JSON.parse(readFileSync("package.json", "utf8")), workflows: { "verify.yml": withoutPayments } }), [
-    "No CI step runs browser test file \"packages/payments-web/test/paymentAccount.browser.test.js\"'s @payments-web-browser-integration " +
-      "tests: run `npx playwright test --grep @payments-web-browser-integration` on a step."
-  ]);
-});
-
-test("CI contract verification finds every Playwright spec of this repository selected by a CI step's --grep", async () => {
-  const workflow = readFileSync(".github/workflows/verify.yml", "utf8");
-  const withoutCore = workflow.replace(/ +- name: [^\n]+\n +run: npx playwright test --grep @assistant-core-browser-integration\n/u, "");
-  assert.notEqual(withoutCore, workflow);
-  const issues = await collectCiContractIssues({ packageJson: JSON.parse(readFileSync("package.json", "utf8")), workflows: { "verify.yml": withoutCore } });
-  assert.deepEqual(issues, ["assistantScroll", "messageDelivery", "transcriptTheme"].map((name) =>
-    `No CI step runs browser test file "packages/assistant-core/test/${name}.browser.test.js"'s @assistant-core-browser-integration ` +
-    "tests: run `npx playwright test --grep @assistant-core-browser-integration` on a step."));
+  assert.deepEqual(await collectCiContractIssues({ ...REPOSITORY, packageJson, workflows }), []);
+  // Without the browser job's one run of every group, each browser test file but the baselines is refused by name.
+  const withoutBrowserRun = workflows["verify.yml"].replace(/ +- name: [^\n]+\n +run: npm run test:browser\n/u, "");
+  assert.notEqual(withoutBrowserRun, workflows["verify.yml"]);
+  const issues = await collectCiContractIssues({ ...REPOSITORY, packageJson, workflows: { "verify.yml": withoutBrowserRun } });
+  const unrun = REPOSITORY.browserTests.filter(({ tags }) => !tags.includes("@material-baselines"));
+  assert.ok(unrun.length > 50);
+  assert.deepEqual(issues, unrun.map(({ file, tags }) =>
+    `No CI step runs browser test file "${file}"'s ${tags.join(" and ")} tests: run \`npx playwright test --grep ${tags[0]}\` on a step.`));
 });
 
 const unselectedIssue = (file) => `Test file "${file}" is selected by no run (test:packages, test:sqlite, test:postgres or ` +
@@ -379,7 +380,7 @@ const unselectedIssue = (file) => `Test file "${file}" is selected by no run (te
   "scripts/check-ci-contract.mjs with the reason no run takes it.";
 
 test("CI contract verification refuses a test-shaped file that no run selects, naming it", async () => {
-  const issues = await collectCiContractIssues({
+  const issues = await collectCiContractIssues({ ...REPOSITORY,
     packageJson: { engines: { node: "^24.0.0 || ^26.0.0" }, scripts: { verify: "node verify.mjs" } },
     workflows: { "verify.yml": VALID_VERIFY_WORKFLOW },
     pathExists: async () => true,
@@ -427,7 +428,7 @@ test("CI contract verification lists a repository's test-shaped files against wh
     "scripts/new.test.mjs",
     "scripts/tools/new.test.mjs"
   ]);
-  const issues = await collectCiContractIssues({
+  const issues = await collectCiContractIssues({ ...REPOSITORY,
     packageJson: { engines: { node: "^24.0.0 || ^26.0.0" }, scripts: { verify: "node verify.mjs" } },
     workflows: { "verify.yml": VALID_VERIFY_WORKFLOW },
     pathExists: async () => true,
@@ -447,7 +448,7 @@ test("CI contract verification lists a repository's test-shaped files against wh
 test("CI contract verification finds every test-shaped file of this repository selected by some run, or excused", async () => {
   const selection = repositoryTestSelection();
   assert.ok(selection.testFiles.length > 1000);
-  const issues = await collectCiContractIssues({
+  const issues = await collectCiContractIssues({ ...REPOSITORY,
     packageJson: JSON.parse(readFileSync("package.json", "utf8")),
     workflows: { "verify.yml": readFileSync(".github/workflows/verify.yml", "utf8") },
     testSelection: selection

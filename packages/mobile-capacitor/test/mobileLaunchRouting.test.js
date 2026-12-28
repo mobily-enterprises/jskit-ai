@@ -114,6 +114,8 @@ test("registerMobileLaunchRouting initializes and applies the initial launch URL
 
 test("registerMobileLaunchRouting subscribes to later launch URLs and routes them", async () => {
   const replaceCalls = [];
+  let routed;
+  const replaced = new Promise((resolve) => { routed = resolve; });
   let listener = null;
   const runtime = registerMobileLaunchRouting({
     ...LAUNCH_ROUTING_DOUBLES,
@@ -125,6 +127,7 @@ test("registerMobileLaunchRouting subscribes to later launch URLs and routes the
       },
       async replace(target) {
         replaceCalls.push(target);
+        routed();
       }
     },
     mobileConfig: {
@@ -143,8 +146,7 @@ test("registerMobileLaunchRouting subscribes to later launch URLs and routes the
 
   assert.equal(typeof listener, "function");
   listener("convict://w/acme");
-  await Promise.resolve();
-  await Promise.resolve();
+  await replaced;
   assert.deepEqual(replaceCalls, ["/w/acme"]);
 
   runtime.dispose();

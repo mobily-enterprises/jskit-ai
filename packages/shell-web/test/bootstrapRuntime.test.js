@@ -304,7 +304,17 @@ test("a bootstrap payload handler that cannot run is refused when it registers, 
     () => handlers.register({ handlerId: "test.bad-error", applyBootstrapPayload() {}, handleBootstrapError: {} }),
     { name: "TypeError", message: /"test\.bad-error".*handleBootstrapError must be a function/ }
   );
+  assert.throws(() => handlers.register({ handlerId: "  ", applyBootstrapPayload() {} }), {
+    name: "TypeError",
+    message: "Bootstrap payload handlers require handlerId."
+  });
   assert.deepEqual(handlers.list(), []);
+
+  handlers.register({ handlerId: "test.first", applyBootstrapPayload() {} });
+  assert.throws(() => handlers.register({ handlerId: " test.first ", order: -1, applyBootstrapPayload() {} }), {
+    message: 'Bootstrap payload handler "test.first" is duplicated.'
+  });
+  assert.deepEqual(handlers.list().map((handler) => [handler.handlerId, handler.order]), [["test.first", 0]]);
 });
 
 test("an unnamed function handler is refused with what to pass instead, not reported as a duplicate", () => {

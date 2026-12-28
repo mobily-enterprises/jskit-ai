@@ -20,7 +20,6 @@ const options = { tag: "@workspaces-landing-browser" };
 test.use({ fixtureApp: { fixtureRoot: fileURLToPath(new URL("../fixtures/workspaces-landing/", import.meta.url)) } });
 
 test("Your workspaces keeps its layout while responding and then opens the last workspace", options, async ({ browser, baseURL }) => {
-  test.setTimeout(180_000);
   let page;
   try {
     for (const viewport of VIEWPORTS) {

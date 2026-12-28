@@ -137,6 +137,24 @@ test("resolveRuntimeProfileFromSurface uses runtime default surface when default
   );
 });
 
+test("resolveRuntimeProfileFromSurface answers no profile in all mode when neither default names a surface", () => {
+  // createFakeSurfaceRuntime has no DEFAULT_SURFACE_ID, and "blog" is no surface it knows, so both normalize to all.
+  assert.equal(
+    resolveRuntimeProfileFromSurface({ surfaceRuntime: createFakeSurfaceRuntime(), serverSurface: "all", defaultProfile: "blog" }),
+    ""
+  );
+  assert.equal(resolveRuntimeProfileFromSurface({ surfaceRuntime: createFakeSurfaceRuntime(), serverSurface: "all" }), "");
+});
+
+test("resolveRuntimeProfileFromSurface refuses a surface runtime without normalizeSurfaceMode()", () => {
+  for (const surfaceRuntime of [undefined, null, { SURFACE_MODE_ALL: "all" }, { normalizeSurfaceMode: "app" }]) {
+    assert.throws(() => resolveRuntimeProfileFromSurface({ surfaceRuntime, serverSurface: "app" }), {
+      name: "TypeError",
+      message: "resolveRuntimeProfileFromSurface requires surfaceRuntime.normalizeSurfaceMode()."
+    });
+  }
+});
+
 test("registerSurfaceRequestConstraint answers 404 for a path another surface serves, and passes the rest on", async (context) => {
   const fastify = Fastify();
   context.after(() => fastify.close());

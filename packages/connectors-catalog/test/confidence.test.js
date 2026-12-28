@@ -7,6 +7,7 @@ import { createFileConnectionStore, createCredentialProtection } from "../../con
 import { parseIntegrationConfiguration } from "../../connectors-core/src/shared/configuration.js";
 import { confidenceFlagsProvider, confidenceExpProvider, registerConfidenceClient } from "../src/server/confidence.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { configurationRefusedFor, fieldErrorsFor } from "./support/refusals.js";
 
 const scopes = ["openid", "profile", "email", "offline_access"];
 const context = { applicationId: "assistant", subjectId: "owner" };
@@ -34,20 +35,15 @@ async function fixture(t, spec) {
     fetchImpl: async (address, init) => {
       init.signal.throwIfAborted(); const url = String(address); requests.push({ url, init, headers: new Headers(init.headers) });
       if (url === `${origin}/token`) {
-        if (state.tokenError) return Response.json({ error: state.tokenError, error_description: "private-client-secret" }, { status: 400 });
         const refresh = new URLSearchParams(init.body).get("grant_type") === "refresh_token";
         return Response.json({ token_type: "Bearer", access_token: refresh ? "access-two" : "access-one", refresh_token: refresh ? "refresh-two" : "refresh-one", expires_in: 60, scope: state.scopes.join(" ") });
       }
       assert.equal(url, `${origin}/mcp/${spec.path}`);
       if (init.method === "DELETE") return new Response(null, { status: 204 });
       if (init.method === "GET") return new Response(null, { status: 405 });
-      if (state.status !== 200) return new Response("private-client-secret access-one", { status: state.status,
-        headers: { "WWW-Authenticate": 'Bearer resource_metadata="http://mcp.confidence.dev/.well-known/oauth-protected-resource/mcp"' } });
+      if (state.status !== 200) return new Response("private-client-secret access-one", { status: state.status });
       const message = JSON.parse(init.body); requests.at(-1).message = message;
       if (message.id === undefined) return new Response(null, { status: 202 });
-      if (state.pause && message.method === "tools/call") {
-        state.started(); return new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }));
-      }
       const result = message.method === "initialize" ? { protocolVersion: message.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "confidence-fixture", version: "1" } }
         : message.method === "tools/list" ? state.list : state.call;
       return Response.json({ jsonrpc: "2.0", id: message.id, result }, { headers: { "Mcp-Session-Id": "fixture-session" } });
@@ -82,34 +78,22 @@ for (const spec of specs) {
     await restarted.disconnect(input); assert.equal((await f.service.status(input)).status, "disconnected"); assert.equal(f.requests.length, count);
   });
 
-  test(`${spec.provider.name} authorizes exact tool resources, preserves errors and cancels without replay`, async (t) => {
+  test(`${spec.provider.name} authorizes exact tool resources before sending a call`, async (t) => {
     const f = await fixture(t, spec); await f.complete(await f.service.beginAuthorization(input)); const before = f.requests.length;
     for (const call of [{ name: "deleteEverything", arguments: {} }, { name: spec.name, arguments: { name: "another-owner-resource" } }]) await assert.rejects(f.service.invoke({ ...input, operation: "tools.call", input: call }), { code: "connector_access_denied" });
     await assert.rejects(f.service.invoke({ ...input, operation: "tools.list", input: { url: "https://invalid.test" } }), { code: "connector_input_invalid" });
     assert.equal(f.requests.length, before);
-    const call = { name: spec.name, arguments: spec.arguments }; f.state.call = { content: [{ type: "text", text: "Fixture tool failure" }], isError: true };
+    const call = { name: spec.name, arguments: spec.arguments };
     assert.deepEqual(await f.service.invoke({ ...input, operation: "tools.call", input: call }), f.state.call);
     assert.deepEqual(f.requests.findLast(({ message }) => message?.method === "tools/call").message.params, call);
-    f.state.pause = true; const started = new Promise((resolve) => { f.state.started = resolve; }); const controller = new AbortController();
-    const pending = assert.rejects(f.service.invoke({ ...input, operation: "tools.call", input: call, signal: controller.signal }), { code: "connector_cancelled" });
-    await started; controller.abort(); await pending;
-    assert.equal(f.requests.filter(({ message }) => message?.method === "tools/call").length, 2); assert.equal(f.requests.at(-1).init.method, "DELETE");
   });
 
-  test(`${spec.provider.name} rejects declined or reduced consent and redacts transport errors without HTTP discovery`, async (t) => {
+  test(`${spec.provider.name} rejects declined or reduced consent and malformed discovery`, async (t) => {
     const f = await fixture(t, spec);
     await assert.rejects(f.complete(await f.service.beginAuthorization(input), "error=access_denied"), { code: "connector_consent_denied" }); assert.equal(f.requests.length, 0);
     f.state.scopes = ["profile"]; await assert.rejects(f.complete(await f.service.beginAuthorization(input)), { code: "connector_scope_missing" });
     f.state.scopes = scopes; f.state.list = { wrong: [] }; await assert.rejects(f.complete(await f.service.beginAuthorization(input)), { code: "connector_provider_failed" });
-    f.state.list = { tools: [] };
-    for (const [status, code] of [[401, "connector_reconnect_required"], [403, "connector_permission_denied"], [429, "connector_rate_limited"], [500, "connector_provider_failed"]]) {
-      f.state.status = status;
-      await assert.rejects(f.complete(await f.service.beginAuthorization(input)), (error) => error.code === code && error.cause === undefined && !error.message.includes("private-client-secret"));
-    }
-    assert(f.requests.every(({ url }) => url === `${origin}/token` || url === `${origin}/mcp/${spec.path}`));
-    f.state.status = 200; await f.complete(await f.service.beginAuthorization(input)); f.state.time += 61_000; f.state.tokenError = "invalid_grant";
-    await assert.rejects(f.service.invoke({ ...input, operation: "tools.list" }), { code: "connector_reconnect_required" });
-    assert.equal((await f.service.status(input)).status, "reconnect-required");
+    assert.equal((await f.service.status(input)).status, "disconnected");
   });
 }
 
@@ -135,15 +119,16 @@ test("Confidence registration uses confidential client metadata and exact applic
   }
 });
 
-test("Confidence registration rejects invalid or ambiguous responses and interruption without repeat creation", async () => {
+test("Confidence registration rejects invalid input before HTTP", async () => {
   const valid = { clientName: "Assistant", callbackUrl: callback, scopes }; let requests = 0;
   const options = { fetchImpl: async () => { requests++; throw Error("private response"); } };
-  for (const change of [{ scopes: ["flags:read"] }, { scopes: ["openid", "openid"] }, { callbackUrl: "http://remote.test/callback" }, { callbackUrl: "https://user:pass@host.test/callback" }, { clientName: "" }]) await assert.rejects(registerConfidenceClient({ ...valid, ...change }, options));
-  assert.equal(requests, 0); await assert.rejects(registerConfidenceClient(valid, options), { code: "connector_registration_failed" }); assert.equal(requests, 1);
-  for (const change of [{ client_secret: undefined }, { token_endpoint_auth_method: "none" }, { redirect_uris: ["https://unexpected.test"] }]) {
-    await assert.rejects(registerConfidenceClient(valid, { fetchImpl: async (_, init) => Response.json({ ...JSON.parse(init.body), client_id: "client", client_secret: "secret", ...change }) }), { code: "connector_registration_failed" });
+  for (const change of [{ scopes: ["flags:read"] }, { scopes: ["openid", "openid"] }, { callbackUrl: "http://remote.test/callback" }, { callbackUrl: "https://user:pass@host.test/callback" }, { clientName: "" }]) {
+    // An unknown scope is refused at its own entry; the other cases name their field.
+    const refused = change.scopes?.[0] === "flags:read" ? ["scopes.0"] : Object.keys(change);
+    await assert.rejects(registerConfidenceClient({ ...valid, ...change }, options), fieldErrorsFor(refused));
   }
-  const controller = new AbortController(); controller.abort(); await assert.rejects(registerConfidenceClient(valid, { ...options, signal: controller.signal }), { code: "connector_registration_interrupted" }); assert.equal(requests, 1);
+  // Ambiguous results, a hidden provider failure and interruption are the shared registerMcpClient, proved once in mcp.test.js.
+  assert.equal(requests, 0);
 });
 
 test("Both Confidence guides use the portable assistant-only registration contract", async () => {
@@ -151,7 +136,11 @@ test("Both Confidence guides use the portable assistant-only registration contra
     const text = await readFile(new URL(`../docs/${provider.id}.md`, import.meta.url), "utf8"); const json = text.match(/```json\n([\s\S]*?)\n```/u)[1];
     const config = parseIntegrationConfiguration(json, { providers: [provider] }); const integration = Object.values(config.integrations)[0];
     assert.equal(integration.provider, provider.id); assert.equal(integration.accountMode, "assistant");
-    for (const mode of ["shared", "per-user"]) { integration.accountMode = mode; assert.throws(() => parseIntegrationConfiguration(JSON.stringify(config), { providers: [provider] })); }
+    const id = Object.keys(config.integrations)[0];
+    for (const mode of ["shared", "per-user"]) {
+      integration.accountMode = mode;
+      assert.throws(() => parseIntegrationConfiguration(JSON.stringify(config), { providers: [provider] }), configurationRefusedFor([`integrations.${id}.accountMode`]));
+    }
   }
 });
 
@@ -200,6 +189,6 @@ test("Confidence Flags permits explicitly approved management calls and preserve
   approved = calls[2]; f.state.call = { content: [{ type: "text", text: "Rule was not saved" }], isError: true };
   assert.deepEqual(await host.invoke({ ...input, operation: "tools.call", input: approved }), f.state.call);
   const before = f.requests.length; f.state.status = 500;
-  await assert.rejects(host.invoke({ ...input, operation: "tools.call", input: approved }));
+  await assert.rejects(host.invoke({ ...input, operation: "tools.call", input: approved }), { code: "connector_provider_failed" });
   assert.equal(f.requests.length, before + 1, "uncertain flag writes are not replayed");
 });

@@ -83,7 +83,9 @@ test("disable refuses the account's sign-ins with its message until enable, in t
   // The account's sessions stop working at its next request.
   assert.equal((await service.authenticateRequest({ cookies: sessionCookies(signedIn.session) })).authenticated, false);
 
-  // Without a message, the refusal says plainly that the account is disabled.
+  // Without a message, or with one of only spaces, the refusal says plainly that the account is disabled.
+  assert.equal((await accounts.disable("usr_off", { message: "  \n\t " })).disabledMessage, "");
+  await assert.rejects(signIn(), { status: 403, code: "auth.local.login.disabled", message: "This account is disabled." });
   assert.equal((await accounts.disable("usr_off")).disabledMessage, "");
   await assert.rejects(signIn(), { status: 403, code: "auth.local.login.disabled", message: "This account is disabled." });
 
@@ -120,6 +122,12 @@ test("sessions.update changes a session's purpose and expiry only, in the caller
   assert.equal(await sessions.update("ses_missing", { purpose: "normal" }), null);
   await assert.rejects(sessions.update("ses_link", { revokedAt: null }),
     { name: "TypeError", message: "auth.local.sessions.update() changes a session's purpose and expiresAt only." });
+  // An expiry that is not a date is refused, and the session keeps the one it had.
+  await assert.rejects(sessions.update("ses_link", { expiresAt: "next Tuesday" }),
+    { name: "TypeError", message: "Invalid local auth DB timestamp." });
+  await assert.rejects(sessions.create({
+    id: "ses_bad", userId: "usr_link", tokenHash: "hash-bad", purpose: "normal", expiresAt: "not a date"
+  }), { name: "TypeError", message: "Invalid local auth DB timestamp." });
 });
 
 test("sessions.deleteExpired deletes the sessions expired by then and keeps the rest", async (t) => {

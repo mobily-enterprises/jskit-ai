@@ -6,14 +6,16 @@ import { createCapabilityRuntime, defineProvider } from "@jskit-ai/kernel/shared
 import { EventProvider } from "@jskit-ai/kernel/server/runtime";
 import { createEntityChangedActionEvent } from "@jskit-ai/kernel/server/actions";
 import { CLIENT_APP_CONFIG_GLOBAL_KEY, setClientAppConfig } from "../../kernel/client/appConfig.js";
-import { RealtimeClientProvider } from "../src/client/RealtimeClientProvider.js";
+import { RealtimeClientProvider, resolveRealtimeClientConfig } from "../src/client/RealtimeClientProvider.js";
 import { RealtimeProvider } from "../src/server/RealtimeProvider.js";
 import { createSocketIoClient } from "../src/client/runtime.js";
 import {
   createAudienceContributors,
   registerSocketAudienceBootstrap,
+  resolveAudienceTargets,
   revalidateSocket
 } from "../src/server/realtimeAudience.js";
+import { createRealtimeCapability } from "../src/server/realtimeCapability.js";
 import { createRealtimeDelivery } from "../src/server/realtimeDelivery.js";
 import { RealtimeAudienceScopeFeature } from "../src/server/RealtimeAudienceScopeFeature.js";
 import { createSystemContext, isJobContext } from "../../resource-runtime/src/server/contexts.js";
@@ -109,8 +111,30 @@ test("connection request access revalidates required hosted sessions and retires
     await disconnected;
     assert.equal(connection.socket.connected, false);
   }
-  assert.ok(reads.length >= 8, "Every request facility call rechecks the current session");
-  assert.ok(reads.every(value => value === "fixture-session"));
+  // Each round: the handshake, readRequest, authenticate and the refused readRequest each read the session once.
+  assert.deepEqual(reads, Array(8).fill("fixture-session"), "Every request facility call rechecks the current session, once");
+});
+
+test("a connection listener that returns neither a cleanup function nor nothing, or throws, is warned about and holds no socket", () => {
+  const warnings = [];
+  const handlers = new Map();
+  const io = { on(name, handler) { handlers.set(name, handler); }, off(name) { handlers.delete(name); }, sockets: { sockets: new Map() } };
+  const realtime = createRealtimeCapability({ io, logger: { ...logger, warn: (details, message) => warnings.push({ details, message }) },
+    authService: null, events: null, appRoot: null, audienceScope: null, redis: {}, database: null, takeTicket: () => null });
+  const cleanups = [];
+  const answers = { number: () => 42, throws: () => { throw new Error("listener broke"); }, cleanup: () => () => cleanups.push("cleanup") };
+  const stop = realtime.onConnection(({ socket }) => answers[socket.id]());
+  const sockets = Object.keys(answers).map((id) => ({ id, listening: [], on(name) { this.listening.push(name); }, off() {} }));
+  for (const socket of sockets) handlers.get("connection")(socket);
+  assert.deepEqual(warnings, [
+    { details: { error: "Realtime connection listeners must return a cleanup function or undefined." }, message: "Realtime connection listener failed." },
+    { details: { error: "listener broke" }, message: "Realtime connection listener failed." }
+  ]);
+  assert.deepEqual(sockets.map(({ listening }) => listening), [[], [], ["disconnect"]],
+    "only the listener that returned its cleanup holds its socket until it disconnects");
+  stop();
+  assert.deepEqual(cleanups, ["cleanup"]);
+  assert.equal(handlers.has("connection"), false);
 });
 
 test("RealtimeProvider joins the rooms a registered audience contributor names", async t => {
@@ -130,7 +154,14 @@ test("RealtimeProvider joins the rooms a registered audience contributor names",
 });
 
 test("RealtimeProvider waits for authentication boot before accessing the auth service", async () => {
+  // The deferred service throws when read before its boot attaches it, which would fail the start.
   const authService = createDeferredAuthService();
+  let realtime = null;
+  const probe = defineProvider({ id: "test.deferred.auth.probe", requires: { value: "runtime.realtime" },
+    setup({ value }) {
+      realtime = value;
+      return {};
+    } });
   const authProvider = defineProvider({
     id: "test.deferred.auth",
     provides: { authService: "auth.service" },
@@ -147,10 +178,11 @@ test("RealtimeProvider waits for authentication boot before accessing the auth s
       "runtime.config": {}, "runtime.env": { APP_ENV: "test" },
       "runtime.fastify": { server: createServer() }, "runtime.logger": logger
     },
-    providers: [EventProvider, RealtimeProvider, authProvider]
+    providers: [EventProvider, RealtimeProvider, authProvider, probe]
   });
   try {
     await runtime.start();
+    assert.equal(realtime.diagnostics().authenticationRequired, true, "the attached service's realtime policy, read after its boot");
   } finally {
     await runtime.shutdown();
   }
@@ -166,7 +198,8 @@ test("RealtimeProvider shutdown closes only Socket.IO and leaves the shared HTTP
     socket.write("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n");
   });
   const runtime = createCapabilityRuntime({ providers: [EventProvider, RealtimeProvider], inputs: {
-    "runtime.config": {}, "runtime.env": { APP_ENV: "test" }, "runtime.fastify": { server: http }, "runtime.logger": logger
+    "runtime.config": { realtime: { upgradePaths: ["/terminal"] } }, "runtime.env": { APP_ENV: "test" },
+    "runtime.fastify": { server: http }, "runtime.logger": logger
   } });
   await runtime.start();
   http.listen(0, "127.0.0.1");
@@ -256,6 +289,45 @@ test("RealtimeProvider assembles an event-driven runtime capability", async () =
   await runtime.shutdown();
 });
 
+test("JSKIT_REALTIME_DEBUG turns delivery debug lines on or off over config.realtime.debug, and an unknown value falls back", async (t) => {
+  // Each case: the env value, config.realtime.debug, and whether a delivery writes its debug line.
+  for (const [envValue, configDebug, debugEnabled] of [
+    [undefined, undefined, false],
+    [undefined, true, true],
+    [undefined, "on", true],
+    [" Yes ", false, true],
+    ["1", undefined, true],
+    ["off", true, false],
+    ["0", "true", false],
+    ["sometimes", true, true],
+    ["sometimes", undefined, false]
+  ]) {
+    const lines = [];
+    let events = null;
+    const probe = defineProvider({ id: "test.realtime.debug.probe", requires: { eventsCapability: "runtime.events", realtime: "runtime.realtime" },
+      setup({ eventsCapability }) {
+        events = eventsCapability;
+        return {};
+      } });
+    const http = createServer();
+    t.after(() => new Promise((resolve) => http.close(() => resolve())));
+    const runtime = createCapabilityRuntime({ providers: [EventProvider, RealtimeProvider, probe], inputs: {
+      "runtime.config": configDebug === undefined ? {} : { realtime: { debug: configDebug } },
+      "runtime.env": { APP_ENV: "test", ...(envValue === undefined ? {} : { JSKIT_REALTIME_DEBUG: envValue }) },
+      "runtime.fastify": { server: http },
+      "runtime.logger": { ...logger, info: (_details, message) => lines.push(message) }
+    } });
+    await runtime.start();
+    try {
+      await events.publish({ type: "entity.changed", realtime: { event: "things.changed", audience: "all_clients" } });
+    } finally {
+      await runtime.shutdown();
+    }
+    assert.deepEqual(lines, debugEnabled ? ["Realtime delivered an action event."] : [],
+      JSON.stringify({ JSKIT_REALTIME_DEBUG: envValue, debug: configDebug }));
+  }
+});
+
 test("realtime delivery sends explicit action events to their selected rooms", async () => {
   const io = createIoDouble();
   const delivery = createRealtimeDelivery({ io, logger, audiences: createAudienceContributors() });
@@ -343,6 +415,27 @@ test("realtime delivery warns and continues when an event's scope is null", asyn
     }
   ]);
   assert.deepEqual(io.emitted.map((entry) => entry.room), [["users"]]);
+});
+
+test("realtime audiences reach the acting user, named workspace users, and warn about an unknown preset", async () => {
+  const warnings = [];
+  const dependencies = { logger: { ...logger, warn: (details, message) => warnings.push({ details, message }) }, audienceScope: null };
+  const event = { type: "entity.changed", actorId: 42, realtime: { event: "things.changed" } };
+  assert.deepEqual(await resolveAudienceTargets("actor_user", event, dependencies), { broadcastAllClients: false, rooms: ["user:42"] });
+  assert.deepEqual(await resolveAudienceTargets({ preset: "Actor_User" }, event, dependencies),
+    { broadcastAllClients: false, rooms: ["user:42"] });
+  assert.deepEqual(await resolveAudienceTargets("actor_user", { ...event, actorId: null }, dependencies),
+    { broadcastAllClients: false, rooms: [] }, "an event with no actor reaches nobody");
+  assert.deepEqual(await resolveAudienceTargets([
+    { workspaceUser: { workspaceId: 7, userId: "42" } },
+    { workspaceUsers: [{ workspaceId: "7", userId: 43 }, { workspaceId: "8" }, { userId: "44" }, "workspace:9", null] },
+    { workspaceUser: { workspaceId: "7", userId: "42" } }
+  ], event, dependencies), { broadcastAllClients: false, rooms: ["workspace:7:user:42", "workspace:7:user:43"] },
+  "each complete workspace user, once; an entry missing its workspace or user reaches nobody");
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(await resolveAudienceTargets(["everyone", { preset: "all_users" }], event, dependencies),
+    { broadcastAllClients: false, rooms: ["users"] });
+  assert.deepEqual(warnings, [{ details: { audience: "everyone" }, message: "Realtime ignored an unknown audience preset." }]);
 });
 
 test("realtime delivery reaches an audience's users, read once per event in the event's own scope", async () => {
@@ -702,3 +795,34 @@ for (const [name, available, expectedUrl] of [
     assert.equal(fixture.realtime.config.url, expectedUrl);
   });
 }
+
+test("resolveRealtimeClientConfig takes realtimeClient.url first, and debug from VITE_REALTIME_DEBUG, then realtimeClient, then realtime", (t) => {
+  const previousAppConfig = globalThis[CLIENT_APP_CONFIG_GLOBAL_KEY];
+  t.after(() => {
+    if (previousAppConfig === undefined) delete globalThis[CLIENT_APP_CONFIG_GLOBAL_KEY];
+    else globalThis[CLIENT_APP_CONFIG_GLOBAL_KEY] = previousAppConfig;
+  });
+  const mobile = { enabled: true, apiBaseUrl: "http://127.0.0.1:3000" };
+  const insideCapacitor = { adapter: { available: true } };
+  for (const [appConfig, capabilities, url] of [
+    [{ mobile, realtimeClient: { url: " https://realtime.example " } }, { mobile: insideCapacitor }, "https://realtime.example"],
+    [{ mobile }, { mobile: insideCapacitor }, "http://127.0.0.1:3000"],
+    [{ mobile }, { mobile: { adapter: { available: false } } }, ""],
+    [{ mobile: { ...mobile, enabled: false } }, { mobile: insideCapacitor }, ""]
+  ]) {
+    setClientAppConfig(appConfig);
+    assert.equal(resolveRealtimeClientConfig(capabilities).url, url, JSON.stringify({ appConfig, capabilities }));
+  }
+  for (const [appConfig, env, debugEnabled] of [
+    [{}, {}, false],
+    [{ realtime: { debug: true } }, {}, true],
+    [{ realtimeClient: { debug: false }, realtime: { debug: true } }, {}, false],
+    [{ realtimeClient: { debug: true }, realtime: { debug: false } }, {}, true],
+    [{ realtimeClient: { debug: true } }, { VITE_REALTIME_DEBUG: "0" }, false],
+    [{ realtimeClient: { debug: false }, realtime: { debug: false } }, { VITE_REALTIME_DEBUG: "1" }, true],
+    [{ realtime: { debug: true } }, { VITE_REALTIME_DEBUG: "" }, false]
+  ]) {
+    setClientAppConfig(appConfig);
+    assert.equal(resolveRealtimeClientConfig({ env }).debugEnabled, debugEnabled, JSON.stringify({ appConfig, env }));
+  }
+});

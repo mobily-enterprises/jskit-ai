@@ -127,3 +127,35 @@ test("an account whose email is not confirmed cannot connect Google (pre-hijacki
   const row = await hub.knex("oidc_issuer_accounts").where({ email: "victim@example.test" }).first();
   assert.equal(row.google_sub, null);
 });
+
+test("an account with a password can unlink Google, and keeps signing in with its password", async () => {
+  const browser = createBrowser();
+  await createAccount(browser, hub.url, { email: "ida@example.test", password: PASSWORD });
+  const token = new URL(hub.mailer.lastLink()).searchParams.get("token");
+  await browser.api(`${hub.url}/hub/api/email/confirm`, { body: { token } });
+  const viaGoogle = createBrowser();
+  await continueWithGoogle(viaGoogle, { sub: "g-ida", email: "ida@example.test", emailVerified: true });
+  assert.equal((await session(viaGoogle)).account.googleLinked, true);
+
+  const unlinked = await viaGoogle.api(`${hub.url}/hub/api/account/google/unlink`, { body: {} });
+  assert.equal(unlinked.status, 200);
+  const { account } = await unlinked.json();
+  assert.deepEqual([account.email, account.googleLinked, account.hasPassword], ["ida@example.test", false, true]);
+  assert.equal((await hub.knex("oidc_issuer_accounts").where({ email: "ida@example.test" }).first()).google_sub, null);
+  const signIn = await createBrowser().api(`${hub.url}/hub/api/sign-in`, { body: { email: "ida@example.test", password: PASSWORD } });
+  assert.equal(signIn.status, 200);
+});
+
+test("a Google-only account cannot unlink Google until it sets a password", async () => {
+  const browser = createBrowser();
+  await continueWithGoogle(browser, { sub: "g-only", email: "only@example.test", emailVerified: true });
+  const refused = await browser.api(`${hub.url}/hub/api/account/google/unlink`, { body: {} });
+  assert.equal(refused.status, 400);
+  assert.deepEqual(await refused.json(), {
+    error: "password_required",
+    message: "Set a password first, so you can still sign in without Google.",
+    messageCode: "accounts.google.passwordRequired",
+    messageParams: {}
+  });
+  assert.equal((await hub.knex("oidc_issuer_accounts").where({ email: "only@example.test" }).first()).google_sub, "g-only");
+});

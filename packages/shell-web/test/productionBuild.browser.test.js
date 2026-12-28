@@ -56,7 +56,6 @@ async function readControls(page) {
 // such stylesheet first), which named vuetify-components before vuetify-core: every <button> v-btn lost
 // label-large. The page JSKIT's Vite plugin builds names Vuetify's layer order first.
 test("a production build styles buttons and fields as development does, with label-large on every button", options, async ({ page, apps }) => {
-  test.setTimeout(180_000);
   const production = await apps.serve("production");
   await page.goto(production.baseURL);
   const built = await readControls(page);

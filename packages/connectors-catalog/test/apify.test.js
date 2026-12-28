@@ -5,6 +5,7 @@ import { createConnectionService } from "../../connectors-core/src/server/index.
 import { createFileConnectionStore, createCredentialProtection } from "../../connectors-core/src/server/fileStorage.js";
 import { apifyProvider } from "../src/server/apify.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { refusedFor } from "./support/refusals.js";
 
 const context = { applicationId: "scraping-app", subjectId: "workspace" };
 test("Apify submits a bounded run, observes terminal states, aborts and retrieves paged storage results", async t => {
@@ -73,21 +74,21 @@ test("Apify submits a bounded run, observes terminal states, aborts and retrieve
   assert.deepEqual([...Buffer.from(binary.bodyBase64, "base64")], [0, 255, 1]);
   await assert.rejects(invoke("stores.record", { storeId: "store-fixture", key: "oversized" }), { code: "connector_response_too_large" });
   const before = requests.length;
-  for (const invalid of [{ ...start, actorId: "../keys" }, { ...start, timeout: 0 },
-    { ...start, maxTotalChargeUsd: undefined }, { ...start, input: [] }]) await assert.rejects(invoke("runs.start", invalid));
+  for (const [invalid, fields] of [[{ ...start, actorId: "../keys" }, ["actorId"]], [{ ...start, timeout: 0 }, ["timeout"]],
+    [{ ...start, maxTotalChargeUsd: undefined }, ["maxTotalChargeUsd"]], [{ ...start, input: [] }, ["input"]]]) await assert.rejects(invoke("runs.start", invalid), refusedFor(fields));
   deny = true;
-  await assert.rejects(invoke("runs.start", start));
+  await assert.rejects(invoke("runs.start", start), { message: "forbidden" });
   deny = false;
   await assert.rejects(service.invoke({ context: { ...context, applicationId: "other" }, integrationId: "scraper",
-    operation: "runs.start", input: start }));
+    operation: "runs.start", input: start }), { code: "connector_reconnect_required" });
   assert.equal(requests.length, before);
-  for (const errorStatus of [403, 429]) {
+  for (const [errorStatus, code] of [[403, "connector_permission_denied"], [429, "connector_rate_limited"]]) {
     status = errorStatus;
-    await assert.rejects(invoke("runs.start", start));
+    await assert.rejects(invoke("runs.start", start), { code });
   }
   status = 200;
   fail = true;
   const beforeFailure = requests.length;
-  await assert.rejects(invoke("runs.start", start));
+  await assert.rejects(invoke("runs.start", start), { code: "connector_provider_failed" });
   assert.equal(requests.length, beforeFailure + 1);
 });

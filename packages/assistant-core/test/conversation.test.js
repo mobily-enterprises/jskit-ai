@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createMemoryConversationStorage } from "../src/server/conversation/memoryStorage.js";
-import { createConversationStorage } from "../src/server/conversation/storage.js";
+import { createConversationStorage, createReentrantConversationStorage } from "../src/server/conversation/storage.js";
 import { createConversationTranscript } from "../src/server/conversation/transcript.js";
 import { conversationTurnsFromMessages } from "../src/shared/conversation/turns.js";
 import { CONVERSATION_LOG_PAGE_LIMIT, conversationLogReadQuery, mergeConversationLogPages } from "../src/shared/conversation/pagination.js";
@@ -32,6 +32,34 @@ test("new output identity persists on its original message while older records r
 
 test("memory conversation storage satisfies the replaceable storage contract", async () => {
   await verifyConversationStorageContract(createMemoryConversationStorage());
+});
+
+test("conversation storage refuses a blank scope, a storage without read and write, and names each runtime refusal", async () => {
+  const storage = createMemoryConversationStorage();
+  for (const scope of ["", "   ", 7, undefined]) {
+    await assert.rejects(async () => storage.read(scope, transaction => transaction.listTurnIds()),
+      { name: "TypeError", message: "Conversation scope must be a nonempty string." }, JSON.stringify(scope));
+    await assert.rejects(async () => storage.write(scope, transaction => transaction.writeMetadata({})),
+      { name: "TypeError", message: "Conversation scope must be a nonempty string." }, JSON.stringify(scope));
+  }
+  for (const supplied of [undefined, {}, { read: async () => {} }, { write: async () => {} }]) {
+    assert.throws(() => createReentrantConversationStorage(supplied),
+      { name: "TypeError", message: "Conversation storage requires read(scope, callback) and write(scope, callback)." });
+  }
+  const turnId = await storage.write("one", async transaction => {
+    const id = await transaction.nextTurnId();
+    await transaction.appendMessage(id, { role: "user", messageId: "question", text: "A question", at: "2026-01-01T00:00:00.000Z" });
+    return id;
+  });
+  const missing = { name: "Error", message: "The conversation turn does not exist." };
+  await assert.rejects(storage.write("one", transaction => transaction.updateTurnMetadata("000009", {})), missing);
+  await assert.rejects(storage.read("one", transaction => transaction.readTurnsAfter("000009")), missing);
+  await assert.rejects(storage.write("one", transaction => transaction.writeSummary({ text: "Summary", throughTurnId: "000009" })), missing);
+  await assert.rejects(storage.write("one", transaction => transaction.writeSummary({ text: " ", throughTurnId: turnId })),
+    { name: "TypeError", message: "A conversation summary requires text." });
+  await assert.rejects(storage.read("one", transaction => transaction.readChangesAfter(-2)),
+    { name: "TypeError", message: "A conversation revision is a whole number from -1." });
+  assert.equal(await storage.read("one", transaction => transaction.readSummary()), null);
 });
 
 test("failed storage writes roll back and do not poison the next operation", async () => {

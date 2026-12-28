@@ -84,7 +84,7 @@ test("HeyGen MCP OAuth verifies tools, refreshes after restart and cannot call A
   const before = calls.length;
   await assert.rejects(service.invoke({ ...args, operation: "profile.read" }), { code: "connector_mode_unavailable" });
   assert.equal(calls.length, before);
-  await assert.rejects(service.completeAuthorization(completion));
+  await assert.rejects(service.completeAuthorization(completion), { code: "connector_attempt_invalid" });
   time += 61000;
   const restarted = createConnectionService({ appEnv: "test", ...options });
   assert.deepEqual(await restarted.invoke({ ...args, operation: "tools.list" }), { tools });
@@ -96,7 +96,7 @@ test("HeyGen MCP OAuth verifies tools, refreshes after restart and cannot call A
   const status = await restarted.invoke({ ...args, operation: "tools.call", input: { name: "get_video_agent_session", arguments: { session_id: "fixture-session" } } });
   assert.equal(JSON.parse(status.content[0].text).status, "completed");
   const beforeDenied = calls.length;
-  await assert.rejects(restarted.invoke({ ...args, operation: "tools.call", input: { name: "delete_video", arguments: { video_id: "other-user" } } }));
+  await assert.rejects(restarted.invoke({ ...args, operation: "tools.call", input: { name: "delete_video", arguments: { video_id: "other-user" } } }), { code: "connector_access_denied" });
   assert.equal(calls.length, beforeDenied);
   await restarted.disconnect(args); assert.equal((await restarted.status(args)).status, "disconnected");
   const key = await fixture(t); await key.connect(); const keyRequests = key.requests.length;

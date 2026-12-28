@@ -181,7 +181,6 @@ function voiceView(dialog) {
 // The starter's proof is several tests, each from its own fresh page: one test holding all of them took 40 s, past the
 // browser test budget, in some 530 browser steps with no wait among them.
 test("the mounted voice starter shares five standard cards and retains its original text target", options, async ({ page, vite, after }) => {
-  test.setTimeout(60_000);
   await withStarter({ page, vite, after }, async ({ f, errors, diagnostics, card, input }) => {
     for (const label of ["Planning", "Notes", "Research", "Writing", "Review"]) {
       await expect(card(label)).toBeVisible();
@@ -296,7 +295,6 @@ test("the mounted voice starter shares five standard cards and retains its origi
 // Exercise the actual retained core presentation after the original starter assertions. Capture/review operations
 // themselves retain voiceReview's tests.
 test("the mounted voice starter's captions without a portrait keep the same host, binding and conversation", options, async ({ page, vite, after }) => {
-  test.setTimeout(60_000);
   await withStarter({ page, vite, after }, async (starter) => {
     const { f, input, dialog } = starter;
     await answerPlanningAndOpenVoice(starter);
@@ -385,7 +383,6 @@ test("the mounted voice starter's captions without a portrait keep the same host
 });
 
 test("the mounted voice starter's microphone and speaker states keep the typed composer and its rectangles", options, async ({ page, vite, after }) => {
-  test.setTimeout(60_000);
   await withStarter({ page, vite, after }, async (starter) => {
     const { f, dialog } = starter;
     await answerPlanningAndOpenVoice(starter);
@@ -437,7 +434,6 @@ test("the mounted voice starter's microphone and speaker states keep the typed c
 
 for (const width of [390, 800, 1440]) {
   test(`the mounted voice starter's compact voice view keeps Talk, captured words and a review in place at ${width}px`, options, async ({ page, vite, after }) => {
-    test.setTimeout(60_000);
     await withStarter({ page, vite, after }, async (starter) => {
       const { f, dialog } = starter;
       await answerPlanningAndOpenVoice(starter);
@@ -595,7 +591,6 @@ for (const width of [390, 800, 1440]) {
 }
 
 test("the mounted voice starter's voice view renders a full answer and keeps its state across presentations", options, async ({ page, vite, after }) => {
-  test.setTimeout(60_000);
   await withStarter({ page, vite, after }, async (starter) => {
     const { f, dialog } = starter;
     await answerPlanningAndOpenVoice(starter);
@@ -684,28 +679,21 @@ test("the mounted voice starter's voice view renders a full answer and keeps its
 });
 
 test("the mounted voice starter shows a refused Stop's error in the voice dialog", options, async ({ page, vite, after }) => {
-  test.setTimeout(60_000);
-  const origin = vite.baseURL;
-  const f = await startExampleApi({ vite, after }, origin);
-  await expect.poll(() => vite.readOutput(), { message: "The starter's Vite server is warm before its first navigation" })
-    .toMatch(/\[fixture-host\] Serving packages\/assistant-voice\/examples\/conversation\b/u);
-  await page.goto(origin);
-  const card = page.getByRole("region", { name: "Planning chat", exact: true });
-  const input = card.getByRole("textbox", { name: "Message AI assistant" });
-  await expect(input).toBeEnabled();
-  await input.fill("Planning work to stop.");
-  await input.press("Enter");
-  await f.untilRequests(1, "Planning's inference");
-  await f.text(0, "Planning is working.");
-  await expect(card.getByText("Planning is working.", { exact: true })).toBeVisible();
-  // The server's own refusal of Stop, as it answers one: the conversation's runtime.cancel() resolves it.
-  const refusal = "Stop was refused for this test.";
-  await page.route("**/api/assistant/home/conversations/planning/cancel", route =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: false, error: refusal }) }));
-  await card.getByRole("button", { name: "Voice chat with Planning", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Planning conversation", exact: true });
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole("button", { name: "Stop agent work", exact: true }).click();
-  await expect(dialog.getByRole("alert")).toHaveText(refusal);
-  assert.equal((await f.requests()).length, 1, "the refused Stop admits no message");
+  await withStarter({ page, vite, after }, async ({ f, card, input, dialog }) => {
+    await expect(input("Planning")).toBeEnabled();
+    await input("Planning").fill("Planning work to stop.");
+    await input("Planning").press("Enter");
+    await f.untilRequests(1, "Planning's inference");
+    await f.text(0, "Planning is working.");
+    await expect(card("Planning").getByText("Planning is working.", { exact: true })).toBeVisible();
+    // The server's own refusal of Stop, as it answers one: the conversation's runtime.cancel() resolves it.
+    const refusal = "Stop was refused for this test.";
+    await page.route("**/api/assistant/home/conversations/planning/cancel", route =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: false, error: refusal }) }));
+    await card("Planning").getByRole("button", { name: "Voice chat with Planning", exact: true }).click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Stop agent work", exact: true }).click();
+    await expect(dialog.getByRole("alert")).toHaveText(refusal);
+    assert.equal((await f.requests()).length, 1, "the refused Stop admits no message");
+  });
 });

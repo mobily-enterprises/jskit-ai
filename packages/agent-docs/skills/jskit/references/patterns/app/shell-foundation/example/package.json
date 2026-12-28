@@ -25,7 +25,7 @@
     "preview": "vite preview",
     "lint": "eslint .",
     "test": "jskit test",
-    "test:client": "vitest run tests/client",
+    "test:client": "vitest run",
     "test:e2e": "playwright test",
     "jskit:update": "npx --yes @jskit-ai/jskit-catalog@latest update",
     "jskit:check": "jskit check",

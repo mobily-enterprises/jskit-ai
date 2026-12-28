@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  ensureNonEmptyText,
   hasValue,
   normalizeBoolean,
   normalizeCanonicalRecordIdText,
@@ -8,6 +9,7 @@ import {
   normalizeFiniteNumber,
   normalizeIfInSource,
   normalizeIfPresent,
+  normalizeInteger,
   normalizeOrNull,
   normalizeRecordId,
   normalizeOpaqueId,
@@ -231,4 +233,24 @@ test("toText keeps 0 and false as text and empties only null and undefined", () 
   assert.equal(toText(null), "");
   assert.equal(toText(undefined), "");
   assert.equal(normalizeText(0), "");
+});
+
+test("normalizeInteger truncates toward zero and clamps to min and max", () => {
+  assert.equal(normalizeInteger("7.9"), 7);
+  assert.equal(normalizeInteger(-7.9), -7);
+  assert.equal(normalizeInteger("abc"), 0);
+  assert.equal(normalizeInteger(Infinity, { fallback: 5 }), 5);
+  assert.equal(normalizeInteger(-3, { min: 1 }), 1);
+  assert.equal(normalizeInteger(0.5, { min: 1 }), 1);
+  assert.equal(normalizeInteger(250, { max: 100 }), 100);
+  assert.equal(normalizeInteger("100.9", { min: 1, max: 100 }), 100);
+  assert.equal(normalizeInteger(42, { min: 1, max: 100 }), 42);
+});
+
+test("ensureNonEmptyText answers trimmed text, and refuses empty text naming its label", () => {
+  assert.equal(ensureNonEmptyText("  Ada  ", "name"), "Ada");
+  for (const value of [undefined, null, "", "   "]) {
+    assert.throws(() => ensureNonEmptyText(value, "Workspace slug"), { name: "TypeError", message: "Workspace slug is required." });
+  }
+  assert.throws(() => ensureNonEmptyText(""), { name: "TypeError", message: "value is required." });
 });

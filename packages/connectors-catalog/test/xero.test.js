@@ -7,6 +7,8 @@ import { createFileConnectionStore, createCredentialProtection } from "../../con
 import { parseIntegrationConfiguration, validateIntegrationConfiguration } from "../../connectors-core/src/shared/configuration.js";
 import { xeroProvider } from "../src/server/xero.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { configurationRefusedFor } from "./support/refusals.js";
+import { holdProviderTimeout } from "./support/timeouts.js";
 
 const tenantId = "70784a63-d24b-46a9-a4db-0e70a274b056";
 const otherTenant = "e0da6937-de07-4a14-adee-37abfac298ce";
@@ -52,7 +54,7 @@ async function fixture(t) {
       assert.equal(url.origin, "https://api.xero.com");
       assert.equal(init.redirect, "error");
       assert.equal(headers.get("authorization"), `Bearer fixture-access-${state.tokenCount}`);
-      if (state.stall) return new Promise((resolve, reject) => { init.signal.throwIfAborted(); init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }); });
+      if (state.stall) return new Promise((resolve, reject) => { state.started?.(); init.signal.throwIfAborted(); init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }); });
       if (url.pathname === "/connections") {
         assert.equal(headers.has("xero-tenant-id"), false);
         return Response.json(state.connections, { status: state.status });
@@ -107,13 +109,16 @@ test("Xero configuration supports captured permissions plus read variants and re
     copy.integrations.xero.scopes = xeroProvider.scopes.map((s) => s.value);
     assert.deepEqual(validateIntegrationConfiguration(copy, { providers: [xeroProvider] }), copy);
   }
-  for (const method of [undefined, "client_secret_post", "none", "unknown"]) {
+  // A public client ("none") cannot keep the client secret Xero's Basic authentication needs.
+  for (const [method, fields] of [[undefined, ["tokenEndpointAuthMethod"]], ["client_secret_post", ["tokenEndpointAuthMethod"]],
+    ["none", ["clientSecretRef", "tokenEndpointAuthMethod"]], ["unknown", ["tokenEndpointAuthMethod"]]]) {
     const copy = structuredClone(config); copy.registrations.xero.tokenEndpointAuthMethod = method;
-    assert.throws(() => validateIntegrationConfiguration(copy, { providers: [xeroProvider] }));
+    assert.throws(() => validateIntegrationConfiguration(copy, { providers: [xeroProvider] }),
+      configurationRefusedFor(fields.map((field) => `registrations.xero.${field}`)), String(method));
   }
   for (const ref of ["raw-secret", "https://paste.invalid/secret", ""]) {
     const copy = structuredClone(config); copy.registrations.xero.clientSecretRef = ref;
-    assert.throws(() => validateIntegrationConfiguration(copy, { providers: [xeroProvider] }));
+    assert.throws(() => validateIntegrationConfiguration(copy, { providers: [xeroProvider] }), configurationRefusedFor(["registrations.xero.clientSecretRef"]));
   }
   const copy = structuredClone(config); copy.registrations.xero.source = "managed";
   delete copy.registrations.xero.clientId; delete copy.registrations.xero.clientSecretRef; delete copy.registrations.xero.callbackUrlRef; delete copy.registrations.xero.tokenEndpointAuthMethod;
@@ -248,18 +253,21 @@ test("Xero errors are redacted, never retried and require reconnect after authen
 });
 
 test("Xero interruption and timeout stop before the accounting call and keep the connection usable", async (t) => {
-  // The fake transport has no socket to keep Node 22 alive for an unrefed timeout.
-  const keepAlive = setTimeout(() => {}, 1000);
-  t.after(() => clearTimeout(keepAlive));
   const f = await fixture(t); await f.connect(); f.state.stall = true;
+  // The provider's 35 ms timeout signal aborts once the request is out, with the TimeoutError AbortSignal.timeout gives.
+  const providerTimeout = holdProviderTimeout(t, 35);
+  const started = () => new Promise((resolve) => { f.state.started = resolve; });
   const service = createConnectionService({ appEnv: "test", ...f.options, providers: [{ ...xeroProvider, requestTimeoutMs: 35 }] });
   const count = f.requests.length;
-  await assert.rejects(service.invoke({ ...input, operation: "contacts.list", input: { tenantId } }), { code: "connector_provider_timeout" });
+  let sent = started(); const timing = service.invoke({ ...input, operation: "contacts.list", input: { tenantId } });
+  await Promise.race([sent, timing]); providerTimeout.fire();
+  await assert.rejects(timing, { code: "connector_provider_timeout" }); providerTimeout.assertCreated();
   assert.equal(f.requests.length, count + 1); assert.equal(f.requests.at(-1).url.pathname, "/connections");
+  // The cancellation is sent once the stalled request is out, never on a timer racing it.
   const controller = new AbortController();
-  const pending = f.service.invoke({ ...input, operation: "contacts.list", input: { tenantId }, signal: controller.signal });
-  const timer = setTimeout(() => controller.abort(), 35);
-  await assert.rejects(pending, { code: "connector_cancelled" }); clearTimeout(timer);
+  sent = started(); const pending = f.service.invoke({ ...input, operation: "contacts.list", input: { tenantId }, signal: controller.signal });
+  await Promise.race([sent, pending]); controller.abort();
+  await assert.rejects(pending, { code: "connector_cancelled" });
   assert.equal(f.requests.length, count + 2); assert.equal((await f.service.status(input)).status, "connected");
 });
 
@@ -281,7 +289,7 @@ test("Xero payment pages preserve amounts and invoice references and enforce cur
   assert.equal(f.requests.at(-1).url.search, "?page=2&pageSize=5");
   assert.equal(f.requests.at(-2).url.pathname, "/connections");
   const before = f.requests.length;
-  await assert.rejects(service.invoke({ ...args, input: { tenantId, pageSize: 101 } }));
+  await assert.rejects(service.invoke({ ...args, input: { tenantId, pageSize: 101 } }), { code: "connector_input_invalid" });
   assert.equal(f.requests.length, before);
   f.state.response = { Payments: Array(6).fill(f.state.response.Payments[0]) };
   await assert.rejects(service.invoke(args), { code: "connector_response_invalid" });
@@ -318,7 +326,7 @@ test("Xero financial reports retain nested rows and decimal text with explicit d
     assert.equal(request.url.pathname, `/api.xro/2.0/Reports/${name}`);
     assert.deepEqual(Object.fromEntries(request.url.searchParams), Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, String(value)])));
     const count = f.requests.length;
-    await assert.rejects(service.invoke({ ...args, input: { ...args.input, periods: 13 } }));
+    await assert.rejects(service.invoke({ ...args, input: { ...args.input, periods: 13 } }), { code: "connector_input_invalid" });
     assert.equal(f.requests.length, count);
     f.state.response = { Reports: [{ ReportID: name, Rows: [] }] };
     assert.deepEqual(await service.invoke(args), f.state.response);
@@ -326,8 +334,10 @@ test("Xero financial reports retain nested rows and decimal text with explicit d
     await assert.rejects(service.invoke(args), { code: "connector_response_invalid" });
   }
   const count = f.requests.length;
-  for (const fields of [{ fromDate: "2026-02-30", toDate: "2026-03-31" }, { fromDate: "2026-10-01", toDate: "2026-09-01" }, {}]) {
-    await assert.rejects(service.invoke({ ...input, operation: "reports.profitAndLoss", input: { tenantId, ...fields } }));
+  await assert.rejects(service.invoke({ ...input, operation: "reports.profitAndLoss", input: { tenantId, fromDate: "2026-10-01", toDate: "2026-09-01" } }),
+    { code: "connector_input_invalid", messageCode: "connectors.xero.reportDatesOrder" });
+  for (const fields of [{ fromDate: "2026-02-30", toDate: "2026-03-31" }, {}]) {
+    await assert.rejects(service.invoke({ ...input, operation: "reports.profitAndLoss", input: { tenantId, ...fields } }), { code: "connector_input_invalid" }, JSON.stringify(fields));
   }
   assert.equal(f.requests.length, count);
 });
@@ -344,14 +354,14 @@ test("Xero individual contacts and invoices preserve detail and reject foreign r
     assert.equal(f.requests.at(-1).url.pathname, `/api.xro/2.0/${resource}/${recordId}`);
     assert.equal(f.requests.at(-1).url.search, "");
     const count = f.requests.length;
-    await assert.rejects(f.service.invoke({ ...args, input: { tenantId, id: "../other" } }));
+    await assert.rejects(f.service.invoke({ ...args, input: { tenantId, id: "../other" } }), { code: "connector_input_invalid" });
     assert.equal(f.requests.length, count);
     f.state.response = { [resource]: [{ [idName]: otherTenant, ...detail }] };
     await assert.rejects(f.service.invoke(args), { code: "connector_response_invalid" });
     f.state.response = { [resource]: [] };
     await assert.rejects(f.service.invoke(args), { code: "connector_response_invalid" });
     f.state.response = { [resource]: [{ [idName]: 42 }] };
-    await assert.rejects(f.service.invoke(args));
+    await assert.rejects(f.service.invoke(args), { code: "connector_response_invalid" });
   }
 });
 
@@ -378,8 +388,8 @@ test("Xero contact writes use stable idempotency and never forward a write to te
     delete f.state.response.Contacts[0].HasValidationErrors;
   }
   const before = f.requests.length;
-  await assert.rejects(service.invoke({ ...input, operation: "contacts.create", input: { tenantId, Name: "No request key" } }));
-  await assert.rejects(service.invoke({ ...input, operation: "contacts.update", input: { tenantId, id: recordId, idempotencyKey: "empty-change" } }));
+  await assert.rejects(service.invoke({ ...input, operation: "contacts.create", input: { tenantId, Name: "No request key" } }), { code: "connector_input_invalid" });
+  await assert.rejects(service.invoke({ ...input, operation: "contacts.update", input: { tenantId, id: recordId, idempotencyKey: "empty-change" } }), { code: "connector_input_invalid" });
   assert.equal(f.requests.length, before);
 });
 
@@ -405,7 +415,7 @@ test("Xero records one deliberate invoice payment with an explicit account and n
   assert.deepEqual(JSON.parse(write.init.body), { Payments: [{ Date: values.Date, Amount: 12.34, CurrencyRate: 1.2345, Reference: values.Reference, Invoice: { InvoiceID: recordId }, Account: { AccountID: otherTenant } }] });
   const count = f.requests.length;
   for (const patch of [{ Amount: 0 }, { Amount: -1 }, { Amount: Infinity }, { Date: "2026-02-30" }, { accountId: "bad" }, { IsReconciled: true }]) {
-    await assert.rejects(service.invoke({ ...args, input: { ...values, ...patch } }));
+    await assert.rejects(service.invoke({ ...args, input: { ...values, ...patch } }), { code: "connector_input_invalid" });
   }
   assert.equal(f.requests.length, count);
   f.state.response.Payments[0].ValidationErrors = [{ Message: "Amount exceeds balance" }];
@@ -439,8 +449,10 @@ test("Xero invoice writes retain explicit currency, tax basis and line precision
   assert.equal(f.requests.at(-1).init.method, "POST");
   assert.deepEqual(JSON.parse(f.requests.at(-1).init.body), { Invoices: [{ Status: "AUTHORISED" }] });
   const count = f.requests.length;
-  for (const patch of [{ Status: "PAID" }, { CurrencyCode: "dollars" }, { LineItems: [] }, { Type: "ACCPAY" }, { Date: "2026-02-30" }]) {
-    await assert.rejects(service.invoke({ ...args, input: { ...args.input, ...patch } }));
+  await assert.rejects(service.invoke({ ...args, input: { ...args.input, Type: "ACCPAY" } }),
+    { code: "connector_input_invalid", messageCode: "connectors.xero.discountRatesApplySalesInvoices" });
+  for (const patch of [{ Status: "PAID" }, { CurrencyCode: "dollars" }, { LineItems: [] }, { Date: "2026-02-30" }]) {
+    await assert.rejects(service.invoke({ ...args, input: { ...args.input, ...patch } }), { code: "connector_input_invalid" }, JSON.stringify(patch));
   }
   assert.equal(f.requests.length, count);
   f.state.response.Invoices[0].ValidationErrors = [{ Message: "Invalid account code" }];
@@ -492,7 +504,7 @@ test("Xero aged, executive, bank and trial reports use individual scopes and exp
     assert.equal(f.requests.at(-1).url.pathname, `/api.xro/2.0/Reports/${resource}`);
     assert.deepEqual(Object.fromEntries(f.requests.at(-1).url.searchParams), Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, String(v)])));
     const count = f.requests.length;
-    await assert.rejects(service.invoke({ ...args, input: { ...args.input, date: "2026-02-30" } }));
+    await assert.rejects(service.invoke({ ...args, input: { ...args.input, date: "2026-02-30" } }), { code: "connector_input_invalid" });
     assert.equal(f.requests.length, count);
   }
   const limited = await fixture(t); await limited.connect();
@@ -520,7 +532,7 @@ test("Xero budgets preserve account balances and enforce date ranges, record ide
     assert.equal(f.requests.at(-1).url.pathname, `/api.xro/2.0/Budgets${operation === "budgets.get" ? `/${recordId}` : ""}`);
     assert.equal(f.requests.at(-1).url.search, "?DateFrom=2026-01-01&DateTo=2026-12-31");
     const count = f.requests.length;
-    await assert.rejects(service.invoke({ ...args, input: { ...fields, DateTo: "2025-12-31" } }));
+    await assert.rejects(service.invoke({ ...args, input: { ...fields, DateTo: "2025-12-31" } }), { code: "connector_input_invalid", messageCode: "connectors.xero.budgetDatesOrder" });
     assert.equal(f.requests.length, count);
     if (operation === "budgets.get") {
       f.state.response = { Budgets: [{ ...budget, BudgetID: otherTenant }] };
@@ -536,7 +548,7 @@ test("Xero budgets preserve account balances and enforce date ranges, record ide
   assert.equal(f.requests.at(-1).url.search, "?date=2026-08-31&periods=4&timeframe=3");
   const count = f.requests.length;
   for (const fields of [{ timeframe: "QUARTER" }, { timeframe: 2 }, { periods: 13 }, { date: "2026-02-30" }]) {
-    await assert.rejects(service.invoke({ ...args, input: { ...args.input, ...fields } }));
+    await assert.rejects(service.invoke({ ...args, input: { ...args.input, ...fields } }), { code: "connector_input_invalid" });
   }
   assert.equal(f.requests.length, count);
 });
@@ -561,7 +573,7 @@ test("Xero bank and manual journal reads preserve native detail and enforce fixe
     assert.equal(f.requests.at(-1).url.pathname, `/api.xro/2.0/${resource}`);
     assert.equal(f.requests.at(-1).url.search, "?page=2");
     const count = f.requests.length;
-    await assert.rejects(service.invoke({ ...list, input: { tenantId, pageSize: 200 } }));
+    await assert.rejects(service.invoke({ ...list, input: { tenantId, pageSize: 200 } }), { code: "connector_input_invalid" });
     assert.equal(f.requests.length, count);
     f.state.response = { [resource]: Array(101).fill(row) };
     await assert.rejects(service.invoke(list), { code: "connector_response_invalid" });
@@ -604,14 +616,14 @@ test("Xero manual journal writes default to draft and retain deliberate posting,
   assert.deepEqual(JSON.parse(f.requests.at(-1).init.body), { ManualJournals: [{ Status: "POSTED", ManualJournalID: recordId }] });
   const count = f.requests.length;
   for (const patch of [{ Status: "AUTHORISED" }, { JournalLines: [] }, { Date: "2026-02-30" }, { JournalLines: [{ AccountCode: "400", LineAmount: Infinity }, fields.JournalLines[1]] }]) {
-    await assert.rejects(service.invoke({ ...args, input: { ...fields, ...patch } }));
+    await assert.rejects(service.invoke({ ...args, input: { ...fields, ...patch } }), { code: "connector_input_invalid" });
   }
   assert.equal(f.requests.length, count);
   f.state.response = { ManualJournals: [{ ManualJournalID: recordId, ValidationErrors: [{ Message: "Journal is not balanced" }] }] };
   await assert.rejects(service.invoke(args), { code: "connector_response_invalid" });
   f.state.accountingStatus = 500;
   const beforeFailure = f.requests.length;
-  await assert.rejects(service.invoke(args));
+  await assert.rejects(service.invoke(args), { code: "connector_provider_failed" });
   assert.equal(f.requests.length, beforeFailure + 2);
 });
 
@@ -644,14 +656,14 @@ test("Xero spend and receive writes use explicit bank/contact references and nev
   assert.deepEqual(JSON.parse(f.requests.at(-1).init.body), { BankTransactions: [{ Status: "DELETED", BankTransactionID: recordId }] });
   const count = f.requests.length;
   for (const patch of [{ IsReconciled: true }, { Type: "SPEND-TRANSFER" }, { CurrencyCode: "USD" }, { LineItems: [] }, { bankAccountId: "bad" }]) {
-    await assert.rejects(service.invoke({ ...args, input: { ...fields, ...patch } }));
+    await assert.rejects(service.invoke({ ...args, input: { ...fields, ...patch } }), { code: "connector_input_invalid" });
   }
   assert.equal(f.requests.length, count);
   f.state.response = { BankTransactions: [{ BankTransactionID: recordId, ValidationErrors: [{ Message: "Bank account invalid" }] }] };
   await assert.rejects(service.invoke(args), { code: "connector_response_invalid" });
   f.state.accountingStatus = 500;
   const before = f.requests.length;
-  await assert.rejects(service.invoke(args)); assert.equal(f.requests.length, before + 2);
+  await assert.rejects(service.invoke(args), { code: "connector_provider_failed" }); assert.equal(f.requests.length, before + 2);
 });
 
 test("Xero attachments use parent-bound file paths, binary bodies and checked organisation access", async t => {
@@ -682,7 +694,7 @@ test("Xero attachments use parent-bound file paths, binary bodies and checked or
       assert.equal(f.requests.at(-2).headers.has("idempotency-key"), false);
       const count = f.requests.length;
       for (const patch of [{ filename: "../secret" }, { filename: ".." }, { contentBase64: "not base64" }, { resource: "Unknown" }]) {
-        await assert.rejects(service.invoke({ ...args, input: { ...args.input, ...patch } }));
+        await assert.rejects(service.invoke({ ...args, input: { ...args.input, ...patch } }), { code: "connector_input_invalid" });
       }
       assert.equal(f.requests.length, count);
     }

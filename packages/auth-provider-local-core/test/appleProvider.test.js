@@ -49,11 +49,14 @@ test("an app signs in from the phone's Apple sheet with a nonce the server issue
   local.writeSessionCookies({ request, setCookie: () => assert.fail("no cookie for an app") }, signedIn.session);
   assert.ok(request.appSession.accessToken);
 
-  await assert.rejects(local.nativeSignIn({ provider: "apple", idToken, nonce }, appRequest()), { status: 400 }, "a nonce signs in once");
+  const expired = { status: 400, code: "auth.local.native.expired", message: "This sign-in took too long. Start again." };
+  await assert.rejects(local.nativeSignIn({ provider: "apple", idToken, nonce }, appRequest()), expired, "a nonce signs in once");
   const { nonce: browserNonce } = await local.nativeSignInNonce();
-  await assert.rejects(local.nativeSignIn({ provider: "apple", idToken, nonce: browserNonce }, { headers: {}, cookies: {} }), { status: 400 }, "only an app's request");
+  await assert.rejects(local.nativeSignIn({ provider: "apple", idToken, nonce: browserNonce }, { headers: {}, cookies: {} }),
+    { status: 400, code: "auth.local.native.appOnly", message: "This sign-in is for the app." }, "only an app's request");
   const { nonce: other } = await local.nativeSignInNonce();
-  await assert.rejects(local.nativeSignIn({ provider: "apple", idToken, nonce: other }, appRequest()), { status: 401 }, "the token must carry this nonce");
+  await assert.rejects(local.nativeSignIn({ provider: "apple", idToken, nonce: other }, appRequest()),
+    { status: 401, code: "auth.local.oauth.unverified", message: "Your sign-in could not be verified. Start again." }, "the token must carry this nonce");
 });
 
 test("a first sign-in from the phone's sheet runs the register hook once, as register does; a later one does not", async (t) => {
@@ -96,4 +99,13 @@ test("Apple's notification ends the account's sessions when consent is revoked, 
   const relinked = await local.nativeSignIn({ provider: "apple", idToken: await sign({ iss: "https://appleid.apple.com", aud: "com.example.app", sub: "001.apple", email: "ada@example.com", email_verified: true, nonce: again }), nonce: again }, appRequest());
   assert.equal(relinked.actor.email, "ada@example.com", "a later Apple sign-in links again by its verified email");
   await assert.rejects(local.appleNotification("not-a-jwt"), { status: 401 });
+});
+
+test("Apple's notification is refused as not configured where Sign in with Apple is not set up", async (t) => {
+  const storeDir = await fs.mkdtemp(path.join(os.tmpdir(), "jskit-auth-local-apple-"));
+  t.after(() => fs.rm(storeDir, { recursive: true, force: true }));
+  const local = createLocalAuthService({ ...localServiceOptions(), backend: createLocalFileBackend({ storeDir }), identityKeySets: { apple: keySet } });
+  const payload = await sign({ iss: "https://appleid.apple.com", aud: "com.example.app", events: JSON.stringify({ type: "consent-revoked", sub: "001.apple" }) });
+  await assert.rejects(local.appleNotification(payload),
+    { status: 404, code: "auth.local.apple.unconfigured", message: "Sign in with Apple is not configured." });
 });

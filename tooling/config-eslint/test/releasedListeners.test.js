@@ -18,7 +18,9 @@ new RuleTester().run("jskit/released-listeners", releasedListeners, {
     "uppy.on(\"upload-success\", onUploaded);\nonScopeDispose(() => uppy.off(\"upload-success\", onUploaded));",
     "// readable-check: allow released-listeners - shared resource: the worker listens to its one port for its whole life\nself.addEventListener(\"message\", receive);",
     "function connect(url) {\n  const nextSocket = new WebSocket(url);\n  nextSocket.addEventListener(\"message\", (event) => receive(event));\n  return nextSocket;\n}",
-    "const channel = new BroadcastChannel(\"drafts\");\nchannel.addEventListener(\"message\", receive);\nonScopeDispose(() => channel.close());"
+    "const channel = new BroadcastChannel(\"drafts\");\nchannel.addEventListener(\"message\", receive);\nonScopeDispose(() => channel.close());",
+    "store.subscribe(handler);\nonScopeDispose(() => store.unsubscribe(handler));",
+    "emitter.on(\"change\", update);\nonBeforeUnmount(() => emitter.removeAllListeners());"
   ],
   invalid: [
     {
@@ -52,6 +54,11 @@ new RuleTester().run("jskit/released-listeners", releasedListeners, {
     {
       code: "uppy.on(\"upload-success\", onUploaded);",
       errors: [{ messageId: "subscription", data: { method: "on", type: "\"upload-success\"" } }]
+    },
+    {
+      // A subscribe call takes one argument, the handler, and drops its release here.
+      code: "store.subscribe(handler);",
+      errors: [{ messageId: "subscription", data: { method: "subscribe", type: "handler" } }]
     }
   ]
 });

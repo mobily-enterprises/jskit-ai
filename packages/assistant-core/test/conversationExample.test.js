@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { download, upload } from "../examples/conversation/attachments.js";
+import { testEnvironment } from "../../../tooling/test-support/testEnvironment.mjs";
 
 const serverFile = fileURLToPath(new URL("../examples/conversation/server.js", import.meta.url));
 const storageModule = fileURLToPath(new URL("./fixtures/exampleConversationStorage.js", import.meta.url));
@@ -23,7 +24,7 @@ function downloadHeaders(id) {
 /** The example server on a free port, its history held by the test's storage module. */
 async function startExample(t, historyTurns) {
   const child = spawn(process.execPath, [serverFile], {
-    env: { ...process.env, PORT: "0", ASSISTANT_STORAGE_MODULE: storageModule, EXAMPLE_HISTORY_TURNS: String(historyTurns), ASSISTANT_INTEGRATIONS: "" },
+    env: testEnvironment({ PORT: "0", ASSISTANT_STORAGE_MODULE: storageModule, EXAMPLE_HISTORY_TURNS: String(historyTurns), ASSISTANT_INTEGRATIONS: "" }),
     stdio: ["ignore", "pipe", "inherit"]
   });
   t.after(() => child.kill());
@@ -72,20 +73,25 @@ test("the example refuses HTML and script uploads and serves every text attachme
 });
 
 test("the example saves a character split across body chunks intact and streams only the pending turn, whatever the history", async t => {
-  const port = await startExample(t, 200);
   const body = Buffer.from(JSON.stringify({ messageId: "emoji-message", text: "Ship 🚢 arrives", configuration: { tone: "concise" } }));
   const split = body.indexOf(Buffer.from("🚢")) + 2;
-  const lines = await sendMessage(port, [body.subarray(0, split), body.subarray(split)]);
-  const events = lines.map(line => JSON.parse(line));
-  assert.deepEqual(events[0], { type: "accepted" }, lines[0]);
-  assert.deepEqual(events.filter(event => event.type === "error"), []);
-  const settled = events.at(-1);
-  assert.equal(settled.type, "snapshot");
-  assert.equal(settled.turns.length, 201);
-  assert.equal(settled.turns.at(-1).user.text, "Ship 🚢 arrives", "the emoji is saved intact");
-
-  const streamed = lines.slice(1, -1);
-  assert.ok(streamed.length > 10, `the reply streamed in pieces (${streamed.length})`);
-  const largest = Math.max(...streamed.map(line => Buffer.byteLength(line)));
-  assert.ok(largest < 8 * 1024, `each streamed event carries the pending turn, not the ${Buffer.byteLength(lines.at(-1))}-byte history (largest ${largest} bytes)`);
+  // The same send over a history of 3 turns and of 200, each on an example server of its own.
+  const [few, many] = await Promise.all([3, 200].map(async historyTurns => {
+    const port = await startExample(t, historyTurns);
+    const lines = await sendMessage(port, [body.subarray(0, split), body.subarray(split)]);
+    const events = lines.map(line => JSON.parse(line));
+    assert.deepEqual(events[0], { type: "accepted" }, lines[0]);
+    assert.deepEqual(events.filter(event => event.type === "error"), []);
+    const settled = events.at(-1);
+    assert.equal(settled.type, "snapshot");
+    assert.equal(settled.turns.length, historyTurns + 1);
+    assert.equal(settled.turns.at(-1).user.text, "Ship 🚢 arrives", "the emoji is saved intact");
+    const streamed = lines.slice(1, -1);
+    assert.ok(streamed.length > 10, `the reply streamed in pieces (${streamed.length})`);
+    return { history: Buffer.byteLength(lines.at(-1)), largest: Math.max(...streamed.map(line => Buffer.byteLength(line))) };
+  }));
+  assert.ok(many.history > 10 * few.history, `the 200-turn history (${many.history} bytes) is far larger than the 3-turn one (${few.history})`);
+  assert.ok(many.largest < 8 * 1024, `each streamed event carries the pending turn (largest ${many.largest} bytes)`);
+  assert.equal(many.largest, few.largest,
+    `each streamed event carries the pending turn, not the history: the largest is ${few.largest} bytes at 3 turns and ${many.largest} at 200`);
 });

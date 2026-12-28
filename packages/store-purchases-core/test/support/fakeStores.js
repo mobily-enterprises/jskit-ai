@@ -4,13 +4,18 @@ import { createPlayStore } from "../../src/server/google/playStore.js";
 import { createAppleTestSigner } from "./appleSigning.js";
 
 const BUNDLE_ID = "com.example.app";
+// The keys are made once per test file, not per store: an EC chain shaped as Apple's and a 2048-bit RSA key take most
+// of a store's setup, and every store of a file can sign with the same ones.
+let appleSigner = null;
+let playPrivateKey = null;
 
 /**
  * The App Store as the tests see it: transactions signed with a test chain shaped as Apple's, verified by Apple's own
  * library against that chain's root, and an App Store Server API that answers the transactions `issue` recorded.
  */
 function createTestAppStore() {
-  const signer = createAppleTestSigner();
+  appleSigner ||= createAppleTestSigner();
+  const signer = appleSigner;
   const recorded = new Map();
   const store = createAppleStore({
     settings: { bundleId: BUNDLE_ID, appAppleId: 123456789, issuerId: "issuer", keyId: "KEY", privateKey: "" },
@@ -83,9 +88,10 @@ function createTestAppStore() {
 function createTestPlayStore() {
   const purchases = new Map();
   const acknowledged = [];
+  playPrivateKey ||= generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" });
   const serviceAccount = {
     client_email: "play@example-app.iam.gserviceaccount.com",
-    private_key: generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }),
+    private_key: playPrivateKey,
     token_uri: "https://oauth2.googleapis.com/token"
   };
   const reply = (status, body) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });

@@ -411,15 +411,26 @@ test("shellScrollBehavior opens a page in a route folder at the top and lets Up 
   );
 });
 
-test("createClientBootstrapLogger enables debug from env flag", () => {
-  const logger = createClientBootstrapLogger({
-    env: { VITE_JSKIT_CLIENT_DEBUG: "1" },
-    logger: silentLogger
-  });
+test("createClientBootstrapLogger sends debug output to the logger's info only when the env flag is on", () => {
+  for (const [env, expected] of [
+    [{ VITE_JSKIT_CLIENT_DEBUG: "1" }, [["info", { step: "boot" }, "Booted."]]],
+    [{ VITE_JSKIT_CLIENT_DEBUG: "0" }, []],
+    [{}, []]
+  ]) {
+    const records = [];
+    const recordingLogger = {
+      info: (payload, message) => records.push(["info", payload, message]),
+      warn: (payload, message) => records.push(["warn", payload, message]),
+      error: (payload, message) => records.push(["error", payload, message]),
+      debug: (payload, message) => records.push(["debug", payload, message])
+    };
+    const logger = createClientBootstrapLogger({ env, logger: recordingLogger });
 
-  assert.equal(typeof logger.info, "function");
-  assert.equal(typeof logger.debug, "function");
-  assert.equal(logger.isDebugEnabled, true);
+    logger.debug({ step: "boot" }, "Booted.");
+
+    assert.equal(logger.isDebugEnabled, expected.length > 0, JSON.stringify(env));
+    assert.deepEqual(records, expected, JSON.stringify(env));
+  }
 });
 
 test("bootstrapClientShellApp hands hooks and modules one logger that carries its debug flag", async () => {
@@ -561,12 +572,16 @@ test("bootstrapClientShellApp boots modules, reinstalls fallback route, and moun
   assert.equal(app.used[1], router);
   assert.equal(app.mountedAt, "#app");
   assert.equal(logs.length, 1);
-  assert.equal(calls.includes("bootClientModules"), true);
-  assert.equal(calls.includes("remove:not-found"), true);
-  assert.equal(calls.includes("add:not-found"), true);
-  assert.equal(calls.includes("isReady"), true);
-  assert.equal(calls.includes("after:3"), true);
-  assert.equal(calls.includes("router-ready:3"), true);
+  assert.deepEqual(calls, [
+    "createApp:RootComponent",
+    "bootClientModules",
+    "remove:not-found",
+    "add:not-found",
+    "after:3",
+    "isReady",
+    "router-ready:3",
+    "mount:#app"
+  ]);
 });
 
 test("bootstrapClientShellApp starts loading the opening page's code before the client modules boot", async () => {
@@ -610,6 +625,48 @@ test("bootstrapClientShellApp starts loading the opening page's code before the 
 
     assert.deepEqual(loadedWhenModulesBoot, expected, location);
   }
+});
+
+test("bootstrapClientShellApp boots without preloading when the router has no location or cannot resolve it", async () => {
+  const loads = [];
+  const page = () => {
+    loads.push("page");
+    return Promise.resolve({ default: {} });
+  };
+  const routerOptions = [
+    {
+      options: { history: { location: "/home" } },
+      resolve() {
+        throw new Error("No match for /home.");
+      }
+    },
+    { options: {}, resolve: () => ({ matched: [{ name: "home", components: { default: page } }] }) }
+  ];
+
+  for (const routerOption of routerOptions) {
+    const mounted = [];
+    await bootstrapClientShellApp({
+      createApp: () => ({ use() {}, mount: (selector) => mounted.push(selector) }),
+      router: {
+        ...routerOption,
+        addRoute() {},
+        hasRoute: () => false,
+        removeRoute() {},
+        getRoutes: () => [],
+        async isReady() {}
+      },
+      surfaceRuntime: createSurfaceRuntimeFixture(),
+      logger: silentLogger,
+      bootClientModules: async () => {
+        await Promise.resolve();
+        return {};
+      }
+    });
+
+    assert.deepEqual(mounted, ["#app"]);
+  }
+  await Promise.resolve();
+  assert.deepEqual(loads, []);
 });
 
 test("bootstrapClientShellApp installs the app's vue-i18n once and translates JSKIT through it", async () => {

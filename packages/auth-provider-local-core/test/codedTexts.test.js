@@ -58,9 +58,16 @@ test("local auth errors carry codes whose English is the thrown message", async 
     (error) => assertCoded(error, "auth.local.email.invalid"));
   await assert.rejects(() => service.register({ email: "ada@example.com", password: "short" }),
     (error) => assertCoded(error, "auth.local.password.tooShort"));
-  await service.register({ email: "ada@example.com", password: "correct horse" });
+  const ada = await service.register({ email: "ada@example.com", password: "correct horse" });
   await assert.rejects(() => service.register({ email: "ada@example.com", password: "correct horse" }),
     (error) => assertCoded(error, "auth.local.register.emailTaken"));
+  // A blank display name is refused, and the name stays as it was.
+  const adaCookies = sessionCookies(ada.session);
+  for (const displayName of ["", "   "]) {
+    await assert.rejects(() => service.updateDisplayName({ cookies: adaCookies }, { displayName }),
+      (error) => assertCoded(error, "auth.profile.displayNameRequired"));
+  }
+  assert.equal((await service.authenticateRequest({ cookies: adaCookies })).actor.displayName, ada.actor.displayName);
   await assert.rejects(() => service.login({ email: "ada@example.com", password: "wrong password" }),
     (error) => assertCoded(error, "auth.login.invalidCredentials"));
   await assert.rejects(() => service.completePasswordRecovery({}),
@@ -91,9 +98,10 @@ test("local auth errors carry codes whose English is the thrown message", async 
   const confirmed = await confirming.confirmRegistration({ token, password: "correct horse" });
   await assert.rejects(() => confirming.confirmRegistration({ token, password: "correct horse" }),
     (error) => assertCoded(error, "auth.local.register.confirmationUsed"));
+  // Each of the address's ten attempts is checked, and refused as the expired code it is; the eleventh is over the limit.
   for (let attempt = 1; attempt <= 10; attempt += 1) {
-    await confirming.confirmRegistration({ email: "nobody@example.com", pendingRegistration: "x", code: "123456" }, { ip: "203.0.113.9" })
-      .catch(() => null);
+    await assert.rejects(() => confirming.confirmRegistration({ email: "nobody@example.com", pendingRegistration: "x", code: "123456" }, { ip: "203.0.113.9" }),
+      (error) => assertCoded(error, "auth.local.register.confirmationCodeExpired"));
   }
   await assert.rejects(() => confirming.confirmRegistration({ email: "nobody@example.com", pendingRegistration: "x", code: "123456" }, { ip: "203.0.113.9" }),
     (error) => assertCoded(error, "auth.local.register.confirmationCodeRateLimited"));

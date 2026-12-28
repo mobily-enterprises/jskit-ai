@@ -1,15 +1,19 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { after, before } from "node:test";
 import { startMockIssuer } from "../test-support/mockIssuer.js";
 import { APP_ORIGIN, createRelyingParty, requestAt, signInAtIssuer } from "../test-support/harness.js";
 
+// One issuer for the file's tests that use it as it is: each test's relying party registers a client of its own there.
+// The tests that change the issuer (a blocked address, static clients, another account) start their own.
+let issuer;
+before(async () => {
+  issuer = await startMockIssuer();
+});
+after(() => issuer?.close());
+
 test("an app signs in through a self-registered client and keeps its own session", async (t) => {
-  const issuer = await startMockIssuer();
   const rp = await createRelyingParty({ issuer });
-  t.after(async () => {
-    await rp.close();
-    await issuer.close();
-  });
+  t.after(() => rp.close());
 
   const { started, input, request } = await signInAtIssuer(rp, { returnTo: "/projects" });
   const authorization = new URL(started.url);
@@ -42,12 +46,8 @@ test("an app signs in through a self-registered client and keeps its own session
 });
 
 test("an address the issuer signs in is confirmed, in the profile it syncs and the actor, at sign-in and later requests", async (t) => {
-  const issuer = await startMockIssuer();
   const rp = await createRelyingParty({ issuer });
-  t.after(async () => {
-    await rp.close();
-    await issuer.close();
-  });
+  t.after(() => rp.close());
   const { input, request } = await signInAtIssuer(rp);
   const result = await rp.service.oauthComplete(input, request);
   assert.equal(result.actor.emailVerified, true);
@@ -60,12 +60,8 @@ test("an address the issuer signs in is confirmed, in the profile it syncs and t
 });
 
 test("authentication without profile sync reads the users row and never writes it", async (t) => {
-  const issuer = await startMockIssuer();
   const rp = await createRelyingParty({ issuer });
-  t.after(async () => {
-    await rp.close();
-    await issuer.close();
-  });
+  t.after(() => rp.close());
   const { input, request } = await signInAtIssuer(rp);
   const result = await rp.service.oauthComplete(input, request);
   const signedIn = requestAt(APP_ORIGIN, { jskit_oidc_session: result.session.token });
@@ -83,12 +79,8 @@ test("authentication without profile sync reads the users row and never writes i
 });
 
 test("a second sign-in reuses the origin's client and the same users row", async (t) => {
-  const issuer = await startMockIssuer();
   const rp = await createRelyingParty({ issuer });
-  t.after(async () => {
-    await rp.close();
-    await issuer.close();
-  });
+  t.after(() => rp.close());
   for (let round = 0; round < 2; round += 1) {
     const { input, request } = await signInAtIssuer(rp);
     await rp.service.oauthComplete(input, request);
@@ -98,12 +90,8 @@ test("a second sign-in reuses the origin's client and the same users row", async
 });
 
 test("each origin registers its own client", async (t) => {
-  const issuer = await startMockIssuer();
   const rp = await createRelyingParty({ issuer });
-  t.after(async () => {
-    await rp.close();
-    await issuer.close();
-  });
+  t.after(() => rp.close());
   await rp.service.oauthStart({ provider: "oidc" }, requestAt("http://localhost:5173"));
   await rp.service.oauthStart({ provider: "oidc" }, requestAt("http://127.0.0.1:3000"));
   const clients = await rp.knex("auth_oidc_clients").orderBy("origin").pluck("origin");
@@ -125,12 +113,8 @@ test("an address the hub blocked is explained", async (t) => {
 });
 
 test("a wrong registration token is explained", async (t) => {
-  const issuer = await startMockIssuer();
   const rp = await createRelyingParty({ issuer, env: { AUTH_OIDC_REGISTRATION_TOKEN: "not-the-token" } });
-  t.after(async () => {
-    await rp.close();
-    await issuer.close();
-  });
+  t.after(() => rp.close());
   await assert.rejects(rp.service.oauthStart({ provider: "oidc" }, requestAt()), {
     statusCode: 503,
     message: "Your accounts hub refused this app's registration token. Check AUTH_OIDC_REGISTRATION_TOKEN.",
@@ -168,12 +152,8 @@ test("a static client signs in without registration", async (t) => {
 });
 
 test("logging out everywhere returns the issuer's end-session address", async (t) => {
-  const issuer = await startMockIssuer();
   const rp = await createRelyingParty({ issuer });
-  t.after(async () => {
-    await rp.close();
-    await issuer.close();
-  });
+  t.after(() => rp.close());
   const { input, request } = await signInAtIssuer(rp);
   const { session } = await rp.service.oauthComplete(input, request);
   const cookies = { jskit_oidc_session: session.token };
@@ -186,12 +166,8 @@ test("logging out everywhere returns the issuer's end-session address", async (t
 });
 
 test("a missing issuer leaves the app running and explains what to set", async (t) => {
-  const issuer = await startMockIssuer();
   const rp = await createRelyingParty({ issuer, env: { AUTH_OIDC_ISSUER: "" } });
-  t.after(async () => {
-    await rp.close();
-    await issuer.close();
-  });
+  t.after(() => rp.close());
   await assert.rejects(rp.service.oauthStart({ provider: "oidc" }, requestAt()), {
     statusCode: 503,
     message: "Sign-in is not set up yet: AUTH_OIDC_ISSUER is missing.",
@@ -200,15 +176,11 @@ test("a missing issuer leaves the app running and explains what to set", async (
 });
 
 test("preview identity signs in as an existing oidc users row only", async (t) => {
-  const issuer = await startMockIssuer();
   const rp = await createRelyingParty({
     issuer,
     env: { AUTH_DEV_BYPASS_ENABLED: "true", AUTH_DEV_BYPASS_SECRET: "preview-secret-0123456789abcdef" }
   });
-  t.after(async () => {
-    await rp.close();
-    await issuer.close();
-  });
+  t.after(() => rp.close());
   const previewRequest = { ...requestAt(), headers: { host: "localhost:5173", "x-jskit-dev-auth-secret": "preview-secret-0123456789abcdef" } };
   await assert.rejects(rp.service.devLoginAs({ email: issuer.account.email }, previewRequest), {
     message: "User not found.",
@@ -233,12 +205,8 @@ test("preview identity signs in as an existing oidc users row only", async (t) =
 });
 
 test("a returnTo on another site falls back to the app's root, at the start and after the callback", async (t) => {
-  const issuer = await startMockIssuer();
   const rp = await createRelyingParty({ issuer });
-  t.after(async () => {
-    await rp.close();
-    await issuer.close();
-  });
+  t.after(() => rp.close());
   for (const returnTo of ["https://attacker.example/steal", "//attacker.example/steal", "javascript:alert(1)"]) {
     const started = await rp.service.oauthStart({ provider: "oidc", returnTo }, requestAt());
     assert.equal(started.returnTo, "/", returnTo);
@@ -249,24 +217,16 @@ test("a returnTo on another site falls back to the app's root, at the start and 
 });
 
 test("an absolute returnTo on the app's own address is kept, as the other providers keep it", async (t) => {
-  const issuer = await startMockIssuer();
   const rp = await createRelyingParty({ issuer });
-  t.after(async () => {
-    await rp.close();
-    await issuer.close();
-  });
+  t.after(() => rp.close());
   const { started, input, request } = await signInAtIssuer(rp, { returnTo: `${APP_ORIGIN}/projects?tab=open` });
   assert.equal(started.returnTo, `${APP_ORIGIN}/projects?tab=open`);
   assert.equal((await rp.service.oauthComplete(input, request)).returnTo, `${APP_ORIGIN}/projects?tab=open`);
 });
 
 test("each sign-in refusal answers its own code and opens no session", async (t) => {
-  const issuer = await startMockIssuer();
   const rp = await createRelyingParty({ issuer });
-  t.after(async () => {
-    await rp.close();
-    await issuer.close();
-  });
+  t.after(() => rp.close());
   await assert.rejects(rp.service.oauthStart({ provider: "github" }, requestAt()), {
     statusCode: 400,
     message: "OAuth provider must be oidc.",
@@ -313,13 +273,9 @@ test("an issuer account with no email address is refused and opens no session", 
 });
 
 test("a sign-in deletes expired and revoked app sessions and keeps the active ones", async (t) => {
-  const issuer = await startMockIssuer();
   let clock = Date.now();
   const rp = await createRelyingParty({ issuer, now: () => clock });
-  t.after(async () => {
-    await rp.close();
-    await issuer.close();
-  });
+  t.after(() => rp.close());
   const signIn = async () => {
     const { input, request } = await signInAtIssuer(rp);
     return (await rp.service.oauthComplete(input, request)).session;

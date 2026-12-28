@@ -317,3 +317,55 @@ test("dev auth ends the session of an app user who was deleted after signing in"
     assert.equal(authResult.session, null, "no fresh dev tokens are issued for a deleted user");
   }
 });
+
+test("dev auth is refused outside config.auth.profileMode users, as it signs in as an app user", () => {
+  assert.throws(
+    () =>
+      resolveSupabaseConfig({
+        config: { auth: { profileMode: "provider" } },
+        env: {
+          APP_PUBLIC_URL: "http://localhost:5173",
+          APP_ENV: "development",
+          AUTH_DEV_BYPASS_ENABLED: true,
+          AUTH_DEV_BYPASS_SECRET: DEV_AUTH_SECRET
+        }
+      }),
+    {
+      message: 'Dev auth signs in as an app user, so AUTH_DEV_BYPASS_ENABLED=true requires config.auth.profileMode "users".'
+    }
+  );
+});
+
+test("dev login refuses a request naming neither a user id nor an email", async () => {
+  const authService = createServiceFixture();
+
+  await assert.rejects(
+    () => authService.devLoginAs({}, createDevAuthExchangeRequest()),
+    (error) => {
+      assert.equal(error.statusCode, 400);
+      assert.deepEqual(error.details.fieldErrorCodes, {
+        userId: { code: "auth.dev.userRequired", params: {} },
+        email: { code: "auth.dev.userRequired", params: {} }
+      });
+      return true;
+    }
+  );
+});
+
+test("dev auth ends a session whose access and refresh cookies hold each other's token", async () => {
+  const authService = createServiceFixture();
+  const loginResult = await authService.devLoginAs({ userId: "7" }, createDevAuthExchangeRequest());
+
+  const authResult = await authService.authenticateRequest(
+    createLocalRequest({
+      cookies: {
+        sb_access_token: loginResult.session.refresh_token,
+        sb_refresh_token: loginResult.session.access_token
+      }
+    })
+  );
+
+  assert.equal(authResult.authenticated, false);
+  assert.equal(authResult.clearSession, true);
+  assert.equal(authResult.session, null);
+});

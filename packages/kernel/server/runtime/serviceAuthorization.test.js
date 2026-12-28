@@ -3,16 +3,7 @@ import test from "node:test";
 import { requireAuth } from "./serviceAuthorization.js";
 
 test("requireAuth allows public mode without actor", () => {
-  assert.doesNotThrow(() =>
-    requireAuth(
-      {
-        context: {}
-      },
-      {
-        require: "none"
-      }
-    )
-  );
+  assert.equal(requireAuth({ context: {} }, { require: "none" }), null);
 });
 
 test("requireAuth accepts actor context", () => {
@@ -66,36 +57,53 @@ test("requireAuth enforces all permissions", () => {
 });
 
 test("requireAuth allows wildcard permission for any mode", () => {
-  assert.doesNotThrow(() =>
-    requireAuth(
-      {
-        context: {
-          actor: { id: 1 },
-          permissions: ["*"]
-        }
-      },
-      {
-        require: "any",
-        permissions: ["workspace.settings.view", "workspace.settings.update"]
-      }
-    )
+  const actor = requireAuth(
+    { context: { actor: { id: 1 }, permissions: ["*"] } },
+    { require: "any", permissions: ["workspace.settings.view", "workspace.settings.update"] }
   );
+  assert.deepEqual(actor, { id: "1" });
 });
 
 test("requireAuth allows namespace wildcard permissions", () => {
-  assert.doesNotThrow(() =>
-    requireAuth(
-      {
-        context: {
-          actor: { id: 1 },
-          permissions: ["crud.contacts.*"]
-        }
-      },
-      {
-        require: "all",
-        permissions: ["crud.contacts.update"]
-      }
-    )
+  const actor = requireAuth(
+    { context: { actor: { id: 1 }, permissions: ["crud.contacts.*"] } },
+    { require: "all", permissions: ["crud.contacts.update"] }
+  );
+  assert.deepEqual(actor, { id: "1" });
+});
+
+test("requireAuth in any mode allows one matching permission, and answers 403 when none matches", () => {
+  const options = { require: "any", permissions: ["workspace.settings.view", "workspace.settings.update"] };
+  assert.deepEqual(requireAuth({ context: { actor: { id: 1 }, permissions: ["workspace.settings.update"] } }, options), { id: "1" });
+  assert.throws(() => requireAuth({ context: { actor: { id: 1 }, permissions: ["crud.contacts.view"] } }, options), {
+    statusCode: 403,
+    code: "PERMISSION_DENIED",
+    message: "Forbidden."
+  });
+});
+
+test("requireAuth refuses an unknown require mode", () => {
+  for (const require of ["admin", "some"]) {
+    assert.throws(() => requireAuth({ context: { actor: { id: 1 } } }, { require }), {
+      name: "TypeError",
+      message: "requireAuth options.require must be one of: none, authenticated, all, any."
+    });
+  }
+});
+
+test("requireAuth answers its 401 and 403 with the caller's own message and code", () => {
+  const options = { message: "Sign in to see invoices.", code: "INVOICES_LOCKED" };
+  assert.throws(() => requireAuth({ context: {} }, options), {
+    statusCode: 401,
+    code: "INVOICES_LOCKED",
+    message: "Sign in to see invoices."
+  });
+  assert.throws(
+    () => requireAuth(
+      { context: { actor: { id: 1 }, permissions: [] } },
+      { ...options, require: "all", permissions: ["invoices.view"] }
+    ),
+    { statusCode: 403, code: "INVOICES_LOCKED", message: "Sign in to see invoices." }
   );
 });
 

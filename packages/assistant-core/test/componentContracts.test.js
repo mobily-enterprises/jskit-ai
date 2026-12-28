@@ -13,7 +13,7 @@ test("client entry points expose one conversation implementation and retain sett
 });
 
 // Material 3: one container at most, the composer an outlined text field, and no heading inside a titled pane.
-test("the transcript, composer and settings card each draw one Material 3 container", async () => {
+test("the transcript and composer each draw one Material 3 container", async () => {
   const transcript = await readFile(new URL("../src/client/conversation/AssistantTranscript.css", import.meta.url), "utf8");
   const block = (css, selector) => new RegExp(`(?:^|\\n)${selector.replaceAll(".", "\\.")} \\{([^}]*)\\}`, "u").exec(css)?.[1] ?? "";
   assert.doesNotMatch(block(transcript, ".assistant-transcript"), /border/u, "the transcript area is not outlined");
@@ -23,12 +23,7 @@ test("the transcript, composer and settings card each draw one Material 3 contai
   assert.match(field, /border: 1px solid rgb\(var\(--v-theme-outline\)\);/u);
   assert.match(field, /border-radius: 4px;/u);
   assert.match(block(prompt, ".assistant-prompt-input__footer"), /padding: 0 12px 12px;/u);
-  const card = await readFile(new URL("../src/client/components/AssistantSettingsFormCard.vue", import.meta.url), "utf8");
-  assert.doesNotMatch(card, /<v-card-title|<v-card-subtitle|<v-divider/u);
-  assert.match(card, /:aria-label="props\.title"/u);
-  // Given a formId, the page's app bar carries Save: the form takes the id and the card draws no Save of its own.
-  assert.match(card, /<v-form :id="props\.formId \|\| undefined"/u);
-  assert.match(card, /<div v-if="!props\.formId \|\| !props\.addEdit\.canSave"/u);
+  // The settings card's lack of a heading is checked on the mounted card (assistantComponentStates.test.js).
 });
 
 // Material 3 tonal containers: inside the conversation only the composer, an outlined text field, draws an outline;

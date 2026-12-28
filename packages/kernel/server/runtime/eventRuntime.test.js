@@ -30,3 +30,28 @@ test("event runtime publishes ephemeral events to explicit listeners in registra
     /duplicated/u
   );
 });
+
+test("event runtime refuses a malformed listener or event, each with its message", async () => {
+  const events = createEventRuntime();
+  for (const [listener, message] of [
+    [null, "Event listener must be an object."],
+    [[{ id: "list", handle() {} }], "Event listener must be an object."],
+    [{ handle() {} }, "Event listener id is required."],
+    [{ id: "   ", handle() {} }, "Event listener id is required."],
+    [{ id: "audit" }, 'Event listener "audit" requires handle().'],
+    [{ id: "audit", handle: "log" }, 'Event listener "audit" requires handle().'],
+    [{ id: "audit", handle() {}, matches: "book.saved" }, 'Event listener "audit" matches must be a function when provided.']
+  ]) {
+    assert.throws(() => events.register(listener), { name: "TypeError", message });
+  }
+  assert.deepEqual(events.diagnostics().listenerIds, []);
+
+  for (const [event, message] of [
+    [undefined, "Published event must be an object."],
+    ["book.saved", "Published event must be an object."],
+    [{ bookId: "12" }, "Published event type is required."],
+    [{ type: "  " }, "Published event type is required."]
+  ]) {
+    await assert.rejects(events.publish(event), { name: "TypeError", message });
+  }
+});

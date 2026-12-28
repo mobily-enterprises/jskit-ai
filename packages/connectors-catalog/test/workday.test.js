@@ -7,6 +7,7 @@ import { createFileConnectionStore, createCredentialProtection } from "../../con
 import { parseIntegrationConfiguration } from "../../connectors-core/src/shared/configuration.js";
 import { workdayProvider } from "../src/server/workday.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { configurationRefusedFor } from "./support/refusals.js";
 
 const context = { applicationId: "app-one", subjectId: "user-one" };
 const args = { context, integrationId: "workday" };
@@ -62,6 +63,7 @@ async function fixture(t, { prefix = "/ccx", version = "v1", method = "client_se
         url.pathname.startsWith("/ccx/service/customreport2/acme_corp/"));
       assert.equal(headers.get("authorization"), `Bearer private-access-${state.count}`);
       if (state.hang) return new Promise((_, reject) => {
+        state.started?.();
         const timer = setTimeout(() => reject(new Error("Missing abort")), 1000);
         const abort = () => { clearTimeout(timer); reject(init.signal.reason); };
         if (init.signal.aborted) abort(); else init.signal.addEventListener("abort", abort, { once: true });
@@ -121,9 +123,9 @@ test("Workday rejects invalid paging and caller endpoint or identity overrides b
   const f = await fixture(t); await f.connect(); const count = f.requests.length;
   for (const input of [{ limit: 0 }, { limit: 101 }, { limit: 1.5 }, { offset: -1 }, { offset: Number.MAX_SAFE_INTEGER + 1 }, { search: "" },
     { search: "a".repeat(513) }, { tenant: "other" }, { restApiEndpoint: "https://attacker.test" }, { tokenEndpoint: "https://attacker.test" }, { userId: "other" }]) {
-    await assert.rejects(f.service.invoke({ ...args, operation: "workers.list", input }));
+    await assert.rejects(f.service.invoke({ ...args, operation: "workers.list", input }), { code: "connector_input_invalid" });
   }
-  await assert.rejects(f.service.invoke({ ...args, operation: "workers.me", input: { id: "other" } }));
+  await assert.rejects(f.service.invoke({ ...args, operation: "workers.me", input: { id: "other" } }), { code: "connector_input_invalid" });
   const denied = createConnectionService({ appEnv: "test", ...f.options, authorize: async () => { throw new Error("Denied by host"); } });
   await assert.rejects(denied.invoke({ ...args, operation: "workers.me" }), /Denied by host/u);
   assert.equal(f.requests.length, count);
@@ -193,7 +195,9 @@ test("Workday sanitizes provider failures, aborts pending reads and disconnects 
     await assert.rejects(f.service.invoke({ ...args, operation: "workers.me" }), (error) => error.code === code && !error.message.includes("private"));
   }
   f.state.hang = true; const controller = new AbortController();
-  const pending = f.service.invoke({ ...args, operation: "workers.me", signal: controller.signal }); setTimeout(() => controller.abort(), 10);
+  const started = new Promise((resolve) => { f.state.started = resolve; });
+  const pending = f.service.invoke({ ...args, operation: "workers.me", signal: controller.signal });
+  await Promise.race([started, pending]); controller.abort();
   await assert.rejects(pending, { code: "connector_cancelled" });
   await assert.rejects(f.service.invoke({ ...args, operation: "workers.me" }), { code: "connector_provider_timeout" });
   f.state.hang = false; await f.service.disconnect(args); assert.equal((await f.service.status(args)).status, "disconnected");
@@ -212,11 +216,20 @@ test("Workday guide and CLI share endpoint, owner, confidential-client and refer
     const invalid = structuredClone(config); invalid.integrations.workday.settings[key] = value;
     assert.throws(() => parse(invalid), (error) => Boolean(error.fieldErrors[`integrations.workday.settings.${key}`]));
   }
-  for (const [key, value] of [["clientSecretRef", "private-secret"], ["callbackUrlRef", callback], ["tokenEndpointAuthMethod", "none"], ["grantType", "client_credentials"]]) {
-    const invalid = structuredClone(config); invalid.registrations["workday-tenant"][key] = value; assert.throws(() => parse(invalid));
+  // A public client cannot keep its secret; a client-credentials registration takes no callback and grants no per-user account.
+  const registration = (field) => `registrations.workday-tenant.${field}`;
+  for (const [key, value, fields] of [["clientSecretRef", "private-secret", [registration("clientSecretRef")]], ["callbackUrlRef", callback, [registration("callbackUrlRef")]],
+    ["tokenEndpointAuthMethod", "none", [registration("clientSecretRef"), registration("tokenEndpointAuthMethod")]],
+    ["grantType", "client_credentials", [registration("callbackUrlRef"), "integrations.workday.accountMode", registration("grantType")]]]) {
+    const invalid = structuredClone(config); invalid.registrations["workday-tenant"][key] = value;
+    assert.throws(() => parse(invalid), configurationRefusedFor(fields), key);
   }
-  for (const accountMode of ["shared", "assistant"]) { const invalid = structuredClone(config); invalid.integrations.workday.accountMode = accountMode; assert.throws(() => parse(invalid)); }
-  const scoped = structuredClone(config); scoped.integrations.workday.scopes = ["Staffing"]; assert.throws(() => parse(scoped));
+  for (const accountMode of ["shared", "assistant"]) {
+    const invalid = structuredClone(config); invalid.integrations.workday.accountMode = accountMode;
+    assert.throws(() => parse(invalid), configurationRefusedFor(["integrations.workday.accountMode"]));
+  }
+  const scoped = structuredClone(config); scoped.integrations.workday.scopes = ["Staffing"];
+  assert.throws(() => parse(scoped), configurationRefusedFor(["integrations.workday.scopes"]));
 });
 
 test("Workday organization reads retain tenant, pagination and reporting relationships under the user's grant", async (t) => {
@@ -240,9 +253,9 @@ test("Workday organization reads retain tenant, pagination and reporting relatio
   }
   const count = f.requests.length;
   for (const id of ["../other", "me", "https://attacker.test", ""]) {
-    await assert.rejects(f.service.invoke({ ...args, operation: "organizations.get", input: { id } }));
+    await assert.rejects(f.service.invoke({ ...args, operation: "organizations.get", input: { id } }), { code: "connector_input_invalid" });
   }
-  await assert.rejects(f.service.invoke({ ...args, operation: "organizations.list", input: { limit: 101 } }));
+  await assert.rejects(f.service.invoke({ ...args, operation: "organizations.list", input: { limit: 101 } }), { code: "connector_input_invalid" });
   assert.equal(f.requests.length, count);
   f.state.status = 403;
   await assert.rejects(f.service.invoke({ ...args, operation: "organizations.list" }), { code: "connector_permission_denied" });
@@ -270,7 +283,7 @@ test("Workday absence reads preserve balances, units and repeated request filter
   assert.ok(f.requests.at(-1).url.pathname.endsWith("/values/timeOff/status/"));
   const count = f.requests.length;
   for (const input of [{}, { worker: "../other" }, { worker: me.id, fromDate: "2026-02-30" }, { worker: me.id, fromDate: "2026-10-01", toDate: "2026-09-01" }, { worker: me.id, status: [] }, { worker: me.id, status: ["Approved"] }, { worker: me.id, status: Array(21).fill(status) }]) {
-    await assert.rejects(f.service.invoke({ ...args, operation: "timeOff.details", input }));
+    await assert.rejects(f.service.invoke({ ...args, operation: "timeOff.details", input }), { code: "connector_input_invalid" });
   }
   assert.equal(f.requests.length, count);
   for (const operation of ["timeOff.balances", "timeOff.details"]) {
@@ -296,9 +309,15 @@ test("Workday custom reports keep the configured tenant and preserve tenant-defi
   assert.equal(url.searchParams.get("Organization!WID"), me.id); assert.equal(url.searchParams.get("format"), "json");
   const count = f.requests.length;
   for (const patch of [{ owner: ".." }, { report: "../other" }, { report: "%2fother" }, { tenant: "other" }, { url: "https://attacker.test" },
-    { prompts: [{ name: "format", value: "csv" }] }, { prompts: [{ name: "A", value: "1" }, { name: "A", value: "2" }] }]) {
-    await assert.rejects(f.service.invoke({ ...args, operation: "reports.read", input: { ...input, ...patch } }));
+    { prompts: [{ name: "format", value: "csv" }] }]) {
+    await assert.rejects(f.service.invoke({ ...args, operation: "reports.read", input: { ...input, ...patch } }), { code: "connector_input_invalid" });
   }
+  await assert.rejects(f.service.invoke({ ...args, operation: "reports.read", input: { ...input, prompts: [{ name: "A", value: "1" }, { name: "A", value: "2" }] } }),
+    { code: "connector_input_invalid", messageCode: "connectors.workday.supplyReportPromptOnceJoin" });
+  // Fifty prompts of the largest value each push the report URL past its 16384-character limit.
+  const oversized = Array.from({ length: 50 }, (_, index) => ({ name: `Prompt_${index}`, value: "x".repeat(4096) }));
+  await assert.rejects(f.service.invoke({ ...args, operation: "reports.read", input: { ...input, prompts: oversized } }),
+    { code: "connector_input_invalid", message: "Use a smaller report prompt request." });
   assert.equal(f.requests.length, count);
   for (const value of [{}, { Report_Entry: null }, { Report_Entry: [null] }, { error: "private", Report_Entry: [] }]) {
     f.state.value = value;

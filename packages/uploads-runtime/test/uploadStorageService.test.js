@@ -33,6 +33,38 @@ test("detectCommonMimeTypeFromBuffer recognizes common image types", () => {
     detectCommonMimeTypeFromBuffer(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
     "image/png"
   );
+  // RIFF, the file's size, then WEBP.
+  assert.equal(detectCommonMimeTypeFromBuffer(Buffer.from("RIFF\x24\x00\x00\x00WEBPVP8 ", "latin1")), "image/webp");
+});
+
+test("detectCommonMimeTypeFromBuffer answers application/octet-stream for what it does not recognise", () => {
+  for (const unknown of [
+    Buffer.from([0xff, 0xd8, 0xff]),
+    Buffer.from("RIFF\x24\x00\x00\x00WAVEfmt ", "latin1"),
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a]),
+    Buffer.from("%PDF-1.7"),
+    "\xff\xd8\xff\xdb"
+  ]) {
+    assert.equal(detectCommonMimeTypeFromBuffer(unknown), "application/octet-stream", JSON.stringify(unknown));
+  }
+});
+
+test("saveFile refuses an unsafe or missing storage key and a buffer that is not a Buffer, storing nothing", async () => {
+  const written = [];
+  const service = createUploadStorageService({ storage: { ...createStorageDouble(), setItemRaw: async (key) => written.push(key) } });
+  for (const storageKey of ["", "  ", "/etc/passwd", "uploads/../secret"]) {
+    await assert.rejects(service.saveFile({ storageKey, buffer: Buffer.from("x") }), {
+      name: "TypeError",
+      message: "Upload storage key is required."
+    }, storageKey);
+  }
+  for (const buffer of ["bytes", new Uint8Array([1, 2]), null]) {
+    await assert.rejects(service.saveFile({ storageKey: "uploads/face.png", buffer }), {
+      name: "TypeError",
+      message: "Upload buffer must be a Buffer instance."
+    });
+  }
+  assert.deepEqual(written, []);
 });
 
 test("createUploadStorageService saves, reads, and deletes raw bytes", async () => {

@@ -12,6 +12,7 @@ import { resolveLocalAuthConfig } from "../../../packages/auth-provider-local-co
 import { createStorageBinding } from "../../../packages/storage-runtime/src/server/storageBinding.js";
 import { SETTINGS_VARIABLE, browserTestConfig } from "../scripts/browser-tests.mjs";
 import { freeConsecutivePorts } from "../../testUtils/ports.mjs";
+import { testEnvironment } from "./support/environment.js";
 
 // Under test, the files a JSKIT app writes in its own folder by default (uploads in runtime.storage, local auth's
 // files) go to a folder of the run's, one for each worker, never into the app's folder; outside a test run they stay
@@ -100,7 +101,7 @@ test("each browser test server keeps its uploads and local auth's files in a fol
     // The launcher's environment holds this test file's own folders, which no server takes.
     const child = spawn(process.execPath, [SERVERS], {
       cwd: root,
-      env: { ...process.env, TMPDIR: tmp, [SETTINGS_VARIABLE]: JSON.stringify(settings) },
+      env: testEnvironment({ TMPDIR: tmp, [SETTINGS_VARIABLE]: JSON.stringify(settings) }),
       stdio: ["ignore", "pipe", "pipe"],
       detached: true
     });
@@ -171,8 +172,7 @@ test("jskit test gives each test file's process, and the processes it starts, a 
     await leaveRunFolders(tmp);
     const report = path.join(root, "report.jsonl");
     // This test file's own folders, in its environment, are not the run's files'.
-    const env = { ...process.env, V64_TEST_CONCURRENCY: "2", TMPDIR: tmp, REPORT: report };
-    delete env.NODE_TEST_CONTEXT;
+    const env = testEnvironment({ V64_TEST_CONCURRENCY: "2", TMPDIR: tmp, REPORT: report });
     const outcome = await execFileAsync(process.execPath, [JSKIT, "test"], { cwd: root, env, timeout: 60_000 })
       .then((result) => ({ ...result, code: 0 }), (error) => error);
     const said = `stdout:\n${outcome.stdout}\nstderr:\n${outcome.stderr}`;

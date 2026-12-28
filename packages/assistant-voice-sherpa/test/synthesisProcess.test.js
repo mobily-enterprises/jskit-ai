@@ -103,3 +103,16 @@ test("a synthesis past the request timeout fails and ends its worker process", {
   assert.equal(worker.running, false);
   assert.throws(() => process.kill(worker.pid, 0), { code: "ESRCH" }, "the timed-out worker process is gone");
 });
+
+test("a second request on a worker that is synthesizing is refused, and the worker ends with the first request", async t => {
+  const worker = await createSynthesisProcess({}, { workerUrl });
+  t.after(() => worker.close());
+  let heard;
+  const firstAudio = new Promise(resolve => { heard = resolve; });
+  const first = worker.synthesize("wait", { onAudio: heard });
+  await firstAudio;
+  await assert.rejects(worker.synthesize("Second."), { message: "Speech synthesis is already running." });
+  await assert.rejects(first, { message: "Speech worker closed." });
+  assert.equal(worker.running, false);
+  assert.throws(() => process.kill(worker.pid, 0), { code: "ESRCH" });
+});

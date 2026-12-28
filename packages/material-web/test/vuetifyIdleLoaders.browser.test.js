@@ -2,22 +2,21 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
-const TEST_ROOT = fileURLToPath(new URL(".", import.meta.url));
+const FIXTURE_ROOT = fileURLToPath(new URL("./fixtures/idle-loaders", import.meta.url));
 const FIELDS = 300;
 const LOADERS = Object.freeze(["published", "patched"]);
 const options = { tag: "@material-web-browser" };
 
 // The fixture app twice, with Vuetify's loader modules as published and as material-web's install patch leaves them
-// (vite.config.js): each built before the file's first test, outside the tests' time limits, and served in turn by the
-// worker's fixture host (`apps.serve(loaders)`).
+// (fixtures/idle-loaders/vite.config.js): each built before the file's first test, outside the tests' time limits, and
+// served in turn by the worker's fixture host (`apps.serve(loaders)`).
 test.use({
   fixtureApps: Object.fromEntries(LOADERS.map((loaders) => [loaders, {
-    fixtureRoot: TEST_ROOT,
+    fixtureRoot: FIXTURE_ROOT,
     configFile: "vite.config.js",
     env: { JSKIT_VUETIFY_LOADERS: loaders }
   }]))
 });
-test.describe.configure({ timeout: 180_000 });
 
 const diagnostic = (text) => test.info().attach("diagnostic", { body: text, contentType: "application/json" });
 

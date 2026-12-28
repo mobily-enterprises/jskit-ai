@@ -132,6 +132,7 @@ test("structured calls without a native ID are not made safe by parser-generated
   const result = await f.conversation.wait();
   assert.equal(f.observed.executions.length, 0);
   assert.equal(result.conversationLog[0].metadata.runtime.status, "failed");
+  assert.match(result.error, /Expected 'id' to be a string\./u, "the call is refused for its missing ID");
 });
 
 test("API answer parsing preserves code indentation and blank lines", async t => {
@@ -212,6 +213,7 @@ test("incomplete model tool streams cannot execute application actions", async t
   const result = await f.conversation.wait();
   assert.equal(f.observed.executions.length, 0);
   assert.equal(result.conversationLog[0].metadata.runtime.status, "failed");
+  assert.match(result.error, /ended without a finish reason/u, "the turn fails because the stream never finished");
 });
 
 // A model that asks for `perStep(round)` calls to the action in each step it is offered tools, and answers once a
@@ -701,7 +703,33 @@ test("in-memory application calls require explicit transient ownership and never
   assert.deepEqual(await tools.execute(input), { ok: true, result: { total: 5 } });
   assert.equal(executions, 1);
   assert.equal(tools.records()[0].status, "complete");
-  assert.throws(() => createConversationTools({ ...options, transient: true, previousCalls: tools.records() }), /cannot restore/);
+  assert.throws(() => createConversationTools({ ...options, transient: true, previousCalls: tools.records() }),
+    { name: "TypeError", message: "Transient application tools cannot restore a previous execution." });
+});
+
+test("application tools refuse a context mapper or refusal policy that is not the server's, and a call without its identity", async () => {
+  let executions = 0;
+  const catalog = createServiceToolCatalog(actionCatalog(async () => { executions++; return { total: 5 }; }));
+  const options = { catalog, context, signal: new AbortController().signal, transient: true };
+  for (const prepareContext of [{}, "owner", null]) {
+    assert.throws(() => createConversationTools({ ...options, prepareContext }),
+      { name: "TypeError", message: "Application tool context requires a server-owned mapper." });
+  }
+  for (const contextRefusalsAreResults of ["true", 1, null]) {
+    assert.throws(() => createConversationTools({ ...options, contextRefusalsAreResults }),
+      { name: "TypeError", message: "Application tool context refusals require an explicit server-side boolean." });
+  }
+  const tools = createConversationTools(options);
+  const name = catalog.resolveToolSet(context).tools[0].name;
+  for (const input of [{ ...call, name, id: "" }, { ...call, name, id: "x".repeat(257) }, { ...call, id: 7, name },
+    { ...call, name: "" }, { ...call, name: "n".repeat(257) }, { ...call, name, arguments: { left: 2, right: 3 } }]) {
+    await assert.rejects(tools.execute(input),
+      { name: "TypeError", message: "An application tool requires its call id, name and JSON arguments." }, JSON.stringify(input));
+  }
+  assert.equal(executions, 0, "a refused call runs nothing");
+  assert.deepEqual(tools.records(), []);
+  assert.deepEqual(await tools.execute({ ...call, name, id: "c".repeat(256) }), { ok: true, result: { total: 5 } });
+  assert.equal(executions, 1);
 });
 
 test("strict application calls settle safe receipts before rethrowing the exact host exception", async () => {

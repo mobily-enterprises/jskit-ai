@@ -92,31 +92,33 @@ const UPDATE = "fn:packages/users/src/server/accountPreferences/accountPreferenc
 const SERVICE = "fn:packages/users/src/server/accountPreferences/accountPreferencesService.js#7:3";
 const REPOSITORY = "fn:packages/users/src/server/common/userSettingsRepository.js#2:3";
 
-test("actions built by create*Actions are action entry points that executeAction reaches exactly", async (t) => {
+// One inspection of PREFERENCES serves both subtests.
+test("PREFERENCES's entry points, calls and entry operations", async (t) => {
   const { result } = await inspectCallsOf(t, PREFERENCES, { httpScope: "demo" });
-  assert.deepEqual(result.entryPoints.map((entry) => [entry.id, entry.file, entry.functionIds]), [
-    ["entry:action:settings.preferences.update", "packages/users/src/server/accountPreferences/accountPreferencesActions.js", [UPDATE]],
-    ["entry:action:settings.preferences.read", "packages/users/src/server/accountPreferences/accountPreferencesActions.js",
-      ["fn:packages/users/src/server/accountPreferences/accountPreferencesActions.js#11:16"]]
-  ]);
-  const facts = (callee) => callsFrom(result, callee).map((call) => [call.fromFunctionId, call.certainty, call.method, call.targets]);
-  // The route reaches the action, the action its typed service, and the
-  // service its typed repository, each in one exact step.
-  assert.deepEqual(facts("request.executeAction"), [[HANDLER, "exact", "route-action", [UPDATE]]]);
-  assert.deepEqual(facts("accountPreferencesService.updatePreferences"), [
-    [UPDATE, "exact", "checker", [SERVICE]],
-    ["fn:packages/users/src/server/accountPreferences/accountPreferencesActions.js#11:16", "exact", "checker", [SERVICE]]
-  ]);
-  assert.deepEqual(facts("userSettingsRepository.updatePreferences"), [[SERVICE, "exact", "checker", [REPOSITORY]]]);
-});
+  await t.test("actions built by create*Actions are action entry points that executeAction reaches exactly", () => {
+    assert.deepEqual(result.entryPoints.map((entry) => [entry.id, entry.file, entry.functionIds]), [
+      ["entry:action:settings.preferences.update", "packages/users/src/server/accountPreferences/accountPreferencesActions.js", [UPDATE]],
+      ["entry:action:settings.preferences.read", "packages/users/src/server/accountPreferences/accountPreferencesActions.js",
+        ["fn:packages/users/src/server/accountPreferences/accountPreferencesActions.js#11:16"]]
+    ]);
+    const facts = (callee) => callsFrom(result, callee).map((call) => [call.fromFunctionId, call.certainty, call.method, call.targets]);
+    // The route reaches the action, the action its typed service, and the
+    // service its typed repository, each in one exact step.
+    assert.deepEqual(facts("request.executeAction"), [[HANDLER, "exact", "route-action", [UPDATE]]]);
+    assert.deepEqual(facts("accountPreferencesService.updatePreferences"), [
+      [UPDATE, "exact", "checker", [SERVICE]],
+      ["fn:packages/users/src/server/accountPreferences/accountPreferencesActions.js#11:16", "exact", "checker", [SERVICE]]
+    ]);
+    assert.deepEqual(facts("userSettingsRepository.updatePreferences"), [[SERVICE, "exact", "checker", [REPOSITORY]]]);
+  });
 
-test("routes registered on the router a setup passes on reach their handler", async (t) => {
-  const { result } = await inspectCallsOf(t, PREFERENCES, { httpScope: "demo" });
-  assert.deepEqual(result.entryOperations.map((entry) => [entry.key.method, entry.key.operation, entry.controllerFile, entry.controllerFunctionId, entry.actionId]), [
-    ["PATCH", "/api/settings/preferences", "packages/users/src/server/accountPreferences/bootAccountPreferencesRoutes.js", HANDLER, undefined]
-  ]);
-  assert.equal(result.entryOperations[0].id, "entry:demo:packages/users/src/server/accountPreferences/bootAccountPreferencesRoutes.js:54");
-  assert.deepEqual(result.diagnostics.filter((entry) => entry.code === "CONTROLLER_UNRESOLVED"), []);
+  await t.test("routes registered on the router a setup passes on reach their handler", () => {
+    assert.deepEqual(result.entryOperations.map((entry) => [entry.key.method, entry.key.operation, entry.controllerFile, entry.controllerFunctionId, entry.actionId]), [
+      ["PATCH", "/api/settings/preferences", "packages/users/src/server/accountPreferences/bootAccountPreferencesRoutes.js", HANDLER, undefined]
+    ]);
+    assert.equal(result.entryOperations[0].id, "entry:demo:packages/users/src/server/accountPreferences/bootAccountPreferencesRoutes.js:54");
+    assert.deepEqual(result.diagnostics.filter((entry) => entry.code === "CONTROLLER_UNRESOLVED"), []);
+  });
 });
 
 const ROUTES = {

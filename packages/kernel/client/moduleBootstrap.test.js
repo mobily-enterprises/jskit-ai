@@ -614,4 +614,88 @@ test("bootClientModules refuses a package's route declarations that contradict e
         'packageMetadata metadata.ui.routes path "/auth/login".'
     }
   );
+  await assert.rejects(
+    bootModules([{
+      packageId: "@example/auth",
+      packageMetadataUiRoutes: [{ id: "auth.login", path: "/auth/login", scope: "surface", autoRegister: false }],
+      module: { clientRoutes: [{ id: "auth.login", name: "auth-login", path: "/auth/login", scope: "global", component: {} }] }
+    }]),
+    {
+      message: 'Global client route "auth.login" from @example/auth (clientRoutes) must be declared with scope:"global" in ' +
+        "metadata.ui.routes."
+    }
+  );
+
+  const metadataRoute = { id: "auth.login", path: "/auth/login", scope: "global", componentKey: "auth-login" };
+  const refusals = [
+    [
+      { routeComponents: [] },
+      [metadataRoute],
+      "Client module @example/auth declares packageMetadata ui routes but does not export a routeComponents map."
+    ],
+    [
+      { routeComponents: {} },
+      [{ ...metadataRoute, id: "" }],
+      "PackageMetadata ui route from @example/auth requires id and path when autoRegister is enabled."
+    ],
+    [
+      { routeComponents: {} },
+      [{ ...metadataRoute, path: "" }],
+      "PackageMetadata ui route from @example/auth requires id and path when autoRegister is enabled."
+    ],
+    [
+      { routeComponents: {} },
+      [{ ...metadataRoute, componentKey: "" }],
+      'PackageMetadata ui route "auth.login" from @example/auth requires componentKey when autoRegister is enabled.'
+    ],
+    [
+      { routeComponents: { "other-page": {} } },
+      [metadataRoute],
+      'PackageMetadata ui route "auth.login" from @example/auth references unknown routeComponents key "auth-login".'
+    ]
+  ];
+  for (const [module, packageMetadataUiRoutes, message] of refusals) {
+    await assert.rejects(
+      bootModules([{ packageId: "@example/auth", packageMetadataUiRoutes, module }]),
+      { message },
+      message
+    );
+  }
+});
+
+test("bootClientModules refuses a malformed client route with its own message", async () => {
+  const cases = [
+    ["not a route", "Client route #1 from @example/bad must be an object."],
+    [{ path: "/bad", component: {} }, "Client route #1 from @example/bad requires id."],
+    [{ id: "bad.page", path: "", component: {} }, 'Client route "bad.page" from @example/bad must use an absolute path.'],
+    [{ id: "bad.page", path: "bad", component: {} }, 'Client route "bad.page" from @example/bad must use an absolute path.'],
+    [{ id: "bad.page", path: "//bad", component: {} }, 'Client route "bad.page" from @example/bad must use an absolute path.'],
+    [
+      { id: "bad.page", path: "/bad", scope: "Local", component: {} },
+      'Client route "bad.page" from @example/bad has invalid scope "local".'
+    ]
+  ];
+  for (const [route, message] of cases) {
+    await assert.rejects(
+      bootModules([{ packageId: "@example/bad", module: { clientRoutes: [route] } }]),
+      { message },
+      message
+    );
+  }
+});
+
+test("bootClientModules skips package metadata entries it cannot read", async () => {
+  const circular = { id: "loop.page", path: "/loop", componentKey: "page" };
+  circular.self = circular;
+  const router = createRouterStub();
+  const result = await bootModules([{
+    packageId: "@example/lenient",
+    packageMetadataUiRoutes: [null, "a route", ["a", "route"], circular, { id: "kept.page", path: "/kept", componentKey: "page" }],
+    packageMetadataClientProviders: [null, "Provider", { entrypoint: "src/client/providers/Unnamed.js" }, { export: "  " }],
+    module: { routeComponents: { page: {} } }
+  }], router);
+
+  assert.equal(result.routeCount, 1);
+  assert.equal(result.providerCount, 0);
+  assert.deepEqual(router.routes.map((route) => route.path), ["/kept"]);
 });

@@ -121,7 +121,7 @@ test("complete and blocked close a goal: it is no longer open, resume leaves it,
 
 test("a goal an error paused stays open, with its reason in the view, and resume keeps that reason", { skip: OTHER_DATABASE }, async (context) => {
   requireTestDatabase(process.env);
-  const { goals } = await setup(context, {
+  const { goals, runs } = await setup(context, {
     respond: async () => {
       throw new Error("the model is unavailable");
     }
@@ -130,6 +130,7 @@ test("a goal an error paused stays open, with its reason in the view, and resume
   await goals.operationsFor(row, { human: true }).create("Try something");
   await goals.afterTurn(1);
   await goals.runDue();
+  assert.equal(await runs.saved(1), undefined, "the failed round frees the conversation");
   const view = { objective: "Try something", status: "paused", rounds: 1, maxRounds: 24, reason: "the model is unavailable" };
   assert.deepEqual(await goals.operationsFor(row).get(), { goal: view });
   assert.deepEqual(await goals.operationsFor(row, { human: true }).create("Another"), {

@@ -1,13 +1,28 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
+import test, { after, before } from "node:test";
+import standInPackage from "../../assistant-voice/package.json" with { type: "json" };
 import { createVoiceClientToken, readVoiceServiceCatalogue, voiceTokenSha256 } from "@jskit-ai/assistant-voice/server";
 import { createStandInSpeechEngine } from "@jskit-ai/assistant-voice/stand-in";
-import { freePort } from "../../../tooling/testUtils/ports.mjs";
-import { runVoiceCli } from "../src/cli.js";
+import { argumentMap, runVoiceCli } from "../src/cli.js";
 import { defaultWorkerCount } from "../src/sherpaSpeechEngine.js";
+
+// runVoiceCli reads every JSKIT_VOICE_* setting from process.env: the shell's own
+// values (a JSKIT_VOICE_HOST, a JSKIT_VOICE_CONFIG) must not steer these tests.
+const shellVoiceSettings = {};
+before(() => {
+  for (const name of Object.keys(process.env).filter(key => key.startsWith("JSKIT_VOICE_"))) {
+    shellVoiceSettings[name] = process.env[name];
+    delete process.env[name];
+  }
+});
+after(() => {
+  for (const name of Object.keys(process.env).filter(key => key.startsWith("JSKIT_VOICE_"))) delete process.env[name];
+  Object.assign(process.env, shellVoiceSettings);
+});
 
 async function captureStdout(work) {
   const write = process.stdout.write;
@@ -31,9 +46,6 @@ test("the voice CLI has no signing key or token command", async () => {
 test("serve requires a credentials file before it loads an engine", async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), "jskit-voice-cli-"));
   t.after(() => rm(root, { force: true, recursive: true }));
-  const previous = process.env.JSKIT_VOICE_CREDENTIALS_FILE;
-  delete process.env.JSKIT_VOICE_CREDENTIALS_FILE;
-  t.after(() => { if (previous !== undefined) process.env.JSKIT_VOICE_CREDENTIALS_FILE = previous; });
   await assert.rejects(runVoiceCli(["serve", "--models-root", root], {
     createEngine: () => assert.fail("No engine loads without credentials.")
   }), /requires --credentials-file/u);
@@ -65,19 +77,19 @@ test("serve refuses a count that is not a whole number of at least 1, naming its
   const serve = extra => runVoiceCli(["serve", "--models-root", root, "--credentials-file", path.join(root, "credentials.json"), ...extra], {
     createEngine: () => assert.fail("No engine loads with a refused count.")
   });
-  for (const [option, value] of [["--workers", "0"], ["--stt-threads", "abc"], ["--tts-threads", "2.5"], ["--port", "80x"], ["--max-connections", "-1"]]) {
+  for (const [option, value] of [["--workers", "0"], ["--stt-threads", "abc"], ["--tts-threads", "2.5"], ["--max-connections", "-1"]]) {
     await assert.rejects(serve([option, value]), { name: "TypeError", message: `${option} must be a whole number of at least 1, not "${value}".` });
+  }
+  for (const value of ["80x", "-1", "65536"]) {
+    await assert.rejects(serve(["--port", value]),
+      { name: "TypeError", message: `--port must be a whole number from 0 to 65535, 0 letting the system choose, not "${value}".` });
   }
 });
 
 test("serve treats an empty count environment variable as unset, and refuses a malformed one, naming its option", async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), "jskit-voice-cli-"));
-  const saved = { ...process.env };
   t.after(async () => {
-    for (const name of ["JSKIT_VOICE_PORT", "JSKIT_VOICE_WORKERS", "JSKIT_VOICE_STT_THREADS", "JSKIT_VOICE_TTS_THREADS"]) {
-      if (saved[name] === undefined) delete process.env[name];
-      else process.env[name] = saved[name];
-    }
+    for (const name of ["JSKIT_VOICE_PORT", "JSKIT_VOICE_WORKERS", "JSKIT_VOICE_STT_THREADS", "JSKIT_VOICE_TTS_THREADS"]) delete process.env[name];
     await rm(root, { force: true, recursive: true });
   });
   let engineOptions;
@@ -106,14 +118,13 @@ test("serve runs the real daemon on a host's engine, with its credentials file, 
   await writeFile(hotwordsFile, "# Product words\nMercbot\n\nVIBE SIXTY FOUR :2\n");
   const spellingsFile = path.join(root, "spellings.txt");
   await writeFile(spellingsFile, "# Product spellings\nvibe sixty four => Vibe64\nmerc => Merc\nj s kit => J.S. Kit\n");
-  const port = await freePort();
   let engineOptions;
   let engine;
   let service;
   const output = await captureStdout(async () => {
     service = await runVoiceCli([
       "serve", "--models-root", root, "--credentials-file", credentialsFile, "--hotwords-file", hotwordsFile, "--spellings-file", spellingsFile,
-      "--port", String(port), "--workers", "3", "--synthesis-workers", "2"
+      "--port", "0", "--workers", "3", "--synthesis-workers", "2"
     ], {
       createEngine: options => {
         engineOptions = options;
@@ -123,6 +134,8 @@ test("serve runs the real daemon on a host's engine, with its credentials file, 
     });
   });
   t.after(() => service.close());
+  const { port } = service.address;
+  assert.ok(Number.isInteger(port) && port > 0, "--port 0 lets the system choose a port, which the service returns");
   assert.deepEqual(engineOptions.hotwords, ["MERCBOT", "VIBE SIXTY FOUR :2"]);
   assert.deepEqual(engineOptions.spellings, { "vibe sixty four": "Vibe64", merc: "Merc", "j s kit": "J.S. Kit" });
   const listening = engine.createListeningSession();
@@ -137,9 +150,88 @@ test("serve runs the real daemon on a host's engine, with its credentials file, 
   assert.deepEqual(loaded.clientsAdded, ["lnk_test"], "the credentials load is logged on standard output");
   const health = await fetch(`http://127.0.0.1:${port}/health`).then(response => response.json());
   assert.equal(health.ok, true);
-  assert.ok(health.versions["@jskit-ai/assistant-voice/stand-in"], "health shows a stand-in engine runs");
+  assert.equal(health.versions["@jskit-ai/assistant-voice/stand-in"], standInPackage.version, "health shows a stand-in engine runs");
   const catalogue = await readVoiceServiceCatalogue({ available: true, endpoint: `ws://127.0.0.1:${port}/v1/voice`, token });
   assert.deepEqual(catalogue.recognitionModels, [{ id: "stand-in", hotwords: 2, spellings: 43 }]);
   await service.close();
-  await assert.rejects(fetch(`http://127.0.0.1:${port}/health`));
+  // A new connection, not fetch's kept-alive one, which fails as the service closes it whether or not it still listens.
+  await assert.rejects(new Promise((resolve, reject) => {
+    const socket = net.connect(port, "127.0.0.1", () => { socket.destroy(); resolve(); });
+    socket.once("error", reject);
+  }), { code: "ECONNREFUSED" }, "nothing listens once the service closes");
+});
+
+test("the arguments are --name value pairs after the command, and anything else is refused", () => {
+  assert.deepEqual(argumentMap(["serve", "--port", "3092", "--host", "0.0.0.0"]), {
+    command: "serve",
+    options: { port: "3092", host: "0.0.0.0" }
+  });
+  assert.deepEqual(argumentMap([]), { command: "help", options: {} });
+  assert.throws(() => argumentMap(["serve", "models"]), { message: "Unexpected argument: models." });
+  assert.throws(() => argumentMap(["serve", "--port"]), { message: "Missing value for --port." });
+  assert.throws(() => argumentMap(["serve", "--port", "--host", "0.0.0.0"]), { message: "Missing value for --port." });
+});
+
+test("prepare refuses a pack it does not know, naming the packs it has", async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "jskit-voice-cli-"));
+  t.after(() => rm(root, { force: true, recursive: true }));
+  await assert.rejects(runVoiceCli(["prepare", "--models-root", root, "--pack", "whisper"]), {
+    message: "Choose --pack cori, piper, kitten, piper-kitten, kokoro, kokoro-q8f16 or piper-kitten-kokoro-q8f16, or supply --sources-file for your own model pack."
+  });
+});
+
+test("serve reads its configuration from --config or JSKIT_VOICE_CONFIG, refuses a named file that is missing, and its recognitionVocabulary replaces the host's", async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "jskit-voice-cli-"));
+  t.after(async () => {
+    delete process.env.JSKIT_VOICE_CONFIG;
+    await rm(root, { force: true, recursive: true });
+  });
+  let engineOptions;
+  const serve = (extra = []) => runVoiceCli(["serve", "--models-root", root, "--credentials-file", path.join(root, "credentials.json"), ...extra], {
+    recognitionVocabulary: { "jay ess kit": "JSKIT" },
+    createEngine: options => { engineOptions = options; throw new Error("Engine options captured."); }
+  });
+  const missing = path.join(root, "missing.json");
+  await assert.rejects(serve(["--config", missing]), { code: "ENOENT", path: missing });
+  process.env.JSKIT_VOICE_CONFIG = missing;
+  await assert.rejects(serve(), { code: "ENOENT", path: missing });
+  delete process.env.JSKIT_VOICE_CONFIG;
+
+  await assert.rejects(serve(), /Engine options captured/u);
+  assert.deepEqual(engineOptions.configuration, { recognitionVocabulary: { "jay ess kit": "JSKIT" } },
+    "with no speech.json and no --config, the host's vocabulary stands");
+
+  const configFile = path.join(root, "voice.json");
+  await writeFile(configFile, JSON.stringify({ recognitionVocabulary: { "vibe sixty four": "Vibe64" }, outputSampleRate: 22050 }));
+  await assert.rejects(serve(["--config", configFile]), /Engine options captured/u);
+  assert.deepEqual(engineOptions.configuration, { recognitionVocabulary: { "vibe sixty four": "Vibe64" }, outputSampleRate: 22050 });
+  process.env.JSKIT_VOICE_CONFIG = configFile;
+  engineOptions = null;
+  await assert.rejects(serve(), /Engine options captured/u);
+  assert.deepEqual(engineOptions.configuration.recognitionVocabulary, { "vibe sixty four": "Vibe64" });
+});
+
+test("serve closes the engine it loaded when the service cannot start", async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "jskit-voice-cli-"));
+  const holder = net.createServer();
+  await new Promise(resolve => holder.listen(0, "127.0.0.1", resolve));
+  t.after(async () => {
+    await new Promise(resolve => holder.close(resolve));
+    await rm(root, { force: true, recursive: true });
+  });
+  const credentialsFile = path.join(root, "credentials.json");
+  await writeFile(credentialsFile, JSON.stringify({
+    schema: "jskit.assistant-voice.credentials.v1",
+    clients: { "lnk_test": { tokenSha256: [voiceTokenSha256(createVoiceClientToken())] } }
+  }));
+  let closed = 0;
+  await captureStdout(() => assert.rejects(runVoiceCli([
+    "serve", "--models-root", root, "--credentials-file", credentialsFile, "--port", String(holder.address().port)
+  ], {
+    createEngine: options => {
+      const engine = createStandInSpeechEngine(options);
+      return { ...engine, async close() { closed += 1; await engine.close(); } };
+    }
+  }), { code: "EADDRINUSE" }));
+  assert.equal(closed, 1, "the engine is closed once");
 });

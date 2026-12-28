@@ -8,28 +8,19 @@ import getPlacements from "../patterns/console-surface/example/src/placement.js"
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-test("console-web publishes a pattern-owned console surface without source mutations", async () => {
-  const pattern = await readFile(path.join(packageRoot, "patterns/console-surface/PATTERN.md"), "utf8");
-  const page = await readFile(path.join(packageRoot, "patterns/console-surface/example/src/pages/console.vue"), "utf8");
-  const settings = await readFile(
-    path.join(packageRoot, "patterns/console-surface/example/src/pages/console/settings.vue"),
-    "utf8"
-  );
-
+test("console-web publishes its console surface as a pattern, with no source mutations", () => {
   assert.equal(packageJson.jskit.mutations, undefined);
-  assert.match(pattern, /semantic navigation/u);
-  assert.match(pattern, /Loading screens use skeletons/u);
-  assert.match(page, /ShellLayout/u);
-  assert.match(settings, /console-settings:primary-menu/u);
 });
 
-test("console-web metadata describes its semantic settings outlet", () => {
+test("console-web metadata describes its semantic settings outlet, which its named source renders", async () => {
   const outlets = packageJson.jskit.metadata.ui.placements.outlets;
   assert.deepEqual(outlets, [{
     target: "console-settings:primary-menu",
     surfaces: ["console"],
     source: "patterns/console-surface/example/src/pages/console/settings.vue"
   }]);
+  const source = await readFile(path.join(packageRoot, outlets[0].source), "utf8");
+  assert.ok(source.includes(`target="${outlets[0].target}"`), `${outlets[0].source} renders no ${outlets[0].target} outlet`);
 });
 
 const pickPlacement = ({ id, target, kind, surfaces, order }) => ({ id, target, kind, surfaces: [...surfaces], order });

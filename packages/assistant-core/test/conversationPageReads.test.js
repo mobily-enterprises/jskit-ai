@@ -70,6 +70,10 @@ function countedStorage(record, { hideFacts = false } = {}) {
   return { counted, transcript: createConversationTranscript({ storage: { read, write: storage.write } }) };
 }
 
+// The 12,000-turn chat two tests read, built once with the file so their time limits cover only their page reads; the
+// storage over it refuses writes, so neither can change it for the other.
+const longChat = chatRecord(12_000);
+
 const pageModes = [{ pageUnit: "messages" }, { presentation: true }, { presentation: true, pageUnit: "messages" }, {}];
 
 /** Every page of the chat, newest first, following each page's cursor. */
@@ -86,7 +90,7 @@ async function walk(transcript, query) {
 
 for (const turnCount of [40, 12_000]) {
   test(`a page read copies only the turns it returns, at ${turnCount} turns`, async () => {
-    const { counted, transcript } = countedStorage(chatRecord(turnCount));
+    const { counted, transcript } = countedStorage(turnCount === 12_000 ? longChat : chatRecord(turnCount));
     for (const mode of pageModes) {
       let beforeTurnId = "";
       for (const position of ["newest", "next"]) {
@@ -166,7 +170,7 @@ for (const turnCount of [40, 300]) {
 
 // Its own timeout, about twice its longest (jskit test gives a test 10 s): 5.4 s in three green Verify runs (9 Dec 2026).
 test("page reads from turn facts equal reads of every turn at 12,000 turns: first, middle, oldest and unknown cursors", { timeout: 15_000 }, async () => {
-  const record = chatRecord(12_000);
+  const record = longChat;
   const facts = countedStorage(record).transcript;
   const full = countedStorage(record, { hideFacts: true }).transcript;
   const cursors = ["", "006001", `message:${JSON.stringify(["006001", "assistant"])}`, `message:${JSON.stringify(["006013", "system"])}`,

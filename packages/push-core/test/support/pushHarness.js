@@ -27,7 +27,7 @@ async function startPush(t, { env = { APP_ENV: "test" }, people = 3, router = nu
   const started = await startTestFeatures({
     knex,
     features: [PushFeature],
-    requires: { push: "push.core", actions: "runtime.actions" },
+    requires: { push: "push.core", actions: "runtime.actions", events: "runtime.events" },
     inputs: {
       "runtime.env": env,
       "runtime.http": { router: router ?? { register: (method, path) => routes.push(`${method} ${path}`) } },
@@ -36,7 +36,7 @@ async function startPush(t, { env = { APP_ENV: "test" }, people = 3, router = nu
     logger
   });
   t.after(() => started.stop());
-  return { knex, push: started.capabilities.push, actions: started.capabilities.actions, logger, routes };
+  return { knex, push: started.capabilities.push, actions: started.capabilities.actions, events: started.capabilities.events, logger, routes };
 }
 
 /**

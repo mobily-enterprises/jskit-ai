@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
+import { countQueries, requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
 import { createLocalAuthService } from "../../../auth-provider-local-core/src/server/lib/index.js";
 import {
   SCENARIO_START,
@@ -133,6 +133,33 @@ function secondFactorCases(open, { database = false, skip = false } = {}) {
     assert.deepEqual(await knex(LOCAL_AUTH_DB_TABLES.sessions).pluck("id"), ["ses_bob"]);
     await secondFactorsMigration.up(knex);
     assert.deepEqual(await schema(), [true, true]);
+  });
+
+  test("reading many accounts' second factors sends one read per 1,000 accounts: one for 3, three for 2,500", { skip }, async (t) => {
+    if (database) requireTestDatabase(process.env);
+    const { knex, backend } = await open(t, "da_local_2fa_many");
+    const at = "2026-11-13T10:00:00.000Z";
+    const userIds = Array.from({ length: 2_500 }, (_, index) => `usr_${String(index).padStart(5, "0")}`);
+    await knex.batchInsert(LOCAL_AUTH_DB_TABLES.users, userIds.map((id) => ({
+      id, email: `${id}@example.com`, display_name: id, password_algorithm: "", password_version: "", password_salt: "",
+      password_hash: "", created_at: new Date(at), updated_at: new Date(at)
+    })), 200);
+    // Every other account has an authenticator set up.
+    const enrolled = userIds.filter((_, index) => index % 2 === 0);
+    await knex.batchInsert(LOCAL_AUTH_DB_TABLES.secondFactors, enrolled.map((id) => ({
+      user_id: id, secret_sealed: "v1.nonce.body.tag", confirmed_at: new Date(at), last_used_step: 0, recovery_code_hashes: "",
+      failures: 0, created_at: new Date(at), updated_at: new Date(at)
+    })), 200);
+
+    const read = async (ids) => {
+      const { result, count } = await countQueries(knex, () => backend.withTransaction((tx) => tx.secondFactors.findMany(ids)));
+      return { userIds: result.map((factor) => factor.userId).sort(), selects: count };
+    };
+    const few = await read(["usr_00000", "usr_00001", "usr_00002", "usr_00000"]);
+    assert.deepEqual(few.userIds, ["usr_00000", "usr_00002"], "each account's factor once, and none for an account without one");
+    const many = await read([...userIds, "usr_missing", ...userIds.slice(0, 10)]);
+    assert.deepEqual(many.userIds, enrolled, "every enrolled account of 2,501 distinct ids, across the reads");
+    assert.equal(many.selects - few.selects, 2, `the 2,501 ids took ${many.selects} statements and 3 ids ${few.selects}: one read more per 1,000 ids`);
   });
 }
 

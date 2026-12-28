@@ -616,8 +616,9 @@ function git(repoRoot, args) {
 // so only a checkout missing part of origin's branch is unsafe. anyBranch is for
 // a publish that pushes nothing: any branch, or a detached HEAD, whose HEAD is
 // origin's commit for `branch`. Returns the current branch ("" when detached).
-function assertReleaseCheckout(repoRoot, { allowAhead = false, anyBranch = false, branch = "main" } = {}) {
-  const action = branch === "main" ? "Publish" : `pin --branch ${branch}`;
+// intent names the command in each refusal: a pin is refused as a pin, never as a publish.
+function assertReleaseCheckout(repoRoot, { allowAhead = false, anyBranch = false, branch = "main", intent = "publish" } = {}) {
+  const action = branch !== "main" ? `pin --branch ${branch}` : intent === "pin" ? "pin" : "Publish";
   const current = git(repoRoot, ["branch", "--show-current"]);
   if (!anyBranch && current !== branch) {
     throw new Error(`${action} requires the ${branch} branch.`);
@@ -1070,7 +1071,7 @@ async function pinCommand({ cwd: repoRoot, from, dryRun, noCommit, noPush, branc
     }
   }
   const { afterPin } = await releaseConfig(repoRoot);
-  if (!dryRun) assertReleaseCheckout(repoRoot, { allowAhead: noCommit, branch });
+  if (!dryRun) assertReleaseCheckout(repoRoot, { allowAhead: noCommit, branch, intent: "pin" });
   const redundant = await redundantReleaseManifests(repoRoot, await readJsonFile(path.join(repoRoot, "package.json")));
   if (redundant.length) process.stdout.write(`${path.basename(repoRoot)}: ${formatRedundantReleaseManifests(redundant)}\n`);
   // A catalog app's modules are the catalog writer's (its plan's manifests), the set its jskit update and jskit check

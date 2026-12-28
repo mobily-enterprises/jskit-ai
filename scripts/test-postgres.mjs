@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { packageTestFiles, runKnexTestFiles } from "./test-sqlite.mjs";
+import { packageTestFiles, runKnexTestFiles, testRunEnvironment } from "./test-sqlite.mjs";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const ROOT_DIR = fileURLToPath(new URL("..", import.meta.url));
@@ -20,7 +20,8 @@ function postgresTestFiles(rootDir = ROOT_DIR) {
 }
 
 /**
- * The environment a PostgreSQL run gives its files: the caller's, with TEST_DB_NAME as DB_NAME too. The database-runtime
+ * The environment a PostgreSQL run gives its files: the test-only part of the caller's (testRunEnvironment), with
+ * TEST_DB_NAME as DB_NAME too. The database-runtime
  * PostgreSQL files run only where DB_NAME is the test database, and every file reaches TEST_DB_NAME and the databases
  * named after it, never the database the caller's DB_NAME names. A run that is not on a PostgreSQL test database is
  * refused, since data tests never skip.
@@ -34,7 +35,7 @@ function postgresRunEnvironment(environment) {
       `DB_USER and DB_PASSWORD (DB_CLIENT=${DB_CLIENT || "unset"}, TEST_DB_NAME=${TEST_DB_NAME || "unset"}).`
     );
   }
-  return { ...environment, DB_NAME: TEST_DB_NAME };
+  return testRunEnvironment(environment, { DB_NAME: TEST_DB_NAME });
 }
 
 function main() {

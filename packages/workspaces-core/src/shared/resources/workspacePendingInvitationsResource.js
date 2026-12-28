@@ -36,7 +36,7 @@ const invitationResolveOutputSchema = createSchema({
   status: {
     type: "string",
     required: true,
-    enum: ["pending", "expired", "accepted", "revoked", "not_found"]
+    enum: ["pending", "expired", "accepted", "revoked", "declined", "not_found"]
   },
   email: { type: "string", required: true },
   maskedEmail: { type: "string", required: true },

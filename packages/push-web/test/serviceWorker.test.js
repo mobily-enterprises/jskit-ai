@@ -89,3 +89,38 @@ test("a tap goes to the app's top-level window, not a frame of it, and moves a w
   assert.deepEqual(navigated, [["https://app.example/quiet", "/chats/7"]]);
   assert.deepEqual(app.opened, []);
 });
+
+test("a push without a title shows nothing, and a push with three buttons shows the first two", async () => {
+  const app = worker();
+  await app.push({ body: "No title" });
+  await app.push({ title: "" });
+  assert.equal(app.shown.length, 0);
+  await app.push({ title: "Ada", actions: [{ action: "reply", title: "Reply" }, { action: "read", title: "Mark read" }, { action: "mute", title: "Mute" }] });
+  assert.deepEqual(JSON.parse(JSON.stringify(app.shown[0][1].actions)), [{ action: "reply", title: "Reply" }, { action: "read", title: "Mark read" }]);
+});
+
+test("a tap with no window of the app open opens its page in a new window", async () => {
+  const app = worker({ windows: [{ url: "https://other.example/", frameType: "top-level" }] });
+  await app.tap({ url: "/chats/7" });
+  assert.deepEqual(app.opened, ["/chats/7"]);
+});
+
+test("a tap naming another site or scheme opens the app's home page instead", async () => {
+  for (const url of ["https://evil.example/x", "//evil.example/x", "javascript:alert(1)", undefined]) {
+    const closed = worker();
+    await closed.tap({ url });
+    assert.deepEqual(closed.opened, ["/"], `no window: ${url}`);
+    const navigated = [];
+    const quiet = { url: "https://app.example/quiet", frameType: "top-level", focus: async () => {}, postMessage: () => {}, navigate: async (page) => navigated.push(page) };
+    const open = worker({ windows: [quiet], answerAfter: (settle) => queueMicrotask(settle) });
+    await open.tap({ url });
+    assert.deepEqual([navigated, open.opened], [["/"], []], `open window: ${url}`);
+  }
+});
+
+test("a window the worker cannot move, whose page never answered, leaves the tap's page to a new window", async () => {
+  const uncontrolled = { url: "https://app.example/quiet", frameType: "top-level", focus: async () => {}, postMessage: () => {}, navigate: async () => { throw new TypeError("This window is not controlled."); } };
+  const app = worker({ windows: [uncontrolled], answerAfter: (settle) => queueMicrotask(settle) });
+  await app.tap({ url: "/chats/7" });
+  assert.deepEqual(app.opened, ["/chats/7"]);
+});

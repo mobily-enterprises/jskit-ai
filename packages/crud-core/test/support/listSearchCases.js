@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { after, before, describe, test } from "node:test";
 import Fastify from "fastify";
 import { startTestFeatures } from "@jskit-ai/resource-runtime/test";
 import { defineTableResource } from "@jskit-ai/resource-core/shared/tableResource";
@@ -76,42 +76,56 @@ async function drumSpecsApp(t, knex) {
       assert.equal(response.statusCode, 200, response.body);
       return response.json().data.map((record) => record.attributes.name).sort();
     },
-    async throughAction(q) {
-      const result = await started.capabilities.actions.execute({ actionId: "crud.drum_specs.list", input: { q, limit: 50 }, context: AUTOMATION });
+    async throughAction(q, limit = 50) {
+      const result = await started.capabilities.actions.execute({ actionId: "crud.drum_specs.list", input: { q, limit }, context: AUTOMATION });
       return result.value.data.map((record) => record.attributes.name).sort();
     }
   };
 }
 
 /**
- * The list search cases, on the Knex `openKnex(t)` answers.
- * @param {(t: import("node:test").TestContext) => Promise<import("knex").Knex>} openKnex
+ * The list search cases, on the Knex `openKnex(t)` answers: the app is started and seeded once, and every case only
+ * reads it.
+ * @param {(t: { after(cleanup: () => unknown): unknown }) => Promise<import("knex").Knex>} openKnex
  * @param {{ skip?: string | false }} [options]
  */
 function listSearchCases(openKnex, { skip = false } = {}) {
-  test("a like search finds its rows whatever their case, the same through crud.<ns>.list and filter[q], on a case-sensitive column", { skip }, async (t) => {
-    const app = await drumSpecsApp(t, await openKnex(t));
-    const searches = [
-      ["double rib", ["DOUBLE RIB 30L", "Double rib 200L", "Double rib 50L"]],
-      ["DOUBLE RIB", ["DOUBLE RIB 30L", "Double rib 200L", "Double rib 50L"]],
-      ["rib 200l", ["Double rib 200L", "Single rib 200L"]],
-      ["OPEN", ["Open head"]],
-      ["no such drum", []]
-    ];
-    for (const [q, expected] of searches) {
-      assert.deepEqual(await app.overHttp(q), expected, `filter[q]=${q}`);
-      assert.deepEqual(await app.throughAction(q), expected, `crud.drum_specs.list { q: ${q} }`);
-    }
-  });
+  describe("a like search on a case-sensitive column", { skip }, () => {
+    let app;
+    const cleanups = [];
+    before(async () => {
+      const context = { after: (cleanup) => cleanups.push(cleanup) };
+      app = await drumSpecsApp(context, await openKnex(context));
+    });
+    after(async () => {
+      for (const cleanup of cleanups.reverse()) await cleanup();
+    });
 
-  test("a like search matches % and _ as written, whatever the case", { skip }, async (t) => {
-    const app = await drumSpecsApp(t, await openKnex(t));
-    for (const q of ["50%", "50% OFF"]) {
-      assert.deepEqual(await app.overHttp(q), ["50% off drum"], `filter[q]=${q}`);
-      assert.deepEqual(await app.throughAction(q), ["50% off drum"], `crud.drum_specs.list { q: ${q} }`);
-    }
-    assert.deepEqual(await app.overHttp("rib_"), [], "an underscore is no wildcard");
-    assert.deepEqual(await app.throughAction("rib_"), []);
+    test("finds its rows whatever their case, the same through crud.<ns>.list and filter[q], and the action honours its limit", async () => {
+      const searches = [
+        ["double rib", ["DOUBLE RIB 30L", "Double rib 200L", "Double rib 50L"]],
+        ["DOUBLE RIB", ["DOUBLE RIB 30L", "Double rib 200L", "Double rib 50L"]],
+        ["rib 200l", ["Double rib 200L", "Single rib 200L"]],
+        ["OPEN", ["Open head"]],
+        ["no such drum", []]
+      ];
+      for (const [q, expected] of searches) {
+        assert.deepEqual(await app.overHttp(q), expected, `filter[q]=${q}`);
+        assert.deepEqual(await app.throughAction(q), expected, `crud.drum_specs.list { q: ${q} }`);
+      }
+      const [one, ...more] = await app.throughAction("double rib", 1);
+      assert.deepEqual(more, [], "crud.drum_specs.list { q, limit: 1 } answers one row");
+      assert.ok(searches[0][1].includes(one), `${one} is one of the rows the search finds`);
+    });
+
+    test("matches % and _ as written, whatever the case", async () => {
+      for (const q of ["50%", "50% OFF"]) {
+        assert.deepEqual(await app.overHttp(q), ["50% off drum"], `filter[q]=${q}`);
+        assert.deepEqual(await app.throughAction(q), ["50% off drum"], `crud.drum_specs.list { q: ${q} }`);
+      }
+      assert.deepEqual(await app.overHttp("rib_"), [], "an underscore is no wildcard");
+      assert.deepEqual(await app.throughAction("rib_"), []);
+    });
   });
 }
 

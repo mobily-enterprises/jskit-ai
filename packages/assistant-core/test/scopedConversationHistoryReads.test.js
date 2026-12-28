@@ -148,3 +148,26 @@ test("a scoped conversation's delivery check reads its own conversation, not the
   });
   assert.deepEqual(receipt, { status: "accepted", messageId: "question", turnId: "000001", duplicate: true });
 });
+
+test("a scoped conversation whose native turn is still running refuses an AI change before stopping or remembering anything", async () => {
+  for (const status of ["starting", "inProgress"]) {
+    const conversation = await scopedConversation(SMALL);
+    const { host } = conversation;
+    const before = structuredClone(conversation.state());
+    const trace = [];
+    const record = { ...host.record, providerConversationId: "native-1", runId: "run-1" };
+    const running = { ...host, record,
+      records: { ...host.records, read: async () => record },
+      operations: { ...host.operations,
+        async readConversation() { trace.push("read"); return { status, messages: [] }; },
+        async stopConversation() { trace.push("stop"); return { ok: true }; } } };
+    await assert.rejects(preparePersistentConversationChangeover(running), (error) => {
+      assert.equal(error.message, "Stop this temporary conversation before changing its AI.");
+      assert.equal(error.messageCode, "assistant.conversation.stopTemporaryBeforeChange");
+      assert.deepEqual(error.messageParams, {});
+      return true;
+    }, status);
+    assert.equal(trace.includes("stop"), false, `${status}: nothing is stopped`);
+    assert.deepEqual(conversation.state(), before, `${status}: the engine's binding is not remembered`);
+  }
+});

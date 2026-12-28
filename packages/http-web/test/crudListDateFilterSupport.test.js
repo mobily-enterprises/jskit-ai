@@ -76,8 +76,9 @@ test("date-only conversion does not shift across time zones", () => {
   for (const timezone of ["UTC", "America/Los_Angeles", "Pacific/Kiritimati"]) {
     const result = spawnSync(process.execPath, ["--input-type=module", "--eval", script], {
       encoding: "utf8",
+      // A test-only environment: the time zone under test, and the PATH to run node by.
       env: {
-        ...process.env,
+        PATH: process.env.PATH,
         TZ: timezone
       }
     });

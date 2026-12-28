@@ -541,3 +541,14 @@ test("the CRUD service's writes are stamped with createdAt and updatedAt when th
   assert.deepEqual(await knex("memos").where({ id: forgedId }).first("created_at", "updated_at"),
     { created_at: "2026-11-08 05:06:07.000", updated_at: "2026-11-08 05:06:07.000" });
 });
+
+test("the CRUD contract registry refuses a contract registered after boot", () => {
+  const contracts = createCrudContracts();
+  const memos = defineTableResource({ name: "memos", tableName: "memos", ownership: "public", schema: { title: { type: "string", required: true } } });
+  const memosCrud = defineCrudContract(memos, { namespace: "memos", operations: ["list", "view"], fields: { title: { output: "required" } } });
+  contracts.register(memosCrud);
+  contracts.seal();
+  assert.throws(() => contracts.register(memosCrud), {
+    message: 'CRUD contract "memos" registered after boot: CRUD features register their contracts during setup.'
+  });
+});

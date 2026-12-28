@@ -102,10 +102,11 @@ test("a cursor whose message OpenCode no longer holds reads every row, so the co
   const after = cursorAt(whole, whole.length);
   // The session was reverted past the cursor's answer and answered again.
   session.rows.splice(-2, 2, ...answeredTurn(SMALL + 1));
-  const { result, returned } = await session.cost({ after });
+  const { result, returned, pages } = await session.cost({ after });
   assert.equal(result.fromCursor, undefined);
   assert.equal(result.messages.length, 2 * SMALL);
-  assert.ok(returned >= 2 * SMALL, "every row was read again");
+  // Every row was read again, once: the session's 100 rows are one native page.
+  assert.deepEqual({ returned, pages }, { returned: 2 * SMALL, pages: 1 });
 });
 
 test("a steer's tail stays incomplete while it is written and keeps its identity once complete", async () => {

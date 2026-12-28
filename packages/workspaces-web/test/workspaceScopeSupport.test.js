@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { computed, ref } from "vue";
+import { setClientAppConfig } from "@jskit-ai/kernel/client";
 import {
   createWorkspaceScopeSupport,
   readWorkspaceRouteScope
@@ -37,8 +38,7 @@ test("readWorkspaceRouteScope extracts workspace slug from the current dynamic s
 test("workspace scope support exposes the shared route-scope reader", () => {
   const support = createWorkspaceScopeSupport();
 
-  assert.equal(typeof support.available, "boolean");
-  assert.equal(typeof support.readRouteScope, "function");
+  assert.equal(support.readRouteScope, readWorkspaceRouteScope);
   assert.deepEqual(
     support.readRouteScope({
       placementContext: ref({
@@ -60,4 +60,22 @@ test("workspace scope support exposes the shared route-scope reader", () => {
       workspaceSlug: "harbor"
     }
   );
+});
+
+test("workspace scope support is available only in personal and workspaces tenancy", (t) => {
+  t.after(() => setClientAppConfig({}));
+  const cases = [
+    ["personal", true],
+    ["workspaces", true],
+    [" Workspaces ", true],
+    ["none", false],
+    ["teams", false],
+    ["", false]
+  ];
+  for (const [tenancyMode, available] of cases) {
+    setClientAppConfig({ tenancyMode });
+    assert.equal(createWorkspaceScopeSupport().available, available, `tenancyMode ${JSON.stringify(tenancyMode)}`);
+  }
+  setClientAppConfig({});
+  assert.equal(createWorkspaceScopeSupport().available, false, "no tenancyMode");
 });

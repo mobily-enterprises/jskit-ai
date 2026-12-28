@@ -1,15 +1,17 @@
 import { spawn } from "node:child_process";
-import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createWriteStream, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
-import { Readable } from "node:stream";
+import { PassThrough, Readable } from "node:stream";
+import { finished } from "node:stream/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { toPosixPath } from "../files.mjs";
 import { BUDGET_VARIABLE, testConcurrency } from "./budget.mjs";
 import { DATABASES_OPTION, testDatabaseRunFor } from "./databases.mjs";
 import { TEST_RUN_PREFIX, removeLeftRunFolders } from "./app-files.mjs";
 import { useTestAppEnvironment } from "./environment.mjs";
+import { loadReporter } from "./reporters.mjs";
 import { networkGuardEnvironment, withoutNetworkGuard } from "./network-guard.mjs";
 import { STOPS_VARIABLE, watchFileStops } from "./file-stop.mjs";
 import {
@@ -679,6 +681,8 @@ async function textOf(stream) {
 
 // node:test's run() gives each file's process its own environment (`env`) from Node 24.14.
 const POOL_NODE = Object.freeze({ major: 24, minor: 14 });
+// The counts node --test's run reports once, at its end, after its tests (`tests 13`, `pass 12`, ...).
+const COUNT_DIAGNOSTIC = /^(tests|suites|pass|fail|cancelled|skipped|todo|duration_ms) (\d+(?:\.\d+)?)$/u;
 
 /**
  * Runs the files of several `jskit test` runs as one pool within the machine's test budget, so many packages' tests take
@@ -690,12 +694,16 @@ const POOL_NODE = Object.freeze({ major: 24, minor: 14 });
  * many at once as the budget allows, a network file without the guard, and the alone files after every other file of
  * every group, one at a time. node:test's run() of one file, in this process, starts it: a runner process for each
  * file cost kernel's 87 files 0.14 s of CPU each on office. Each file's report is printed whole when it ends, under
- * `# <group>: <file>`. Then the files that failed, and one time report over every file, each group recording its own
- * files' times. Resolves to the exit code: 1 when a file failed, was stopped or went past a bound.
+ * `# <group>: <file>`; given reporters, each file's events go instead, as it ends, to each reporter, which writes the
+ * whole run's report to its destination as node --test's would (a check reads which tests ran from its JUnit report).
+ * Then the files that failed, and one time report over every file, each group recording its own files' times. Resolves
+ * to the exit code: 1 when a file failed, was stopped or went past a bound.
  * @param {Array<{ name?: string, cwd: string, args?: string[], env?: Record<string, string> }>} groups `name`: by
  *   default, the directory relative to this process's
+ * @param {{ reporters?: Array<{ name: string, destination: string }> }} [options] node --test's reporters, each paired
+ *   with its destination (`stdout`, `stderr` or a file), as runnerInvocation() pairs them
  */
-async function runTestPool(groups) {
+async function runTestPool(groups, { reporters = [] } = {}) {
   const [major, minor] = process.versions.node.split(".").map(Number);
   if (major < POOL_NODE.major || (major === POOL_NODE.major && minor < POOL_NODE.minor)) {
     throw new Error(`runTestPool needs Node ${POOL_NODE.major}.${POOL_NODE.minor} or later, where node:test's run() gives ` +
@@ -703,6 +711,19 @@ async function runTestPool(groups) {
   }
   const { run: runTestFiles } = await import("node:test");
   const { spec } = await import("node:test/reporters");
+  const counts = new Map();
+  // Every reporter is ready before the first file runs, so each sees every file's events.
+  const outputs = await Promise.all(reporters.map(async ({ name, destination }) => {
+    const report = new PassThrough({ objectMode: true }).compose(await loadReporter(name));
+    const stream = { stdout: process.stdout, stderr: process.stderr }[destination];
+    if (stream) {
+      report.pipe(stream, { end: false });
+      return { report, done: finished(report) };
+    }
+    const file = createWriteStream(destination, { flush: true });
+    report.pipe(file);
+    return { report, done: finished(file) };
+  }));
   const named = groups.map((group) => {
     const cwd = path.resolve(group.cwd);
     return { ...group, cwd, name: group.name ?? (toPosixPath(path.relative(process.cwd(), cwd)) || ".") };
@@ -766,16 +787,28 @@ async function runTestPool(groups) {
     const collected = path.join(run.directory, `run-${run.collected.length}.json`);
     run.collected.push(collected);
     writeFileSync(collected, await textOf(testTimesOf(Readable.from(events), group.cwd)));
-    process.stdout.write(`\n# ${pooledName(entry)}\n${await textOf(Readable.from(events).compose(spec()))}`);
+    if (outputs.length === 0) process.stdout.write(`\n# ${pooledName(entry)}\n${await textOf(Readable.from(events).compose(spec()))}`);
+    // Each file's run reports its own counts; the reporters get the pool's, once, as node --test's run gives them.
+    const reported = events.filter((event) => {
+      const count = event.type === "test:diagnostic" && event.data.nesting === 0 && COUNT_DIAGNOSTIC.exec(event.data.message);
+      if (count) counts.set(count[1], { event, value: (counts.get(count[1])?.value ?? 0) + Number(count[2]) });
+      return !count;
+    });
+    for (const { report } of outputs) for (const event of reported) report.write(event);
     // The run's own summary, as node --test sets its exit code from it: no failed or cancelled test, no other error.
     const summary = events.find((event) => event.type === "test:summary" && !event.data.file)?.data;
     if (!summary || summary.success === false || summary.counts.failed > 0 || summary.counts.cancelled > 0) failed.push(entry);
   }
 
-  // A file whose run could not start or report fails with what went wrong, and the pool goes on with the others.
+  // A file whose run could not start or report fails with what went wrong, and the pool goes on with the others. Given
+  // reporters, which may own stdout, what went wrong goes to stderr, and each reporter gets the file as a failed test.
   function runFileOrFail(entry) {
     return runFile(entry).catch((error) => {
-      process.stdout.write(`\n# ${pooledName(entry)}\n${error?.stack ?? error}\n`);
+      const said = `\n# ${pooledName(entry)}\n${error?.stack ?? error}\n`;
+      if (outputs.length === 0) process.stdout.write(said);
+      else process.stderr.write(said);
+      const event = { type: "test:fail", data: { name: pooledName(entry), nesting: 0, testNumber: 1, details: { duration_ms: 0, error } } };
+      for (const { report } of outputs) report.write(event);
       failed.push(entry);
     });
   }
@@ -791,6 +824,14 @@ async function runTestPool(groups) {
       if (interruption) break;
       await runFileOrFail(entry);
     }
+    // The reporters finish with the files that ran, an interrupted pool's too.
+    const wallMs = performance.now() - started;
+    for (const [name, { event, value }] of counts) {
+      const message = `${name} ${name === "duration_ms" ? wallMs : value}`;
+      for (const { report } of outputs) report.write({ ...event, data: { ...event.data, message } });
+    }
+    for (const { report } of outputs) report.end();
+    await Promise.all(outputs.map(({ done }) => done));
     if (failed.length > 0) {
       process.stderr.write(`jskit test: ${failed.length} of ${files.length} test file(s) failed:\n` +
         `${failed.map((entry) => `  ${pooledName(entry)}`).sort().join("\n")}\n`);

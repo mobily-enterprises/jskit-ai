@@ -20,6 +20,8 @@ import {
   updatePatternPackageJsonContents,
   validateReleaseState
 } from "../src/release.mjs";
+import { currentVersionMap, redundantReleaseManifests } from "../src/manifests.mjs";
+import { testEnvironment } from "./support/environment.mjs";
 
 const JSKIT_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 
@@ -238,13 +240,12 @@ test("publication requires clean main matching the remote main commit", async (t
   const git = (...args) => execFileSync("git", args, {
     cwd: checkout,
     stdio: "pipe",
-    env: {
-      ...process.env,
+    env: testEnvironment(root, {
       GIT_AUTHOR_NAME: "Release Test",
       GIT_AUTHOR_EMAIL: "release@example.test",
       GIT_COMMITTER_NAME: "Release Test",
       GIT_COMMITTER_EMAIL: "release@example.test"
-    }
+    })
   });
   git("init", "--bare", "--initial-branch=main", remote);
   git("init", "--initial-branch=main");
@@ -257,7 +258,8 @@ test("publication requires clean main matching the remote main commit", async (t
   assert.doesNotThrow(() => assertReleaseCheckout(checkout));
 
   git("switch", "-c", "feature");
-  assert.throws(() => assertReleaseCheckout(checkout), /requires the main branch/u);
+  assert.throws(() => assertReleaseCheckout(checkout), /^Error: Publish requires the main branch\.$/u);
+  assert.throws(() => assertReleaseCheckout(checkout, { intent: "pin" }), /^Error: pin requires the main branch\.$/u);
   git("switch", "main");
   await writeFile(path.join(checkout, "release.txt"), "uncommitted\n");
   assert.throws(() => assertReleaseCheckout(checkout), /requires a clean checkout/u);
@@ -336,7 +338,7 @@ test("a --ci-override recorded from a fresh clone joins the notes origin already
   const directory = await mkdtemp(path.join(tmpdir(), "release-override-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=Release test", "-c", "user.email=release-test@example.invalid",
-    "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+    "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8", stdio: "pipe", env: testEnvironment(directory) }).trim();
   const origin = path.join(directory, "origin.git");
   git(directory, "init", "--bare", "--initial-branch=main", origin);
   const first = path.join(directory, "first");
@@ -355,7 +357,40 @@ test("a --ci-override recorded from a fresh clone joins the notes origin already
   recordCiOverride(fresh, git(fresh, "rev-parse", "HEAD"), "Published while CI is still running (Verify): a reason");
   const notes = git(first, "ls-remote", "origin", "refs/notes/release-overrides").split(/\s+/u)[0];
   git(first, "fetch", "--quiet", "origin", `+refs/notes/release-overrides:refs/notes/release-overrides`);
-  assert.ok(notes);
+  assert.equal(notes, git(first, "rev-parse", "refs/notes/release-overrides"), "origin holds the notes commit the fetch took");
   assert.equal(git(first, "notes", "--ref=release-overrides", "show", "HEAD~1"), "An earlier override");
   assert.match(git(first, "notes", "--ref=release-overrides", "show", "HEAD"), /a reason$/u);
+});
+
+test("release discovery refuses a package name two directories declare, a version that is not x.y.z, and jskitRelease.manifests that is not a list of folders", async t => {
+  const root = await mkdtemp(path.join(tmpdir(), "jskit-release-refusals-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const write = async (file, json) => {
+    await mkdir(path.dirname(path.join(root, file)), { recursive: true });
+    await writeFile(path.join(root, file), JSON.stringify(json));
+  };
+  await write("package.json", { name: "root-tool", private: true, workspaces: ["packages/*"] });
+  await write("packages/one/package.json", { name: "@scope/same", version: "1.0.0" });
+  await write("packages/two/package.json", { name: "@scope/same", version: "1.0.1" });
+  await assert.rejects(discoverReleasePackages(root), { message: "@scope/same is declared by more than one package directory." });
+  await write("packages/two/package.json", { name: "@scope/other", version: "1.0.1", private: true });
+  assert.deepEqual((await discoverReleasePackages(root)).map(record => record.name), ["@scope/same"], "a private one is no release");
+
+  const record = version => ({ name: "@scope/same", packageJson: { version } });
+  assert.deepEqual([...currentVersionMap([record("1.2.3"), { name: "b", packageJson: { version: " 0.0.1 " } }])],
+    [["@scope/same", "1.2.3"], ["b", "0.0.1"]]);
+  for (const version of ["1.2", "^1.2.3", "1.2.3-beta.1", "", undefined, "v1.2.3"]) {
+    assert.throws(() => currentVersionMap([record(version)]), { message: "@scope/same must use an exact x.y.z version." }, String(version));
+  }
+
+  for (const manifests of ["composed/*", [], ["composed/x", ""], ["composed/x", "  "], [3], { folder: "composed/x" }, null]) {
+    const message = `package.json jskitRelease.manifests must be a list of module folders; it is ${JSON.stringify(manifests)}.`;
+    if (Array.isArray(manifests) && manifests.length === 0) {
+      assert.deepEqual(await redundantReleaseManifests(root, { jskitRelease: { manifests } }), [], "an empty list names nothing");
+      continue;
+    }
+    await assert.rejects(redundantReleaseManifests(root, { jskitRelease: { manifests } }), { message }, JSON.stringify(manifests));
+    await write("package.json", { name: "root-tool", private: true, workspaces: ["packages/*"], jskitRelease: { manifests } });
+    await assert.rejects(discoverReleasePackages(root), { message }, `discovery: ${JSON.stringify(manifests)}`);
+  }
 });

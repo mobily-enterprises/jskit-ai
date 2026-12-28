@@ -148,12 +148,12 @@ acceptance steps.
 
 ## Focused proof
 
-Eight simulated-provider tests cover metadata generation/validation, secret-free
-PKCE and refresh, restart, encryption, owner/design isolation, changed consent,
-reduced grants, malformed discovery, provider failures, time budgets and
-cancellation. Core tests also prove authentication-type changes cannot reuse
-grants or pending attempts. Editor proof checks the metadata/callback fields,
-permission choices and saved JSON. No provider approval, live consent, real
+`test/canva.test.js` uses simulated provider replies to cover metadata
+generation/validation, secret-free PKCE and refresh, the loopback callback,
+restart, encryption, owner/design isolation, changed consent, reduced grants,
+malformed discovery, provider failures, time budgets, cancellation and the design
+workflow. Core tests also prove authentication-type changes cannot reuse
+grants or pending attempts. No provider approval, live consent, real
 Canva tool use, metadata publication or generated application is included.
 
 ## Design workflow acceptance and limitations

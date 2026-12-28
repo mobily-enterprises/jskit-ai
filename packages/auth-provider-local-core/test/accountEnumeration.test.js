@@ -12,8 +12,6 @@ import { localServiceOptions } from "../test-support/localService.js";
 
 const PASSWORD = "correct horse battery staple";
 const NOT_ANSWERED = Symbol("not answered");
-// Each answer here is checked within this bound, so a request that waits for ever fails instead of hanging the run.
-const BOUND = { timeout: 10_000 };
 
 /** The file backend, and a promise for when every transaction it has started has finished. */
 function watchedBackend(storeDir) {
@@ -76,7 +74,7 @@ async function startService(t, { env = {}, emailRecovery = false, emailConfirmat
   return { backend, service: createLocalAuthService({ ...options, backend, ...overrides }) };
 }
 
-test("a password reset answers before its email is sent, and the same for an account and an unknown email", BOUND, async (t) => {
+test("a password reset answers before its email is sent, and the same for an account and an unknown email", async (t) => {
   const sender = stalledSender();
   const { backend, service } = await startService(t, { emailRecovery: true, recoverySender: sender.send });
   await service.register({ email: "ada@example.com", password: PASSWORD });
@@ -100,7 +98,7 @@ test("a password reset answers before its email is sent, and the same for an acc
   assert.match(sender.messages[0].recoveryUrl, /^http:\/\/localhost:5173\/auth\/reset-password\?token=/u);
 });
 
-test("a new confirmation link answers before its email is sent, and the same whether or not a registration waits", BOUND, async (t) => {
+test("a new confirmation link answers before its email is sent, and the same whether or not a registration waits", async (t) => {
   // The registration's own email is sent (registering waits for it); the new link's never finishes.
   const sender = stalledSender({ finishing: 1 });
   const { backend, service } = await startService(t, {

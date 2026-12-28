@@ -7,6 +7,7 @@ import test from "node:test";
 import { prepareCodexModelCatalog } from "../src/server/conversation/codexConfiguration.js";
 import { createCodexAppServerModelCatalogCache, codexAppServerProviderConnectionGeneration } from "../src/server/conversation/codexModelCatalog.js";
 import { createCodexAppServerProviderOwner } from "../src/server/conversation/codexProviderOwner.js";
+import { testEnvironment } from "../../../tooling/test-support/testEnvironment.mjs";
 
 async function fixture(t, source) {
   const runtimeDir = await mkdtemp(path.join(os.tmpdir(), "codex-catalog-unit-"));
@@ -14,8 +15,9 @@ async function fixture(t, source) {
   const command = path.join(runtimeDir, "codex");
   await writeFile(command, `#!${process.execPath}\n${source}\n`);
   await chmod(command, 0o700);
-  // Catalogue reuse reads the Codex home's file metadata; never the person's own.
-  return { runtimeDir, command, codexHome: runtimeDir };
+  // Catalogue reuse reads the Codex home's file metadata; never the person's own. The stand-in gets a test-only
+  // environment, never the shell's.
+  return { runtimeDir, command, codexHome: runtimeDir, env: testEnvironment({ HOME: runtimeDir }) };
 }
 
 for (const [name, source] of [

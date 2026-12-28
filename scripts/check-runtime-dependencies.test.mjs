@@ -88,3 +88,30 @@ test("nothing a package's ./server loads imports an optional peer statically; a 
     { packageName: "@example/tables", files: ["src/server/repositories/notesRepository.js"] }
   ]);
 });
+
+test("genesis-compiler is a forbidden runtime dependency, declared or imported", async (t) => {
+  const packageDir = await mkdtemp(path.join(tmpdir(), "runtime-deps-"));
+  t.after(() => rm(packageDir, { recursive: true, force: true }));
+  await mkdir(path.join(packageDir, "src"), { recursive: true });
+  const manifest = (fields) => writeFile(path.join(packageDir, "package.json"), JSON.stringify({ name: "@example/notes", ...fields }));
+  const source = (text) => writeFile(path.join(packageDir, "src", "index.js"), text);
+  const forbidden = async () => (await collectRuntimeDependencyProblems(packageDir)).forbiddenDependencies;
+
+  await manifest({ dependencies: { "genesis-compiler": "1.0.0" } });
+  await source("export const notes = [];\n");
+  assert.deepEqual(await forbidden(), ["genesis-compiler"]);
+  await manifest({ peerDependencies: { "genesis-compiler": "1.0.0" } });
+  assert.deepEqual(await forbidden(), ["genesis-compiler"]);
+
+  // Imported though declared nowhere: forbidden, and missing as well.
+  await manifest({});
+  await source("import { compile } from \"genesis-compiler/compile\";\nexport const notes = compile();\n");
+  const problems = await collectRuntimeDependencyProblems(packageDir);
+  assert.deepEqual(problems.forbiddenDependencies, ["genesis-compiler"]);
+  assert.deepEqual(problems.missingDependencies, [{ packageName: "genesis-compiler", files: ["src/index.js"] }]);
+
+  // A development dependency the package's source never imports is no runtime dependency.
+  await manifest({ devDependencies: { "genesis-compiler": "1.0.0" } });
+  await source("export const notes = [];\n");
+  assert.deepEqual(await forbidden(), []);
+});

@@ -13,6 +13,10 @@ function createFastifyStub() {
     hooks: [],
     routes: [],
     errorHandler: null,
+    // runtime.http's route rate limiter, which it registers while an auth route has a limit, as the default limits do.
+    hasDecorator(name) {
+      return name === "rateLimit";
+    },
     addHook(name, handler) {
       this.hooks.push({ name, handler });
     },
@@ -132,8 +136,10 @@ test("AuthWebFeature registers direct action-backed login and logout routes", as
   const logoutReply = createReplyStub();
   await logoutRoute.handler({}, logoutReply);
   assert.deepEqual(logoutReply.payload, { ok: true });
-  assert.equal(events.some((entry) => entry.type === "writeSession"), true);
-  assert.equal(events.some((entry) => entry.type === "clearSession"), true);
+  assert.deepEqual(events, [
+    { type: "writeSession", session: { access_token: "a", refresh_token: "r" } },
+    { type: "clearSession" }
+  ]);
 });
 
 test("AuthWebFeature exposes dev login only when the explicit dev policy enables it", async () => {
@@ -158,6 +164,82 @@ test("auth session route returns provider capabilities", async () => {
   assert.equal(reply.payload.authenticated, false);
   assert.equal(reply.payload.authCapabilities.provider.id, "local");
   assert.equal(reply.payload.authCapabilities.features.password.register, true);
+});
+
+// GET /api/session over a provider whose authenticateRequest answers `result`, and whose OAuth sign-in is `oauthLogin`.
+async function readSession(result, { oauthLogin = null } = {}) {
+  const events = [];
+  const base = createAuthService(events);
+  const authService = {
+    ...base,
+    async authenticateRequest() {
+      return result;
+    },
+    getCapabilities() {
+      const capabilities = base.getCapabilities();
+      return oauthLogin ? { ...capabilities, features: { ...capabilities.features, oauthLogin } } : capabilities;
+    }
+  };
+  const { fastify } = await startAuthWeb({ authService });
+  const sessionRoute = fastify.routes.find((route) => route.method === "GET" && route.url === "/api/session");
+  const reply = createReplyStub();
+  await sessionRoute.handler({}, reply);
+  const { authCapabilities, ...body } = reply.payload;
+  return { status: reply.statusCode, body, authCapabilities, events };
+}
+
+test("a session the provider cannot decide now answers 503 with the reason, a CSRF token and the sign-in options", async () => {
+  const answer = await readSession({ authenticated: false, transientFailure: true });
+  assert.deepEqual([answer.status, answer.body], [503, {
+    error: "Authentication service temporarily unavailable. Please retry.",
+    code: "auth.session.unavailable",
+    params: {},
+    csrfToken: "csrf-test",
+    oauthProviders: [],
+    oauthDefaultProvider: null
+  }]);
+  assert.equal(answer.authCapabilities.provider.id, "local");
+  assert.deepEqual(answer.events, []);
+});
+
+test("a signed-out session says why it was denied and clears the cookies the provider asks it to", async () => {
+  const denied = await readSession({
+    authenticated: false,
+    clearSession: true,
+    authDenied: { code: "Blocked", message: "This account is blocked." }
+  });
+  assert.deepEqual([denied.status, denied.body], [200, {
+    authenticated: false,
+    csrfToken: "csrf-test",
+    authDenied: { code: "blocked", message: "This account is blocked." },
+    oauthProviders: [],
+    oauthDefaultProvider: null
+  }]);
+  assert.deepEqual(denied.events, [{ type: "clearSession" }]);
+
+  // A denial without a valid code is no denial; a refreshed session is written.
+  const plain = await readSession({ authenticated: false, authDenied: { code: "!" }, session: { access_token: "a2", refresh_token: "r2" } });
+  assert.deepEqual(plain.body, { authenticated: false, csrfToken: "csrf-test", oauthProviders: [], oauthDefaultProvider: null });
+  assert.deepEqual(plain.events, [{ type: "writeSession", session: { access_token: "a2", refresh_token: "r2" } }]);
+});
+
+test("the session answer lists the OAuth providers and the default one only while OAuth sign-in is enabled", async () => {
+  const providers = [{ id: "google", label: "Google" }, { id: "github", label: "GitHub" }];
+  const signedIn = { authenticated: true, actor: { displayName: "Ada", email: "ada@example.com" }, permissions: ["read"] };
+  const enabled = await readSession(signedIn, { oauthLogin: { enabled: true, providers, defaultProvider: "github" } });
+  assert.deepEqual([enabled.status, enabled.body], [200, {
+    authenticated: true,
+    username: "Ada",
+    email: "ada@example.com",
+    permissions: ["read"],
+    csrfToken: "csrf-test",
+    oauthProviders: providers,
+    oauthDefaultProvider: "github"
+  }]);
+
+  const disabled = await readSession({ authenticated: false }, { oauthLogin: { enabled: false, providers, defaultProvider: "github" } });
+  assert.deepEqual(disabled.body, { authenticated: false, csrfToken: "csrf-test", oauthProviders: [], oauthDefaultProvider: null });
+  assert.deepEqual(disabled.authCapabilities.features.oauthLogin, { enabled: false, providers, defaultProvider: "github" });
 });
 
 test("registration confirmation by code: the register answer carries the browser's handle, and status and inspect answer what the provider says", async () => {

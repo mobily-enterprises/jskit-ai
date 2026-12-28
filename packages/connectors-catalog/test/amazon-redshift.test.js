@@ -8,6 +8,7 @@ import { parseIntegrationConfiguration, getProviderSettingsSchema } from "../../
 import { connectorDefinitions } from "../src/shared/definitions.js";
 import { amazonRedshiftProvider as provider } from "../src/server/amazon-redshift.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { refusedFor } from "./support/refusals.js";
 
 const context = { applicationId: "reports", subjectId: "owner" };
 const input = { context, integrationId: "warehouse" };
@@ -104,7 +105,7 @@ test("Redshift metadata preserves filters, exact identifiers and opaque page tok
   assert.equal(requests.at(-1).body.Table, " sales "); assert.equal(requests.at(-1).body.Schema, " Mixed Case ");
   for (const invalid of [{ maxResults: 1001 }, { maxResults: 0 }, { database: "other" }, { ConnectedDatabase: "other" }, { nextToken: "" }]) {
     const count = requests.length;
-    await assert.rejects(service.invoke({ ...input, operation: "tables.list", input: invalid })); assert.equal(requests.length, count);
+    await assert.rejects(service.invoke({ ...input, operation: "tables.list", input: invalid }), refusedFor(Object.keys(invalid))); assert.equal(requests.length, count);
   }
 });
 
@@ -117,9 +118,12 @@ test("Redshift submits exact parameterized SQL with caller-owned idempotency and
   assert.deepEqual(requests.map((r) => r.action), ["ListTables", "ExecuteStatement"]);
   for (const change of [{ sql: " " }, { sql: "é".repeat(100001) }, { clientToken: undefined }, { clientToken: "a".repeat(65) },
     { parameters: [] }, { parameters: Array.from({ length: 101 }, (_, i) => ({ name: `p${i}`, value: "1" })) },
-    { parameters: [{ name: "bad-name", value: "1" }] }, { parameters: [{ name: "amount", value: "" }] },
-    { parameters: [{ name: "amount", value: "1" }, { name: "amount", value: "2" }] }, { database: "other" }, { SecretArn: "arn:aws:secretsmanager:other" }]) {
-    const count = requests.length; await assert.rejects(service.invoke({ ...input, operation: "query.start", input: { ...values, ...change } })); assert.equal(requests.length, count);
+    { database: "other" }, { SecretArn: "arn:aws:secretsmanager:other" }]) {
+    const count = requests.length; await assert.rejects(service.invoke({ ...input, operation: "query.start", input: { ...values, ...change } }), refusedFor(Object.keys(change))); assert.equal(requests.length, count);
+  }
+  for (const [parameters, fields, message] of [[[{ name: "bad-name", value: "1" }], ["parameters.0.name"]], [[{ name: "amount", value: "" }], ["parameters.0.value"]],
+    [[{ name: "amount", value: "1" }, { name: "amount", value: "2" }], [], "Use each SQL parameter name only once."]]) {
+    const count = requests.length; await assert.rejects(service.invoke({ ...input, operation: "query.start", input: { ...values, parameters } }), refusedFor(fields, message)); assert.equal(requests.length, count);
   }
   state.started.Database = "other";
   await assert.rejects(service.invoke({ ...input, operation: "query.start", input: values }), { code: "connector_access_denied" });
@@ -256,7 +260,7 @@ test("Redshift database/schema discovery preserves native names and paging in ea
       for (const invalid of [{ maxResults: 1001 }, { maxResults: 0 }, { nextToken: "" },
         { database: "other" }, { ConnectedDatabase: "other" }, { workgroup: "other" }]) {
         const count = requests.length;
-        await assert.rejects(service.invoke({ ...input, operation, input: invalid }));
+        await assert.rejects(service.invoke({ ...input, operation, input: invalid }), refusedFor(Object.keys(invalid)));
         assert.equal(requests.length, count);
       }
       state.response = { [field]: "not-a-list" };
@@ -264,7 +268,7 @@ test("Redshift database/schema discovery preserves native names and paging in ea
       state.response = { [field]: [] };
       const before = resolutions.length, calls = requests.length;
       const denied = createConnectionService({ appEnv: "test", ...options, authorize: async () => false });
-      await assert.rejects(denied.invoke({ ...input, operation }));
+      await assert.rejects(denied.invoke({ ...input, operation }), { code: "connector_access_denied" });
       assert.equal(resolutions.length, before); assert.equal(requests.length, calls);
     }
     assert.equal(requests.some((request) => request.action === "ExecuteStatement"), false);

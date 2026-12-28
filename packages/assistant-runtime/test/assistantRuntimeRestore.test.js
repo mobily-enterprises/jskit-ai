@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
+import { watch } from "vue";
 import { mountAssistantRuntime } from "./support/mountAssistantRuntime.js";
 
 // How the ready-made surface's runtime reopens the conversation a tab had open, names it, says when older messages
@@ -32,8 +32,24 @@ const firstHistoryPage = () => ({
   nextCursor: "next"
 });
 
-async function settle(runtime) {
-  for (let attempt = 0; attempt < 200 && (runtime.state.isRestoringConversation.value || attempt < 5); attempt += 1) await delay(1);
+/** Settles once the tab's stored conversation has been restored (or forgotten): its restore started and ended. */
+function settle(runtime) {
+  const { isRestoringConversation } = runtime.state;
+  return new Promise((resolve, reject) => {
+    let started = isRestoringConversation.value;
+    const timer = setTimeout(() => {
+      stop();
+      reject(new Error("The stored conversation's restore never ended."));
+    }, 2_000);
+    const stop = watch(isRestoringConversation, restoring => {
+      if (restoring) started = true;
+      else if (started) {
+        clearTimeout(timer);
+        stop();
+        resolve();
+      }
+    }, { flush: "sync" });
+  });
 }
 
 test("a stored conversation older than the history's first page is read by its id, and stays the tab's open one", async t => {

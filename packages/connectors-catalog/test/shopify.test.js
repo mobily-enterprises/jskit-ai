@@ -9,6 +9,8 @@ import { shopifyProvider } from "../src/server/shopify.js";
 import { catalogMessage } from "../../kernel/shared/i18n/index.js";
 import en from "../locales/en.json" with { type: "json" };
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { refusedFor } from "./support/refusals.js";
+import { holdProviderTimeout } from "./support/timeouts.js";
 
 const context = { applicationId: "app-one", subjectId: "store-one" };
 const args = { context, integrationId: "shopify" };
@@ -45,6 +47,7 @@ async function fixture(t, { method = "oauth2", scopes = ["read_products", "write
       assert.equal(init.redirect, "error"); assert.equal(init.credentials, "omit"); assert.equal(headers.has("authorization"), false);
       assert.equal(headers.get("x-shopify-access-token"), method === "oauth2" ? `private-token-${state.tokenCount}` : state.token);
       if (state.hang) return new Promise((_, reject) => {
+        state.started?.();
         const timer = setTimeout(() => reject(new Error("Missing abort")), 1000);
         const abort = () => { clearTimeout(timer); reject(init.signal.reason); };
         if (init.signal.aborted) abort(); else init.signal.addEventListener("abort", abort, { once: true });
@@ -101,16 +104,17 @@ test("Shopify sends bounded product mutations with variables, defaults new produ
 test("Shopify validates paging, product types, unknown fields and mutation sizes before transport", async (t) => {
   const f = await fixture(t); await f.connect(); const count = f.requests.length;
   for (const input of [{ first: 0 }, { first: 101 }, { first: 1.5 }, { after: "" }, { query: "x".repeat(1025) }, { shopDomain: "other.myshopify.com" }, { queryText: "mutation {}" }]) {
-    await assert.rejects(f.service.invoke({ ...args, operation: "products.list", input }));
+    await assert.rejects(f.service.invoke({ ...args, operation: "products.list", input }), { code: "connector_input_invalid" }, JSON.stringify(input));
   }
   for (const input of [{}, { product: {} }, { product: { title: "" } }, { product: { title: "x", tags: Array(251).fill("x") } },
     { product: { title: "x", price: "5.00" } }, { product: { title: "x", status: "PUBLISHED" } }]) {
-    await assert.rejects(f.service.invoke({ ...args, operation: "products.create", input }));
+    await assert.rejects(f.service.invoke({ ...args, operation: "products.create", input }), { code: "connector_input_invalid" }, JSON.stringify(input));
   }
-  for (const input of [{ product: { id: product.id } }, { product: { id: "gid://shopify/Order/123", title: "New" } }]) {
-    await assert.rejects(f.service.invoke({ ...args, operation: "products.update", input }));
-  }
-  await assert.rejects(f.service.invoke({ ...args, operation: "products.delete", input: { id: product.id } }));
+  await assert.rejects(f.service.invoke({ ...args, operation: "products.update", input: { product: { id: product.id } } }),
+    { code: "connector_input_invalid", messageCode: "connectors.shopify.selectLeastProductDetailUpdate" });
+  await assert.rejects(f.service.invoke({ ...args, operation: "products.update", input: { product: { id: "gid://shopify/Order/123", title: "New" } } }),
+    refusedFor(["product.id"]));
+  await assert.rejects(f.service.invoke({ ...args, operation: "products.delete", input: { id: product.id } }), { code: "connector_input_invalid" });
   assert.equal(f.requests.length, count);
 });
 
@@ -124,7 +128,9 @@ test("Shopify preserves read-only configuration and actual OAuth grants even whe
   }
   const f = await fixture(t); f.state.tokenPatch.scope = "read_products"; await f.connect();
   await assert.rejects(f.service.invoke({ ...args, operation: "products.create", input: { product: { title: "New" } } }), { code: "connector_scope_missing" });
-  const write = await fixture(t, { scopes: ["write_products"] }); await write.connect(); await write.service.invoke({ ...args, operation: "products.list" });
+  // A write grant reads products too: products.list accepts read_products or write_products.
+  const write = await fixture(t, { scopes: ["write_products"] }); await write.connect();
+  assert.deepEqual((await write.service.invoke({ ...args, operation: "products.list" })).data.products.nodes, [product]);
 });
 
 test("Shopify packaged guide uses the actual portable schema and all captured assistant action names", async () => {
@@ -230,9 +236,14 @@ test("Shopify reports provider failures and cancellation without retrying a prod
     assert.equal(f.requests.length, count + 1); f.state.value = undefined;
   }
   f.state.status = 200; await f.connect(); f.state.hang = true;
-  const controller = new AbortController(); const pending = f.service.invoke({ ...args, operation: "products.list", signal: controller.signal });
-  setTimeout(() => controller.abort(), 10); await assert.rejects(pending, { code: "connector_cancelled" });
-  await assert.rejects(f.service.invoke({ ...args, operation: "products.list" }), { code: "connector_provider_timeout" });
+  const started = () => new Promise((resolve) => { f.state.started = resolve; });
+  const controller = new AbortController(); let sent = started(); const pending = f.service.invoke({ ...args, operation: "products.list", signal: controller.signal });
+  await Promise.race([sent, pending]); controller.abort(); await assert.rejects(pending, { code: "connector_cancelled" });
+  // The provider's 70 ms timeout signal aborts once the request is out, with the TimeoutError AbortSignal.timeout gives.
+  const providerTimeout = holdProviderTimeout(t, 70);
+  sent = started(); const timing = f.service.invoke({ ...args, operation: "products.list" });
+  await Promise.race([sent, timing]); providerTimeout.fire();
+  await assert.rejects(timing, { code: "connector_provider_timeout" }); providerTimeout.assertCreated();
 });
 
 test("Shopify portable configuration rejects foreign hosts, raw credentials and invalid assistant policy values", async (t) => {

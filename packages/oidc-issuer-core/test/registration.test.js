@@ -80,6 +80,7 @@ test("a registered app can read and update itself but cannot move to another add
 });
 
 test("a registration request with a trailing slash or other letter case cannot skip the hub's policy", async () => {
+  const REFUSED = { error: "invalid_request", error_description: "Registration requests use the exact /oidc/reg address." };
   const { body: client } = await registerApp(hub.url, { origin: "http://localhost:4250", name: "Payroll" });
   const headers = { authorization: `Bearer ${client.registration_access_token}`, "content-type": "application/json" };
   const moved = {
@@ -94,13 +95,16 @@ test("a registration request with a trailing slash or other letter case cannot s
   const upperCase = client.registration_client_uri.replace("/oidc/reg/", "/oidc/REG/");
   for (const url of [`${client.registration_client_uri}/`, upperCase]) {
     const response = await fetch(url, { method: "PUT", headers, body: JSON.stringify(moved) });
-    assert.notEqual(response.status, 200, `PUT ${url}`);
+    assert.equal(response.status, 404, `PUT ${url}`);
+    assert.deepEqual(await response.json(), REFUSED, `PUT ${url}`);
   }
   const stored = JSON.parse((await hub.knex("oidc_issuer_models").where({ kind: "Client", id: client.client_id }).first()).payload);
   assert.deepEqual(stored.redirect_uris, ["http://localhost:4250/auth/callback"]);
 
   for (const url of [`${client.registration_client_uri}/`, upperCase]) {
-    assert.notEqual((await fetch(url, { method: "DELETE", headers })).status, 204, `DELETE ${url}`);
+    const response = await fetch(url, { method: "DELETE", headers });
+    assert.equal(response.status, 404, `DELETE ${url}`);
+    assert.deepEqual(await response.json(), REFUSED, `DELETE ${url}`);
   }
   assert.ok(await hub.knex("oidc_issuer_clients").where({ client_id: client.client_id }).first(), "the hub's row is kept");
 
@@ -111,7 +115,8 @@ test("a registration request with a trailing slash or other letter case cannot s
       headers: { authorization: `Bearer ${REGISTRATION_TOKEN}`, "content-type": "application/json" },
       body: JSON.stringify(registration)
     });
-    assert.notEqual(response.status, 201, `POST ${path}`);
+    assert.equal(response.status, 404, `POST ${path}`);
+    assert.deepEqual(await response.json(), REFUSED, `POST ${path}`);
   }
 });
 

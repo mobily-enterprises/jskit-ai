@@ -66,7 +66,7 @@ test("Pipedrive keeps each company's OAuth route and rotated tokens across resta
     const result = await runtime.completeAuthorization(completion);
     assert.equal(result.status, "connected");
     assert.equal(result.providerData, undefined);
-    await assert.rejects(runtime.completeAuthorization(completion));
+    await assert.rejects(runtime.completeAuthorization(completion), { code: "connector_attempt_invalid" });
   }
   for (let i = 0; i < 2; i++) {
     f.advance();
@@ -76,7 +76,7 @@ test("Pipedrive keeps each company's OAuth route and rotated tokens across resta
   }
   assert.deepEqual(rotations, { alice: 3, bob: 3 });
   assert.deepEqual(requests, ["alice", "bob", "alice", "bob", "alice", "bob"]);
-  await assert.rejects(f.service().invoke({ ...f.input("eve"), operation: "profile.read", input: {} }));
+  await assert.rejects(f.service().invoke({ ...f.input("eve"), operation: "profile.read", input: {} }), { code: "connector_reconnect_required" });
 });
 
 test("Pipedrive rejects missing or foreign company addresses before sending bearer credentials", async (t) => {
@@ -89,8 +89,8 @@ test("Pipedrive rejects missing or foreign company addresses before sending bear
     });
     const { runtime, completion } = await f.connect("alice");
     await assert.rejects(runtime.completeAuthorization(completion), { code: "connector_response_invalid" });
-    await assert.rejects(runtime.completeAuthorization(completion));
-    await assert.rejects(runtime.invoke({ ...f.input("alice"), operation: "profile.read", input: {} }));
+    await assert.rejects(runtime.completeAuthorization(completion), { code: "connector_attempt_invalid" });
+    await assert.rejects(runtime.invoke({ ...f.input("alice"), operation: "profile.read", input: {} }), { code: "connector_reconnect_required" });
     assert.equal(requests, 1);
   }
 });

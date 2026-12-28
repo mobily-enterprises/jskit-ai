@@ -10,6 +10,7 @@ import { validateGoogleAdsSearchPlan } from "../src/shared/google-ads-search.js"
 import { dispatchAdsSetup } from "../patterns/google-ads-search/example/ads-setup.js";
 import { googleAdsProvider as provider } from "../src/server/google-ads.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { configurationRefusedFor, fieldErrorsFor } from "./support/refusals.js";
 
 const context = { applicationId: "ads-app", subjectId: "user-one" };
 const input = { context, integrationId: "ads" };
@@ -43,6 +44,7 @@ async function fixture(t, settings = { loginCustomerId: "9876543210" }) {
       state.calls.push({ url, init, headers });
       const token = url.href === "https://oauth2.googleapis.com/token";
       if (state.stall === true || state.stall === (token ? "token" : "api")) return new Promise((resolve, reject) => {
+        state.requestStarted?.();
         init.signal.throwIfAborted(); init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true });
       });
       if (token) {
@@ -91,7 +93,8 @@ test("Google Ads CLI validates project access settings and rejects retired crede
   for (const settings of [{ apiAccess: "developer-token" }, { apiAccess: "cloud-organization" }, { developerTokenRef: "env:ADS_TOKEN" },
     ...["123-456-7890", "123", " 1234567890", "123456789x"].map(loginCustomerId => ({ loginCustomerId }))]) {
     const config = structuredClone(f.configuration); config.integrations.ads.settings = settings;
-    assert.throws(() => validateIntegrationConfiguration(config, { providers: [provider] }));
+    assert.throws(() => validateIntegrationConfiguration(config, { providers: [provider] }),
+      configurationRefusedFor(Object.keys(settings).map((key) => `integrations.ads.settings.${key}`)), JSON.stringify(settings));
   }
 });
 
@@ -105,7 +108,7 @@ test("Google Ads verifies direct accounts through fixed OAuth PKCE and omits ret
     assert.equal((await f.service.completeAuthorization({ ...input, callbackUrl })).status, "connected");
     assert.equal(f.state.calls.length, 2); assert.equal(f.state.calls[1].url.pathname, "/v25/customers:listAccessibleCustomers");
     assert.equal(f.state.resolved.includes("env:ADS_TOKEN"), false);
-    await assert.rejects(f.service.completeAuthorization({ ...input, callbackUrl }));
+    await assert.rejects(f.service.completeAuthorization({ ...input, callbackUrl }), { code: "connector_attempt_invalid" });
   }
 });
 
@@ -171,7 +174,7 @@ test("Google Ads settings and client changes invalidate saved access and in-prog
     if (change === "client") configuration.registrations.google.clientId = "different-client";
     const changed = createConnectionService({ appEnv: "production", ...f.options, configuration }); const calls = f.state.calls.length;
     await assert.rejects(changed.invoke({ ...input, operation: "customers.listAccessible" }), { code: "connector_reconnect_required" });
-    await assert.rejects(changed.completeAuthorization({ ...input, callbackUrl: started.callbackUrl }));
+    await assert.rejects(changed.completeAuthorization({ ...input, callbackUrl: started.callbackUrl }), { code: "connector_attempt_invalid" });
     assert.equal(f.state.calls.length, calls);
   }
   const configuration = structuredClone(f.configuration);
@@ -227,13 +230,13 @@ test("Google Ads host policy sees immutable account/query inputs and denies befo
   await f.invoke(values, authorized); assert.equal(JSON.parse(f.state.calls.at(-1).init.body).query, query);
   assert.equal(f.state.calls.at(-1).url.pathname, `/v25/customers/${customerId}/googleAds:search`);
   f.state.deny = true; const calls = f.state.calls.length; const resolved = f.state.resolved.length;
-  await assert.rejects(f.invoke()); assert.equal(f.state.calls.length, calls); assert.equal(f.state.resolved.length, resolved);
+  await assert.rejects(f.invoke(), { message: "Host denied" }); assert.equal(f.state.calls.length, calls); assert.equal(f.state.resolved.length, resolved);
 });
 
 test("Google Ads rejects declined or insufficient consent and keeps managed assignment explicitly unavailable", async (t) => {
   const f = await fixture(t); const started = await f.start();
   const declined = new URL(started.callbackUrl); declined.searchParams.delete("code"); declined.searchParams.set("error", "access_denied");
-  await assert.rejects(f.service.completeAuthorization({ ...input, callbackUrl: declined.href })); assert.equal(f.state.calls.length, 0);
+  await assert.rejects(f.service.completeAuthorization({ ...input, callbackUrl: declined.href }), { code: "connector_consent_denied" }); assert.equal(f.state.calls.length, 0);
   f.state.scope = "openid"; await assert.rejects(f.connect(), { code: "connector_scope_missing" }); assert.equal(f.state.calls.length, 1);
   const configuration = structuredClone(f.configuration);
   configuration.registrations.google = { source: "managed", serviceUrlRef: "env:GATEWAY", serviceCredentialRef: "env:IDENTITY", assignmentRef: "public" };
@@ -247,8 +250,9 @@ test("Google Ads refresh scope reduction, API cancellation and timeout do not re
   const f = await fixture(t); await f.connect(); f.state.stall = "api";
   const timed = createConnectionService({ appEnv: "production", ...f.options, providers: [{ ...provider, requestTimeoutMs: 20 }] });
   await assert.rejects(f.invoke(undefined, timed), { code: "connector_provider_timeout" });
+  const started = Promise.withResolvers(); f.state.requestStarted = started.resolve;
   const controller = new AbortController(); const pending = f.service.invoke({ ...input, operation: "reports.search", input: { customerId, query }, signal: controller.signal });
-  const timer = setTimeout(() => controller.abort(), 20); await assert.rejects(pending, { code: "connector_cancelled" }); clearTimeout(timer);
+  await Promise.race([started.promise, pending]); controller.abort(); await assert.rejects(pending, { code: "connector_cancelled" });
   f.state.stall = false; f.state.time += 3600000; f.state.scope = "openid";
   const calls = f.state.calls.length; await assert.rejects(f.invoke(), { code: "connector_scope_missing" }); assert.equal(f.state.calls.length, calls + 1);
   const revoked = await fixture(t); await revoked.connect(); revoked.state.time += 3600000; revoked.state.tokenStatus = 400;
@@ -293,7 +297,9 @@ test("Search plan rejects ambiguous money, missing targeting and political campa
   assert.deepEqual(validateGoogleAdsSearchPlan(searchPlan), searchPlan);
   for (const invalid of [{ dailyBudgetMicros: 12000000 }, { maxCpcMicros: "1.5" }, { dailyBudgetMicros: "0" }, { locationIds: [] },
     { headlines: ["Only one"] }, { nonPolitical: false }, { finalUrl: "javascript:alert(1)" }, { customerId: "123-456-7890" }, { currency: "aud" }]) {
-    assert.throws(() => validateGoogleAdsSearchPlan({ ...searchPlan, ...invalid }), JSON.stringify(invalid));
+    // A number where the plan keeps money as a string is refused before the schema; the rest name their field.
+    const refused = typeof invalid.dailyBudgetMicros === "number" ? { message: "Search plan dailyBudgetMicros must be a string." } : fieldErrorsFor(Object.keys(invalid));
+    assert.throws(() => validateGoogleAdsSearchPlan({ ...searchPlan, ...invalid }), refused, JSON.stringify(invalid));
   }
 });
 
@@ -314,7 +320,8 @@ test("Search workflow uses existing consent, Google validation, atomic paused cr
   assert.equal(batch.mutateOperations[0].campaignBudgetOperation.create.amountMicros, "12000000");
   assert.deepEqual(batch.mutateOperations.find(x => x.customConversionGoalOperation).customConversionGoalOperation.create.conversionActions, [`customers/${customerId}/conversionActions/22`]);
   const inspection = await f.ads.campaign("33");
-  await assert.rejects(f.ads.launch({ campaignId: "33", reviewId: inspection.reviewId, trackingConfirmed: false, billingConfirmed: true }));
+  await assert.rejects(f.ads.launch({ campaignId: "33", reviewId: inspection.reviewId, trackingConfirmed: false, billingConfirmed: true }),
+    { code: "connector_input_invalid", message: "Confirm installed conversion tracking and billing/advertiser readiness before launch." });
   assert.equal(f.live.campaign.status, "PAUSED");
   await f.ads.launch({ campaignId: "33", reviewId: inspection.reviewId, trackingConfirmed: true, billingConfirmed: true });
   assert.equal(f.live.campaign.status, "ENABLED");
@@ -340,7 +347,7 @@ test("Search rejects stale plans and live budgets, unsupported campaigns and den
   await assert.rejects(f.ads.pause("33"), { code: "connector_provider_failed" });
   assert.equal(f.state.calls.length, calls + 1);
   f.state.status = 200; f.state.deny = true; const deniedCalls = f.state.calls.length;
-  await assert.rejects(f.ads.pause("33")); assert.equal(f.state.calls.length, deniedCalls);
+  await assert.rejects(f.ads.pause("33"), { message: "Host denied" }); assert.equal(f.state.calls.length, deniedCalls);
 });
 
 test("Search application command fragment reuses the native service and emits bounded display results", async t => {
@@ -351,7 +358,7 @@ test("Search application command fragment reuses the native service and emits bo
   assert.equal(reply.status, "ads"); assert.equal(reply.operation, "ads-preview"); assert.equal(reply.data.plan.name, searchPlan.name);
   assert.equal(reply.protocol, host.protocol);
   assert.equal(JSON.stringify(reply).includes("access-fixture"), false);
-  await assert.rejects(dispatchAdsSetup({ ...request, operation: "ads-arbitrary" }, f.ads, host));
+  await assert.rejects(dispatchAdsSetup({ ...request, operation: "ads-arbitrary" }, f.ads, host), { message: "Unsupported advertising setup operation." });
   await assert.rejects(dispatchAdsSetup({ ...request, protocol: "other-host.command.v1" }, f.ads, host), /Invalid advertising setup request/);
   await assert.rejects(dispatchAdsSetup(request, f.ads, { ...host, maxResponseBytes: 64 }), /exceeds the host's response limit/);
 });

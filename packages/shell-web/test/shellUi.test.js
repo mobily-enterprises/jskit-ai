@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { defineComponent } from "vue";
+import { defineComponent, h } from "vue";
 import {
   MATERIAL_TEXT,
   SHELL_UI_KEY,
@@ -10,7 +10,8 @@ import {
   SHELL_UI_TEXT_ROLES,
   defineShellUi
 } from "../src/client/ui/shellUi.js";
-import { mountComposable } from "./support/mountComposable.js";
+import { importSfcs } from "./support/importSfc.js";
+import { mountComposable, mountWithStubs } from "./support/mountComposable.js";
 
 // Stand-ins for the Material button and dialog, which are Vue files a unit test cannot import.
 const MaterialButton = defineComponent({ name: "MaterialButton", render: () => null });
@@ -87,13 +88,27 @@ test("shell-web exports the kit at ./client/ui, with the Material button and dia
   assert.match(index, /export \{[^}]*\bprovideShellUi\b[^}]*\buseShellUi\b[^}]*\}/u);
 });
 
+const [ShellUiButton] = await importSfcs([new URL("../src/client/ui/ShellUiButton.vue", import.meta.url).href]);
+
+// The Vuetify button ShellUiButton draws, as a stub that keeps the props it is given.
+function buttonProps(props) {
+  const { app, root } = mountWithStubs(() => h(ShellUiButton, props, () => "Continue"), { stubs: ["VBtn"] });
+  const drawn = root.children[0].props;
+  app.unmount();
+  return drawn;
+}
+
 test("the Material button draws each emphasis and tone as the Vuetify button the auth screens drew before the kit", () => {
-  const button = readFileSync(fileURLToPath(new URL("../src/client/ui/ShellUiButton.vue", import.meta.url)), "utf8");
-  assert.match(button, /high: "flat"/u);
-  assert.match(button, /medium: "tonal"/u);
-  assert.match(button, /subtle: "outlined"/u);
-  assert.match(button, /low: "text"/u);
-  assert.match(button, /accent: "primary"/u);
-  assert.match(button, /neutral: "secondary"/u);
-  assert.match(button, /danger: "error"/u);
+  const variants = { high: "flat", medium: "tonal", subtle: "outlined", low: "text" };
+  for (const [emphasis, variant] of Object.entries(variants)) {
+    assert.equal(buttonProps({ emphasis }).variant, variant, emphasis);
+  }
+  const colors = { accent: "primary", neutral: "secondary", danger: "error" };
+  for (const [tone, color] of Object.entries(colors)) {
+    assert.equal(buttonProps({ tone }).color, color, tone);
+  }
+  const fallback = buttonProps({});
+  assert.deepEqual([fallback.variant, fallback.color, fallback.type], ["tonal", "primary", "button"]);
+  const link = buttonProps({ href: "/help", type: "submit", "data-testid": "help" });
+  assert.deepEqual([link.href, link.type, link["data-testid"]], ["/help", undefined, "help"], "a link has no button type");
 });

@@ -522,3 +522,30 @@ test("createCrudJsonApiRouteContracts builds only the contracts of the operation
   assert.equal(contracts.updateRouteContract, null);
   assert.equal(contracts.deleteRouteContract, null);
 });
+
+test("createCrudJsonApiRouteContracts decodes a request body that clears a to-one or to-many link, or sends a to-many one", () => {
+  const body = createSchemaDefinition({
+    name: { type: "string", required: false },
+    ownerUserId: { type: "string", required: false, nullable: true, belongsTo: "userProfiles", as: "owner" },
+    pets: { type: "array", required: false, relation: { kind: "collection", namespace: "pets", foreignKey: "contactId" } }
+  }, "patch");
+  const output = createSchemaDefinition({ id: { type: "string", required: true }, name: { type: "string", required: true } }, "replace");
+  const contracts = createCrudJsonApiRouteContracts({
+    resource: {
+      namespace: "contacts",
+      operations: { view: { output }, create: { body, output }, patch: { body, output } }
+    }
+  });
+
+  for (const contract of [contracts.createRouteContract, contracts.updateRouteContract]) {
+    const decode = (relationships) => contract.transport.request.body({
+      data: { type: "contacts", attributes: { name: "Alice" }, relationships }
+    });
+    // A link sent as null clears it: null for a to-one, no records for a to-many.
+    assert.deepEqual(decode({ owner: { data: null }, pets: { data: null } }), { name: "Alice", ownerUserId: null, pets: [] });
+    assert.deepEqual(
+      decode({ pets: { data: [{ type: "pets", id: "pet-1" }, { type: "pets", id: "pet-2" }] } }),
+      { name: "Alice", pets: ["pet-1", "pet-2"] }
+    );
+  }
+});

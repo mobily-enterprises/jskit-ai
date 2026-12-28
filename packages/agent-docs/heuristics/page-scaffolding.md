@@ -44,7 +44,7 @@ UI contract:
 - Page architecture starts with the direct work region and actions, normally using `v-sheet` when a surface is needed; it does not include default page-heading chrome or generic page-level `v-card` shells.
 - Empty/loading/error states are product-shaped and resource-named.
 - Detail and workflow routes are not primary navigation by default.
-- Changed UI must have compact, medium, and expanded browser checks when it changes user-facing behavior.
+- Changed UI that changes user-facing behavior proves that behavior once, at the cheapest level that can: a browser journey runs once at desktop, at phone only the steps that differ there, and compact, medium, and expanded widths get layout checks on the finished pages, not the journey again ([Test pass](../site/guide/framework/test-pass.md#each-run-takes-the-time-its-work-needs)).
 
 Avoid:
 

@@ -68,16 +68,22 @@ test("avatarService uploadForUser stores bytes and updates profile avatar fields
     authProviderUserSid: "u-7"
   };
 
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+  const startedAt = Date.now();
   const result = await avatarService.uploadForUser(user, {
     mimeType: "image/png",
-    stream: Readable.from([Buffer.from([0x89, 0x50, 0x4e, 0x47])])
+    stream: Readable.from([pngBytes.subarray(0, 2), pngBytes.subarray(2)])
   });
+  const endedAt = Date.now();
 
   assert.equal(savedPayloads.length, 1);
   assert.equal(savedPayloads[0].userId, 7);
-  assert.ok(Buffer.isBuffer(savedPayloads[0].buffer));
+  assert.deepEqual(savedPayloads[0].buffer, pngBytes);
   assert.equal(result.profile.avatarStorageKey, "users/avatars/7/avatar");
-  assert.equal(typeof result.profile.avatarVersion, "string");
+  // The version is the upload's time in milliseconds, written as a whole number.
+  assert.match(result.profile.avatarVersion, /^\d+$/u);
+  const versionMs = Number(result.profile.avatarVersion);
+  assert.ok(versionMs >= startedAt && versionMs <= endedAt, `avatarVersion ${versionMs} is not the upload's time`);
 });
 
 test("avatarService clearForUser removes stored avatar and clears profile fields", async () => {

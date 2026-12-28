@@ -211,7 +211,6 @@ async function assertRailKeyboardAndSelection(page) {
 }
 
 test("shell-web adaptive navigation passes package-owned browser contracts", options, async ({ browser, vite }) => {
-  test.setTimeout(180_000);
   try {
     const context = await browser.newContext({
       baseURL: vite.baseURL,
@@ -302,7 +301,6 @@ test("shell-web adaptive navigation passes package-owned browser contracts", opt
 });
 
 test("the shared smoke case passes a phone shell whose destinations are all in the navigation bar", options, async ({ page }) => {
-  test.setTimeout(90_000);
   // The standard topology: admin's main navigation goes to shell-layout:primary-bottom-nav on a phone and it has no
   // other destinations, so the shell draws no drawer or menu control there.
   const compact = DEFAULT_VIEWPORTS.find(({ name }) => name === "compact");
@@ -371,7 +369,6 @@ test("a navigation bar destination shows its shortLabel, a longer label ends in 
 // shares the page title's row, the destinations start right below it, and an inner page keeps its Up arrow in the bar.
 // A phone keeps its navigation bar and its modal drawer, opened from the app bar over everything.
 test("the rail and the drawer run the window's full height beside the top app bar, their menu control in the title's row", options, async ({ page }) => {
-  test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: 900 });
   const appBar = page.getByTestId("jskit-shell-app-bar");
   const drawer = page.getByTestId("jskit-shell-drawer");
@@ -455,7 +452,6 @@ function readNavigationList(list) {
 // presentational, and the destinations sit where they did: 4dp apart in the drawer and the rail, the divider 8dp from
 // each group. The navigation bar is no list, so its destinations are not list items.
 test("the drawer's, the rail's and a section's navigation lists hold only list items, each with its link: WCAG 1.3.1 (axe aria-required-children)", options, async ({ browser, vite }) => {
-  test.setTimeout(120_000);
   const home = ["Home", "Settings", "Contacts", "Suppliers", "Bookings", "Help and support"];
   const drawerList = "[data-testid=jskit-shell-drawer] .shell-layout__drawer-list";
   // Each destination's top in its list, as drawn before the list items: in the drawer 4dp apart, Help and support
@@ -509,7 +505,6 @@ test("the drawer's, the rail's and a section's navigation lists hold only list i
 });
 
 test("shell-web preserves the active form across responsive changes", options, async ({ browser, vite }) => {
-  test.setTimeout(90_000);
   for (const startingWidth of [1280, 390]) {
     const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: startingWidth, height: 900 } });
     await page.goto("/w/acme/admin/contacts");
@@ -599,7 +594,6 @@ function measureBanner(page) {
 }
 
 test("shell-web error banners never cover content and keep a readable close button", options, async ({ browser, vite }) => {
-  test.setTimeout(120_000);
   for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
     for (const theme of ["light", "dark"]) {
       const page = await browser.newPage({ baseURL: vite.baseURL, viewport });
@@ -637,7 +631,7 @@ test("shell-web error banners never cover content and keep a readable close butt
       }, { message: `${viewport.width}px ${theme}: the banner covers content below the app bar.` }).toEqual([]);
       await answer.click({ trial: true, timeout: 2_000 });
       // Closed, it gives its room back and the content starts where it did.
-      await page.locator(".shell-error-host__banner .v-alert__close .v-btn").first().click();
+      await page.locator(".shell-error-host__banner").first().getByRole("button", { name: "Close", exact: true }).click();
       await expect(page.locator(".shell-error-host__banner")).toHaveCount(0);
       await expect.poll(() => answer.evaluate((element) => element.getBoundingClientRect().top), {
         message: `${viewport.width}px ${theme}: the content does not move back up once the banner closes.`
@@ -651,7 +645,6 @@ test("shell-web error banners never cover content and keep a readable close butt
 // again at once (a bottom-end snackbar over Save made each second press wait out its 5 seconds). On a phone the form's
 // Save is the app bar's primary action; wider, the form's own Save at the content's bottom end counts too.
 test("a snackbar never covers the FAB, the navigation bar or a form's Save, so Save can be pressed again at once", options, async ({ browser, vite }) => {
-  test.setTimeout(120_000);
   for (const viewport of DEFAULT_VIEWPORTS) {
     const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: viewport.width, height: viewport.height } });
     try {
@@ -709,7 +702,6 @@ test("a snackbar never covers the FAB, the navigation bar or a form's Save, so S
 // shows, so the snackbar goes to the top, clear of them. And the snackbar stays out of Vuetify's overlay stack: on it, the message took the top from the
 // dialog, so Escape and the browser's Back no longer closed the dialog.
 test("a snackbar over a phone's dialog sits clear of its actions, and Escape and Back still close the dialog", options, async ({ browser, vite }) => {
-  test.setTimeout(120_000);
   // Closed with the browser, which the fixture's after hook closes however the test ends.
   const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 390, height: 844 } });
   const box = (locator) => locator.evaluate((element) => {
@@ -820,7 +812,6 @@ test("a snackbar over an open side drawer covers neither its header's actions no
 
 // The drawer fits a long name in its identity (a workspace switcher, say) as well as its labels.
 test("the drawer is wide enough for its identity's name", options, async ({ page }) => {
-  test.setTimeout(90_000);
   await page.setViewportSize({ width: 1280, height: 900 });
   const name = "Northwind Regional Distribution";
   await page.goto(`/home?identity=${encodeURIComponent(name)}`);
@@ -866,7 +857,6 @@ test("the drawer is wide enough for its identity's name", options, async ({ page
 
 // A list that fetches its rows is short when the router scrolls; Up and Back still return to where it was scrolled.
 test("Up and Back return to a list's position once the list has drawn its rows", options, async ({ page }) => {
-  test.setTimeout(90_000);
   await page.setViewportSize({ width: 390, height: 844 });
   const scrollY = () => page.evaluate(() => window.scrollY);
   await page.goto("/home/contacts");
@@ -892,7 +882,6 @@ test("Up and Back return to a list's position once the list has drawn its rows",
 });
 
 test("shell-web's app bar fills with surface-container once the page scrolls under it", options, async ({ page }) => {
-  test.setTimeout(90_000);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/home/contacts?theme=light");
   const appBar = page.getByTestId("jskit-shell-app-bar");
@@ -909,7 +898,6 @@ test("shell-web's app bar fills with surface-container once the page scrolls und
 });
 
 test("shell-web's bar pieces give a layout that draws its own top app bar the shell's Up, title and actions", options, async ({ browser, vite }) => {
-  test.setTimeout(120_000);
   for (const viewport of DEFAULT_VIEWPORTS) {
     const page = await browser.newPage({
       baseURL: vite.baseURL,
@@ -951,7 +939,6 @@ test("shell-web's bar pieces give a layout that draws its own top app bar the sh
 });
 
 test("a surface with no navigation, or Home alone, draws no navigation bar, rail, drawer or menu control", options, async ({ browser, vite }) => {
-  test.setTimeout(120_000);
   const navigation = { compact: "jskit-shell-bottom-nav", medium: "jskit-shell-rail", expanded: "jskit-shell-drawer" };
   for (const viewport of DEFAULT_VIEWPORTS) {
     const page = await browser.newPage({
@@ -998,7 +985,6 @@ test("a surface with no navigation, or Home alone, draws no navigation bar, rail
 // 3dp indicator under its content), never navigation bar destinations, which belong to the navigation bar alone. The
 // bar's item placed in a page draws the same tabs.
 test("a page's section tabs are Material 3 primary tabs at every width, and the navigation bar keeps its destinations", options, async ({ browser, vite }) => {
-  test.setTimeout(120_000);
   for (const viewport of DEFAULT_VIEWPORTS) {
     const page = await browser.newPage({
       baseURL: vite.baseURL,
@@ -1075,7 +1061,6 @@ test("a page's section tabs are Material 3 primary tabs at every width, and the 
 });
 
 test("every button keeps its size, gets a 48dp touch target and ends a long label in an ellipsis; FABs and cards keep theirs", options, async ({ page }) => {
-  test.setTimeout(90_000);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/home/buttons");
   // Vuetify's heights for x-small, small and large, JSKIT's 40dp default; an icon button is 12dp more, JSKIT's 40dp.
@@ -1156,7 +1141,6 @@ async function openMainDestination(page, label) {
 }
 
 test("adjacent icon buttons are at least 32dp and each answers a press on its own box, by mouse and by touch", options, async ({ browser, vite }) => {
-  test.setTimeout(120_000);
   for (const width of [390, 1280]) {
     for (const touch of [false, true]) {
       const how = `${width}px ${touch ? "touch" : "mouse"}`;
@@ -1187,7 +1171,6 @@ test("adjacent icon buttons are at least 32dp and each answers a press on its ow
 });
 
 test("shell-web Up follows the tab's trail, falls back to the parent and returns to where the person was", options, async ({ browser, vite }) => {
-  test.setTimeout(180_000);
   for (const viewport of DEFAULT_VIEWPORTS) {
     const context = await browser.newContext({
       baseURL: vite.baseURL,
@@ -1311,7 +1294,6 @@ async function describeElement(locator) {
 }
 
 test("page actions carry their attributes in every form, collapse into the overflow menu and keep the primary action adaptive", options, async ({ browser, vite }) => {
-  test.setTimeout(150_000);
   for (const viewport of DEFAULT_VIEWPORTS) {
     const page = await browser.newPage({
       baseURL: vite.baseURL,
@@ -1396,7 +1378,7 @@ test("page actions carry their attributes in every form, collapse into the overf
       await expect(primary.getByRole("button", { name: "New record" }), at).toBeVisible();
       await expect(bar.getByText("New record"), at).toHaveCount(0);
     }
-    await (viewport.name === "expanded" ? primary : primary.locator(".v-btn")).click();
+    await page.getByRole("button", { name: "New record", exact: true }).click();
     await expect(page.getByTestId("fixture-new-dialog"), at).toBeVisible();
     await page.getByRole("button", { name: "Cancel" }).click();
     await expect(page.getByTestId("fixture-new-dialog"), at).toBeHidden();
@@ -1567,12 +1549,10 @@ async function checkMediumFold(browser, { baseURL, path }) {
 }
 
 test("a medium window's bar folds the page actions it has no room for into More actions, and More actions and the bar's own items stay on screen and reachable", options, async ({ browser, vite }) => {
-  test.setTimeout(90_000);
   await checkMediumFold(browser, { baseURL: vite.baseURL, path: "/home/long-actions?topRight=3" });
 });
 
 test("a layout's own top app bar folds the page actions it has no room for the same way, and keeps its own controls on screen", options, async ({ browser, vite }) => {
-  test.setTimeout(90_000);
   await checkMediumFold(browser, { baseURL: vite.baseURL, path: "/home/studio-actions" });
 });
 
@@ -1580,7 +1560,6 @@ test("a layout's own top app bar folds the page actions it has no room for the s
 // fold, the last first, only when the title would have less than its floor beside them. An app's support case page
 // (28 Nov) folded its one action, Close the case, at 1280 px beside a 1356 px subject that was truncated anyway.
 test("an expanded or large window's bar keeps its page actions beside a long title, which truncates, and folds them, the last first, only to leave the title its floor", options, async ({ page }) => {
-  test.setTimeout(90_000);
   await page.setViewportSize({ width: 1280, height: 900 });
 
   await page.goto("/home/long-actions?topRight=3");
@@ -1625,7 +1604,6 @@ test("Up returns along a same-page push to the view it left, its focus on the li
 });
 
 test("a nested component's title gives the page's own title back, and Save returns to the list with its query", options, async ({ page }) => {
-  test.setTimeout(90_000);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/home/actions?view=table");
   await expect(shellPageTitle(page)).toHaveText("Page actions");
@@ -1656,7 +1634,6 @@ test("a nested component's title gives the page's own title back, and Save retur
 });
 
 test("on a phone, the bar keeps the items that fit beside the whole title, moves the rest into its menu and keeps each one mounted", options, async ({ page }) => {
-  test.setTimeout(90_000);
   await page.setViewportSize({ width: 390, height: 844 });
   const bar = page.getByTestId("jskit-shell-app-bar");
   const overflow = bar.getByTestId("jskit-shell-page-actions-overflow");
@@ -1950,7 +1927,6 @@ test("an app's colours win over the navigation bar's, and a denser bar, a badge 
 });
 
 test("segmented buttons, filter chips, fixed tabs, menus and dialog actions take Material 3's shapes and colours", options, async ({ page }) => {
-  test.setTimeout(90_000);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/home/components");
   const roles = {};
@@ -2140,7 +2116,6 @@ test("segmented buttons, filter chips, fixed tabs, menus and dialog actions take
 // A rail label wraps only between words, to two lines at most, as Material 3's rail labels do: a word wider than the
 // rail ends in an ellipsis instead of breaking in two, and a label that needs a third line ends its second in one.
 test("rail labels wrap only between words, and a word wider than the rail ends in an ellipsis, at the rail's default and a narrow width", options, async ({ page }) => {
-  test.setTimeout(90_000);
   await page.setViewportSize({ width: 768, height: 1024 });
   for (const railWidth of [80, 56]) {
     await page.goto(`/w/acme/admin/bookings?theme=light&railWidth=${railWidth}`);

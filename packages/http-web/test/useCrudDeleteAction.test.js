@@ -52,6 +52,7 @@ async function renderDeleteAction({
   resource = deleteResource,
   queryClient = new QueryClient(),
   placementContext = null,
+  screen = createScreen(),
   options = {}
 } = {}) {
   const router = createTestRouter();
@@ -62,7 +63,7 @@ async function renderDeleteAction({
   const app = createSSRApp({
     setup() {
       deleteAction = useCrudDeleteAction({
-        screen: createScreen(),
+        screen,
         resource,
         resourceNamespace: "notes",
         apiUrlTemplate: "/notes/:noteId",
@@ -279,6 +280,33 @@ test("useCrudDeleteAction rejects resources without the canonical DELETE operati
     () => requireCrudDeleteOperation({ operations: { delete: { method: "POST" } } }),
     /method to be DELETE/
   );
+});
+
+test("useCrudDeleteAction refuses a resource it cannot name, since its cache keys need the namespace", async () => {
+  await assert.rejects(
+    renderDeleteAction({ resource: { operations: deleteResource.operations }, options: { resourceNamespace: " " } }),
+    { name: "TypeError", message: "useCrudDeleteAction requires resourceNamespace or resource.namespace." }
+  );
+  // The resource's own namespace names it when the page passes none.
+  const { deleteAction } = await renderDeleteAction({ client: { request: async () => null }, options: { resourceNamespace: "" } });
+  assert.equal(deleteAction.canDelete, true);
+});
+
+test("a delete whose list went away while it ran says the record was deleted but the list is unavailable", async () => {
+  const response = Promise.withResolvers();
+  const screen = createScreen();
+  const { deleteAction, router } = await renderDeleteAction({ client: { request: () => response.promise }, screen });
+
+  deleteAction.request();
+  const confirmation = deleteAction.confirm();
+  await nextTick();
+  screen.listLocation.value = null;
+  response.resolve(null);
+  await confirmation;
+
+  assert.equal(deleteAction.error, "Deleted the record, but the generated list route is unavailable.");
+  assert.equal(deleteAction.isOpen, true);
+  assert.equal(router.currentRoute.value.path, "/notes/42");
 });
 
 test("useCrudDeleteAction offers Delete only to a person holding one of deletePermissions", async () => {

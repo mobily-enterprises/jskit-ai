@@ -297,3 +297,141 @@ test("the preview identity command hands an application's exchange the request i
   const answer = JSON.parse(written.join(""));
   assert.deepEqual([answer.ok, answer.signedOut, answer.setCookie], [true, true, ["logout=done; Path=/"]]);
 });
+
+// The command's answer to stdin `input` (chunks), as the preview host reads it.
+async function commandAnswer(input, options = {}) {
+  const written = [];
+  const exitCode = await runManagedPreviewIdentityCommand({
+    protocol: HOST_PROTOCOL,
+    stdin: input,
+    stdout: { write: (text) => written.push(text) },
+    exchange: async () => assert.fail("the exchange must not run"),
+    ...options
+  });
+  assert.equal(exitCode, 0);
+  return JSON.parse(written.join(""));
+}
+
+test("the preview identity command refuses a request it cannot read or does not support, by code", async () => {
+  const valid = {
+    operation: "login-as",
+    protocol: HOST_PROTOCOL,
+    requestId: "request-bad",
+    subject: { kind: "selector", selector: { type: "email", value: "ada@example.com" } },
+    target: { origin: "http://localhost:3000" }
+  };
+  const cases = [
+    ["invalid JSON", ["{ not json"], "jskit_managed_preview_identity_request_invalid", 400, "Managed preview identity request is invalid JSON.", ""],
+    ["a message over 64 KiB", [Buffer.alloc(40 * 1024, 32), Buffer.alloc(30 * 1024, 32)], "jskit_managed_preview_identity_message_too_large", 413,
+      "Managed preview identity request is too large.", ""],
+    ["a request that is not an object", ["[1]"], "jskit_managed_preview_identity_request_invalid", 400, "Managed preview identity request must be an object.", ""],
+    ["an unknown operation", [JSON.stringify({ ...valid, operation: "impersonate" })], "jskit_managed_preview_identity_operation_invalid", 400,
+      "Managed preview identity operation is invalid.", "request-bad"],
+    ["no selector", [JSON.stringify({ ...valid, subject: undefined })], "jskit_managed_preview_identity_selector_unsupported", 400,
+      "Managed preview identity requires an existing application email or user ID.", "request-bad"],
+    ["an unsupported selector", [JSON.stringify({ ...valid, subject: { kind: "selector", selector: { type: "phone", value: "+15550100" } } })],
+      "jskit_managed_preview_identity_selector_unsupported", 400, "Managed preview identity requires an existing application email or user ID.", "request-bad"],
+    ["an empty selector", [JSON.stringify({ ...valid, subject: { kind: "selector", selector: { type: "user-id", value: " " } } })],
+      "jskit_managed_preview_identity_selector_unsupported", 400, "Managed preview identity requires an existing application email or user ID.", "request-bad"]
+  ];
+  for (const [name, input, code, statusCode, error, requestId] of cases) {
+    const answer = await commandAnswer(input);
+    assert.deepEqual(answer, {
+      protocol: HOST_PROTOCOL,
+      requestId,
+      code,
+      error,
+      ok: false,
+      setCookie: [],
+      signedOut: false,
+      statusCode
+    }, name);
+  }
+});
+
+const DEV_ENV = Object.freeze({ APP_ENV: "development", AUTH_DEV_BYPASS_ENABLED: "true", AUTH_DEV_BYPASS_SECRET: SECRET });
+
+// The development exchange's answer for `operation` when the application answers each call with the next of
+// `responses` (a Response, or an Error the fetch throws).
+async function developmentAnswer(operation, responses) {
+  return executeManagedPreviewIdentityRequest({
+    operation,
+    protocol: HOST_PROTOCOL,
+    requestId: "request-dev",
+    subject: { kind: "selector", selector: { type: "user-id", value: "user-1" } },
+    target: { origin: "http://localhost:3000" }
+  }, {
+    ...HOST_OPTIONS,
+    env: DEV_ENV,
+    fetchImpl: async () => {
+      const next = responses.shift();
+      if (next instanceof Error) throw next;
+      return next;
+    }
+  });
+}
+
+const failureOf = ({ code, error, setCookie, signedOut, statusCode }) => ({ code, error, setCookie, signedOut, statusCode });
+
+test("the development exchange reports an application it cannot reach, and a session read without a CSRF token", async () => {
+  assert.deepEqual(failureOf(await developmentAnswer("logout", [new TypeError("fetch failed")])), {
+    code: "jskit_managed_preview_identity_unreachable",
+    error: "Managed preview identity could not reach the application.",
+    setCookie: [],
+    signedOut: false,
+    statusCode: 502
+  });
+
+  assert.deepEqual(failureOf(await developmentAnswer("logout", [jsonResponse({ authenticated: false }, { cookie: "session=initial; Path=/" })])), {
+    code: "jskit_managed_preview_identity_csrf_missing",
+    error: "Session bootstrap did not return a CSRF token.",
+    setCookie: ["session=initial; Path=/"],
+    signedOut: false,
+    statusCode: 502
+  });
+});
+
+test("a refused sign-out or login-as reports the application's reason, its code and status, and the cookies set so far", async () => {
+  const session = () => jsonResponse({ csrfToken: "csrf-token" }, { cookie: "session=initial; Path=/" });
+
+  // The sign-out is refused with a field error: the preview is still signed in.
+  const logoutRefused = await developmentAnswer("logout", [
+    session(),
+    jsonResponse({ code: "csrf_invalid", details: { fieldErrors: { csrf: "The CSRF token is stale." } } }, { status: 403 })
+  ]);
+  assert.deepEqual(failureOf(logoutRefused), {
+    code: "csrf_invalid",
+    error: "The CSRF token is stale.",
+    setCookie: ["session=initial; Path=/"],
+    signedOut: false,
+    statusCode: 403
+  });
+
+  // The login-as is refused with a list of errors after the sign-out: the preview is signed out.
+  const loginRefused = await developmentAnswer("login-as", [
+    session(),
+    jsonResponse({ ok: true }, { cookie: "session=; Max-Age=0; Path=/" }),
+    jsonResponse({ errors: [{ code: "user_not_found", message: "No user has that ID." }] }, { status: 404 })
+  ]);
+  assert.deepEqual(failureOf(loginRefused), {
+    code: "user_not_found",
+    error: "No user has that ID.",
+    setCookie: ["session=initial; Path=/", "session=; Max-Age=0; Path=/"],
+    signedOut: true,
+    statusCode: 404
+  });
+
+  // An answer that is not ok, with no reason, says the exchange failed.
+  const unexplained = await developmentAnswer("login-as", [
+    session(),
+    jsonResponse({ ok: true }),
+    jsonResponse({ ok: false })
+  ]);
+  assert.deepEqual(failureOf(unexplained), {
+    code: "jskit_managed_preview_identity_rejected",
+    error: "Managed preview identity exchange failed.",
+    setCookie: ["session=initial; Path=/"],
+    signedOut: true,
+    statusCode: 200
+  });
+});

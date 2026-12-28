@@ -141,12 +141,11 @@ cancellation are not implemented by this fragment.
 
 ## Focused proof
 
-Nine provider tests use simulated HTTP replies and actual temporary encrypted
-JSON files. They cover metadata verification, separate credential destinations,
+`test/inngest.test.js` uses simulated HTTP replies and actual temporary encrypted
+JSON files. It covers metadata verification, separate credential destinations,
 encoded Event Keys, branch delivery/removal, payload policy, malformed replies,
-pagination, rotation, ownership, restart, disconnect and cancellation without
-replay. Editor tests cover both references, branch validation, reload and
-optional-field removal. Live provisioning, event delivery, workflow execution
+pagination, rotation, ownership, restart, disconnect, cancellation without
+replay, and the simulated `events.send` result outside production. Live provisioning, event delivery, workflow execution
 and generated sample apps are excluded from this proof.
 
 Credential creation and signing-key instructions were rechecked against current

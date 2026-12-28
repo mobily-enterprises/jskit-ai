@@ -192,7 +192,9 @@ The rules it applies are in [Typed features](/guide/framework/typed-features),
   seams, as its tests run in turn: `file-times.json` shows its share, and the
   part's wall time before and after proves the split.
 - An app of several packages runs every package's test files in one parallel
-  pool: `npm --workspaces test` runs them package after package. The whole
+  pool: one `jskit test` run from the app's root over every package's test
+  files. `npm --workspaces test`, which runs them package after package, is
+  the form to replace. The whole
   run's wall time, near the sum of all files' times divided by the budget,
   proves it.
 - No script runs a suite, build or check twice: `npm run verify` and CI run
@@ -263,8 +265,9 @@ The rules it applies are in [Typed features](/guide/framework/typed-features),
   after each change, single files timed in turn, retrying or loosening a
   failing test, fixed sleeps, shared database names or ports, a hard-coded
   worker count, migrations replayed per test.
-- The committed Agent Skill copies match the Genesis that serves the project:
-  `genesis check` passes, and `genesis skills sync` refreshes them.
+- The Agent Skill copies Genesis writes are git-ignored, never tracked:
+  `genesis check` names no tracked copy, and `genesis skills sync` regenerates
+  them.
 
 ## After a JSKIT update
 

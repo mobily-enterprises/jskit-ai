@@ -247,12 +247,28 @@ test("createImageUploadRuntime runs without the callbacks an application leaves 
 });
 
 test("createImageUploadRuntime opens nothing outside a browser when no onUnavailable is given", () => {
+  const built = [];
+  const called = [];
   const runtime = createImageUploadRuntime({
     resolveRequestHeaders: async () => ({}),
-    onUploadSuccess() {},
-    onUploadError() {},
-    onRestrictionFailed() {}
+    onUploadSuccess: () => called.push("success"),
+    onUploadError: () => called.push("error"),
+    onRestrictionFailed: () => called.push("restriction"),
+    dependencies: {
+      UppyClass: class extends FakeUppy {
+        constructor(options) {
+          super(options);
+          built.push(this);
+        }
+      },
+      DashboardPlugin: { name: "Dashboard" },
+      ImageEditorPlugin: { name: "ImageEditor" },
+      CompressorPlugin: { name: "Compressor" },
+      XHRUploadPlugin: { name: "XHRUpload" }
+    }
   });
 
   runtime.openEditor();
+  assert.deepEqual(built, [], "no Uppy is built outside a browser");
+  assert.deepEqual(called, []);
 });

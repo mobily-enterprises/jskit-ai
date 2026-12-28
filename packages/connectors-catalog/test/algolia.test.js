@@ -7,6 +7,7 @@ import { createFileConnectionStore, createCredentialProtection } from "../../con
 import { parseIntegrationConfiguration } from "../../connectors-core/src/shared/configuration.js";
 import { algoliaProvider } from "../src/server/algolia.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { refusedFor } from "./support/refusals.js";
 
 const context = { applicationId: "app-one", subjectId: "team-one" };
 const input = { context, integrationId: "search" };
@@ -178,9 +179,9 @@ test("Algolia indexes, partially updates and deletes records with explicit async
   assert.equal(requests.at(-1).url.searchParams.get("createIfNotExists"), "false");
   assert.deepEqual(JSON.parse(requests.at(-1).init.body), { price: 9 });
   const count = requests.length;
-  for (const invalid of [{ ...record, attributes: {} }, { ...record, objectID: ".." },
-    { ...record, attributes: { objectID: "other", price: 8 } }]) {
-    await assert.rejects(service.invoke({ ...input, operation: "records.replace", input: invalid }));
+  for (const [invalid, fields] of [[{ ...record, attributes: {} }, ["attributes"]], [{ ...record, objectID: ".." }, ["objectID"]],
+    [{ ...record, attributes: { objectID: "other", price: 8 } }, ["attributes"]]]) {
+    await assert.rejects(service.invoke({ ...input, operation: "records.replace", input: invalid }), refusedFor(fields));
   }
   assert.equal(requests.length, count);
   for (const status of ["notPublished", "published"]) {
@@ -193,12 +194,12 @@ test("Algolia indexes, partially updates and deletes records with explicit async
   assert.equal(requests.at(-1).init.method, "DELETE");
   state.status = 403;
   const beforeFailure = requests.length;
-  await assert.rejects(service.invoke({ ...input, operation: "records.replace", input: record }));
+  await assert.rejects(service.invoke({ ...input, operation: "records.replace", input: record }), { code: "connector_permission_denied" });
   assert.equal(requests.length, beforeFailure + 1);
   state.status = 200;
   state.networkFailure = true;
   const beforeUncertainWrite = requests.length;
-  await assert.rejects(service.invoke({ ...input, operation: "records.update", input: record }));
+  await assert.rejects(service.invoke({ ...input, operation: "records.update", input: record }), { code: "connector_provider_failed" });
   assert.equal(requests.length, beforeUncertainWrite + 1);
   state.networkFailure = false;
   state.response = { status: "unknown" };

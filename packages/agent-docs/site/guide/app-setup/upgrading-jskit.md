@@ -256,15 +256,23 @@ Run this after `npm ci`, and include it in the application's normal verifier:
 npm run jskit:check
 ```
 
-For example:
+For example, with `jskit verify`, which runs every part even after one fails
+and names each failed one:
 
 ```json
 {
   "scripts": {
-    "verify": "npm run jskit:check && npm run lint && npm test && npm run test:client && npm run test:e2e"
+    "verify": "jskit verify"
+  },
+  "jskitVerify": {
+    "parts": ["lint", "test", "test:client", "test:e2e"]
   }
 }
 ```
+
+A hand-written chain of `&&` stops at its first failure and leaves every later
+part's failures unreported, so a `verify` that is not `jskit verify` must run every
+part itself and exit non-zero naming each failed one.
 
 An application whose `npm run verify` is `jskit verify` has it already:
 `jskit verify` runs the JSKIT check first, before its `jskitVerify.parts`, and

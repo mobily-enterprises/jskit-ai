@@ -4,8 +4,8 @@ import { defineTableResource } from "@jskit-ai/resource-core/shared/tableResourc
 import { createPackageTestKnex } from "@jskit-ai/database-runtime/server/testDatabases";
 import { createTestResourceRuntime } from "../src/test/index.js";
 
-// Values a handle writes and compares on MySQL or MariaDB: timestamps a job sets itself, with milliseconds, on a
-// table that stores whole seconds, and a patch's onlyIf with no changes, compared in SQL.
+// Values a handle writes on MySQL or MariaDB: timestamps a job sets itself, with milliseconds, on a table that stores
+// whole seconds. (A patch's onlyIf with no changes, compared in SQL, is resourceRuntime.test.js's, on every database.)
 
 const WORKSPACE = Object.freeze({ workspace: { id: "1" } });
 
@@ -17,9 +17,7 @@ const eventResource = defineTableResource({
   schema: {
     id: { type: "id", primary: true },
     workspaceId: { type: "id", nullable: true, storage: { column: "workspace_id" } },
-    ownerUserId: { type: "id", nullable: true, storage: { column: "owner_user_id" } },
     title: { type: "string", required: true },
-    secret: { type: "string", nullable: true, hidden: true },
     createdAt: { type: "dateTime", temporalPrecision: 0, readOnly: true, storage: { column: "created_at" } },
     updatedAt: { type: "dateTime", temporalPrecision: 0, readOnly: true, storage: { column: "updated_at" } }
   }
@@ -31,9 +29,7 @@ async function ownDatabase(context) {
   await knex.schema.createTable("events", (table) => {
     table.increments("id");
     table.integer("workspace_id").nullable();
-    table.integer("owner_user_id").nullable();
     table.string("title").notNullable();
-    table.string("secret").nullable();
     table.datetime("created_at", { precision: 0 }).notNullable();
     table.datetime("updated_at", { precision: 0 }).notNullable();
   });
@@ -71,29 +67,8 @@ test("a job's own timestamps with milliseconds are stored to the whole second on
   await events.patchWhere({ id: ids[1] }, { updatedAt: "2026-05-06T07:08:09.5Z" }, options);
   assert.deepEqual(await storedTimes(knex, ids[1]), ["2026-03-04T05:06:08.000Z", "2026-05-06T07:08:09.000Z"]);
 
-  // A request's timestamps are the handle's, whole seconds too.
+  // A request's timestamps are the handle's, from the clock, cut to the whole second too.
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-06-07T08:09:10.987Z") });
   const requested = await events.create({ workspaceId: "1", title: "asked" }, { context: WORKSPACE });
-  const [requestCreated] = await storedTimes(knex, requested.id);
-  assert.match(requestCreated, /\.000Z$/u);
-});
-
-test("a patch with onlyIf and no changes compares in SQL: an id given as a number or as text, and a hidden field, match", async (t) => {
-  const { events } = await ownDatabase(t);
-  const options = { context: WORKSPACE };
-  const event = await events.create({ title: "talk", ownerUserId: "7", secret: "s1" }, options);
-  // A record never answers the hidden secret, so only SQL can compare it.
-  assert.equal(Object.hasOwn(event, "secret"), false);
-  for (const missing of ["throw", "skip"]) {
-    const call = { ...options, missing };
-    // The id compares whether the caller gives it as a number or as text, however the record answers it.
-    assert.equal((await events.patch(event.id, {}, { ...call, onlyIf: { ownerUserId: 7 } }))?.id, event.id, missing);
-    assert.equal((await events.patch(event.id, {}, { ...call, onlyIf: { ownerUserId: "7" } }))?.id, event.id, missing);
-    assert.equal((await events.patch(event.id, {}, { ...call, onlyIf: { ownerUserId: "7", secret: "s1" } }))?.id, event.id, missing);
-    assert.equal(await events.patch(event.id, {}, { ...call, onlyIf: { ownerUserId: 8 } }), null, missing);
-    assert.equal(await events.patch(event.id, {}, { ...call, onlyIf: { secret: "other" } }), null, missing);
-    assert.equal(await events.patch(event.id, {}, { ...call, onlyIf: { secret: null } }), null, missing);
-    assert.equal(await events.patch(event.id, {}, { ...call, onlyIf: { title: "talk" }, returning: "id" }), event.id, missing);
-  }
-  // Another workspace's caller does not see the record, whatever onlyIf holds.
-  assert.equal(await events.patch(event.id, {}, { context: { workspace: { id: "2" } }, missing: "skip", onlyIf: { ownerUserId: 7 } }), null);
+  assert.deepEqual(await storedTimes(knex, requested.id), ["2026-06-07T08:09:10.000Z", "2026-06-07T08:09:10.000Z"]);
 });

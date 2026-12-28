@@ -36,9 +36,11 @@ function createBackchannelLogout({ config, store, issuer, fetchImpl = globalThis
     if (!token) throw new BackchannelLogoutError("logout_token is required.");
     const audience = await issuer.audiences();
     if (!audience.length) throw new BackchannelLogoutError("This app has no client at the issuer.");
+    // Read before the token is checked, so an issuer that publishes no keys is told so, not that its token is invalid.
+    const signingKeys = await keys();
     let payload;
     try {
-      ({ payload } = await jwtVerify(token, await keys(), {
+      ({ payload } = await jwtVerify(token, signingKeys, {
         issuer: config.issuer,
         audience,
         maxTokenAge: MAX_TOKEN_AGE_SECONDS,

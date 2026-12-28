@@ -211,7 +211,8 @@ test("the model hint names the selected model's access and the catalogue date, f
   const field = aiDefinition.settingsFields[0];
   for (const access of Object.keys(accessKeys)) {
     const model = listAiModels({ configurableOnly: true, includeDeprecated: true, access }).find((entry) => entry.status !== "beta");
-    if (!model) continue;
+    // Every access value has a configurable stable model, so each hint key is checked.
+    assert.ok(model, `a configurable stable ${access} model is checked`);
     assert.deepEqual(field.hint({ model: model.key }),
       { key: `jskit.connectors.ai.fields.model.selectedHint.${accessKeys[access]}`, params: { model: model.name, date: "10 September 2026" } });
   }

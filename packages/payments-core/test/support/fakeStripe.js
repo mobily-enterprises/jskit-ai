@@ -23,16 +23,17 @@ function formParams(text) {
 }
 
 /**
- * @param {{ accountId?: string, secretKey?: string, webhookSecret?: string, retrieveDelayMs?: number }} [options]
- *   `retrieveDelayMs` holds each session read that long, to widen a race.
+ * @param {{ accountId?: string, secretKey?: string, webhookSecret?: string }} [options]
  */
-export async function startFakeStripe({ accountId = "acct_stand_in", secretKey = "sk_test_stand_in", webhookSecret = "whsec_stand_in", retrieveDelayMs = 0 } = {}) {
+export async function startFakeStripe({ accountId = "acct_stand_in", secretKey = "sk_test_stand_in", webhookSecret = "whsec_stand_in" } = {}) {
   const sessions = new Map();
   const byKey = new Map();
   const requests = [];
   const signer = new Stripe(secretKey);
   let count = 0;
   let url = "";
+  // While down, Checkout session requests fail as Stripe's do in an outage.
+  let down = false;
 
   const server = http.createServer(async (request, response) => {
     let body = "";
@@ -49,6 +50,9 @@ export async function startFakeStripe({ accountId = "acct_stand_in", secretKey =
       return json(200, { id: accountId, object: "account", charges_enabled: true, payouts_enabled: true });
     }
     if (request.method === "GET" && address.pathname === "/v1/balance") return json(200, { object: "balance", livemode: false, available: [], pending: [] });
+    if (down && address.pathname.startsWith("/v1/checkout/sessions")) {
+      return json(500, { error: { type: "api_error", message: "Stripe is having trouble right now." } });
+    }
     if (request.method === "POST" && address.pathname === "/v1/checkout/sessions") {
       const key = request.headers["idempotency-key"];
       if (key && byKey.has(key)) return json(200, sessions.get(byKey.get(key)));
@@ -73,7 +77,6 @@ export async function startFakeStripe({ accountId = "acct_stand_in", secretKey =
     }
     const read = /^\/v1\/checkout\/sessions\/(cs_test_\w+)$/u.exec(address.pathname);
     if (request.method === "GET" && read) {
-      if (retrieveDelayMs) await new Promise((resolve) => setTimeout(resolve, retrieveDelayMs));
       const session = sessions.get(read[1]);
       return session ? json(200, session) : refused(404, "No such checkout.session");
     }
@@ -96,6 +99,8 @@ export async function startFakeStripe({ accountId = "acct_stand_in", secretKey =
     clearing: (id) => change(id, { status: "complete", payment_status: "unpaid", payment_intent: `pi_test_${++count}` }),
     /** A bank payment clears. */
     cleared: (id) => change(id, { payment_status: "paid" }),
+    /** Checkout session requests fail (true) or work again (false). */
+    outage: (value) => { down = value; },
     /** Nobody paid before the page closed. */
     expire: (id) => change(id, { status: "expired" }),
     /**

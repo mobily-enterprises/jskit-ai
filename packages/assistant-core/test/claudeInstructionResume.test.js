@@ -20,7 +20,11 @@ async function localClaude(t) {
   const home = { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: path.join(root, "config"),
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1" };
   try { await execute("claude", ["--version"], { env: home }); }
-  catch (error) { if (error.code === "ENOENT") { t.skip("Claude Code is not installed."); return null; } throw error; }
+  catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    t.skip("Claude Code is not installed on this machine; the Vibe64 test machines that run npm run verify have it and run this file.");
+    return null;
+  }
   const requests = [];
   const server = createServer(async (request, response) => {
     if (request.url.includes("count_tokens")) {
@@ -65,7 +69,8 @@ const instructionArguments = (systemPrompt, instructionMode) => createClaudeConv
   process: { getProcess: () => null, isActive: () => false, startProcess: () => {}, stopProcess: () => {} } })
   .instructionArguments({ systemPrompt, instructionMode });
 
-test("native Claude replaces a recorded system prompt on resume and retains ordinary history", { timeout: 90_000 }, async (t) => {
+// Measured 4.8 s with Claude Code on a 2-CPU Vibe64 test machine (check cc616b73), within the runner's 10 s.
+test("native Claude replaces a recorded system prompt on resume and retains ordinary history", async (t) => {
   const claude = await localClaude(t);
   if (!claude) return;
   const { root, env, requests } = claude;
@@ -96,7 +101,8 @@ test("native Claude replaces a recorded system prompt on resume and retains ordi
   }
 });
 
-test("native Claude's next request after compacting its context, and its next process start, carry the conversation's system prompt", { timeout: 120_000 }, async (t) => {
+// Measured 2.2 s with Claude Code on a 2-CPU Vibe64 test machine (check cc616b73), within the runner's 10 s.
+test("native Claude's next request after compacting its context, and its next process start, carry the conversation's system prompt", async (t) => {
   const claude = await localClaude(t);
   if (!claude) return;
   const { root, env, requests } = claude;

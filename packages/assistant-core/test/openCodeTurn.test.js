@@ -88,3 +88,37 @@ test("paged native history reading stops when its rows are found or history ends
   const repeating = { async messages() { return { data: [], nextCursor: "same" }; } };
   await assert.rejects(readOpenCodeMessagesUntil(repeating, "ses_long", () => false), /repeated a native history cursor/u);
 });
+
+test("a bounded turn refuses another conversation, a forbidden predecessor and a successor with unrelated history, before any prompt", async () => {
+  const refusals = [
+    ["ses_long", { expectedThreadId: "ses_other" }, longTurnHistory(),
+      { code: "assistant_opencode_turn_thread_mismatch", message: "The OpenCode predecessor history changed before handover generation.",
+        details: { actualThreadId: "ses_long", expectedThreadId: "ses_other" } }],
+    ["ses_long", { requireFreshHistory: true, forbiddenThreadId: "ses_long" }, [],
+      { code: "assistant_opencode_turn_fresh_thread_required",
+        message: "The renewed OpenCode conversation does not own the expected fresh native history.",
+        details: { actualThreadId: "ses_long", expectedThreadId: "", forbiddenThreadId: "ses_long" } }],
+    ["ses_new", { requireFreshHistory: true, forbiddenThreadId: "ses_long" }, longTurnHistory(),
+      { code: "assistant_opencode_turn_unrelated_history",
+        message: "The successor OpenCode history contains unrelated conversation and cannot be used for renewal.",
+        details: { threadId: "ses_new" } }]
+  ];
+  for (const [conversationId, options, history, expected] of refusals) {
+    const client = pagedClient(history);
+    await assert.rejects(runOpenCodeConversationTurn(client, conversationId, { inputMessageId: "msg_input", prompt: "build it", timeoutMs: 5_000 },
+      { ...options, completeResult: value => value }), (error) => {
+      assert.equal(error.statusCode, 409);
+      assert.equal(error.code, expected.code);
+      assert.equal(error.message, expected.message);
+      assert.deepEqual(error.details, expected.details);
+      return true;
+    }, expected.code);
+    assert.deepEqual(client.prompts, [], `${expected.code}: nothing is sent`);
+  }
+  // A fresh successor that holds only this input is used.
+  const fresh = pagedClient(longTurnHistory().slice(1));
+  const result = await runOpenCodeConversationTurn(fresh, "ses_new", { inputMessageId: "msg_input", prompt: "build it", timeoutMs: 5_000 },
+    { requireFreshHistory: true, forbiddenThreadId: "ses_long", expectedThreadId: "ses_new", completeResult: value => value });
+  assert.equal(result.text, "Done.");
+  assert.deepEqual(fresh.prompts, []);
+});

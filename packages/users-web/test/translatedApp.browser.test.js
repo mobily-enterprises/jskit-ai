@@ -13,7 +13,6 @@ import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 // `jskit i18n export`, translates every message, switches to it, and no JSKIT
 // screen it opens shows English.
 const options = { tag: "@users-web-browser-integration" };
-test.describe.configure({ timeout: 120_000 });
 const LOCALE = "en-XA";
 const REPOSITORY_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const JSKIT_CLI = path.join(REPOSITORY_ROOT, "tooling", "jskit-catalog", "scripts", "jskit.mjs");

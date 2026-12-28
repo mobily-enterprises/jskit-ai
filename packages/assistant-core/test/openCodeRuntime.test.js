@@ -335,13 +335,24 @@ test("a timed-out readiness probe does not classify the shared process as unheal
   });
 });
 
-test("a shared server that answers its health probes late is healthy, neither failed nor replaced", async () => {
+test("a shared server that answers its health probes late is healthy, neither failed nor replaced", async t => {
+  // Each probe's time limit runs on a fake clock: AbortSignal.timeout's signals end only when the test moves it on.
+  const limits = [];
+  t.mock.method(AbortSignal, "timeout", ms => {
+    const controller = new AbortController();
+    limits.push({ ms, controller });
+    return controller.signal;
+  });
   let late = false;
-  // Later than the fixed 1-second probe this bound replaced, as a busy host answers; like OpenCode's client, the
-  // fake gives up when the probe's signal aborts.
+  // Later than the fixed 1-second probe this bound replaced, as a busy host answers: 1.1 s pass on the fake clock,
+  // ending every limit up to then. Like OpenCode's client, the fake gives up when the probe's signal aborts.
   const f = fixture({ health: async ({ signal }) => {
-    // jskit-test: fixed-wait - the latency of a late health answer this stand-in simulates, past the old fixed 1 s probe
-    if (late) await delay(1_100, undefined, { signal });
+    if (late) {
+      for (const { ms, controller } of limits) {
+        if (ms <= 1_100 && !controller.signal.aborted) controller.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
+      }
+      signal.throwIfAborted();
+    }
     return { healthy: true };
   } });
   const target = await f.acquire("main");
@@ -814,4 +825,79 @@ test("original message monitor clone retains only its registered target's final 
   assert.equal(f.stops.length, 1);
   assert.equal(modelPrompts, 0);
   assert.deepEqual(errors, []);
+});
+
+test("attaching files through an OpenCode terminal that is not open asks to reopen it, and an open one hands them to its session", () => {
+  const runtime = createOpenCodeSharedRuntime({});
+  const allowed = [];
+  runtime.processes.set("project", { sessionId: "chat", terminalSessionId: "terminal-1", upstreamSessionId: "native-chat",
+    server: { client: { allowConversationAttachments: (id, attachments) => { allowed.push([id, attachments]); return { ok: true }; } } } });
+  const attachments = [{ attachmentId: "invoice" }];
+  for (const [sessionId, terminalSessionId] of [["chat", "terminal-2"], ["other", "terminal-1"], ["chat", ""]]) {
+    assert.throws(() => runtime.allowTerminalAttachments(sessionId, terminalSessionId, { attachments }), (error) => {
+      assert.equal(error.message, "Reopen the OpenCode terminal before attaching files.");
+      assert.equal(error.messageCode, "assistant.opencode.reopenTerminalToAttach");
+      assert.deepEqual(error.messageParams, {});
+      return true;
+    }, `${sessionId}/${terminalSessionId}`);
+  }
+  assert.deepEqual(allowed, [], "no session is given files through a terminal that is not open");
+  assert.deepEqual(runtime.allowTerminalAttachments("chat", "terminal-1", { attachments }), { ok: true });
+  assert.deepEqual(allowed, [["native-chat", attachments]]);
+});
+
+/** An OpenCode Stop that answers false, or whose request times out as AbortSignal.timeout makes it. */
+const unconfirmedStops = [
+  [async () => false, { statusCode: 502, code: "assistant_opencode_interrupt_unconfirmed", message: "OpenCode did not confirm Stop. Try Stop again." }],
+  [async () => { throw new DOMException("The operation was aborted due to timeout", "TimeoutError"); },
+    { statusCode: 504, code: "assistant_opencode_interrupt_timeout", message: "OpenCode did not confirm Stop within 5 seconds. Try Stop again." }]
+];
+
+test("an OpenCode Stop the native server does not confirm, or does not answer in time, is refused and the turn keeps running", async () => {
+  for (const [interrupt, expected] of unconfirmedStops) {
+    const runtime = createOpenCodeSharedRuntime({});
+    const abortController = new AbortController();
+    const turn = { id: "input", threadId: "native-chat", active: true, state: "inProgress", abortController };
+    runtime.turns.set("main", turn);
+    const writes = [];
+    await assert.rejects(runtime.interruptTurn("main", { upstreamSessionId: "native-chat", server: { client: { interrupt } } },
+      { writeRun: async (...args) => { writes.push(args); } }), expected, expected.code);
+    assert.equal(turn.active, true, `${expected.code}: the turn is still running`);
+    assert.equal(turn.interruptRequested, false);
+    assert.equal(abortController.signal.aborted, false);
+    assert.deepEqual(writes, [], `${expected.code}: nothing is saved`);
+  }
+});
+
+test("a temporary OpenCode conversation's Stop is refused unless the server confirms it idle, and a deleted persistent one counts as stopped", async () => {
+  const runtime = createOpenCodeSharedRuntime({});
+  const tracked = () => ({ active: true, abortController: new AbortController(), completion: Promise.resolve() });
+  const target = client => ({ server: { client } });
+  for (const [interrupt, expected] of unconfirmedStops) {
+    for (const persistent of [false, true]) {
+      const turn = tracked();
+      await assert.rejects(runtime.stopConversation(target({ interrupt, sessionStatus: async () => ({ type: "idle" }) }), "helper-1", turn,
+        { persistent }), expected, `${expected.code} ${persistent}`);
+      assert.equal(turn.active, true);
+      assert.equal(turn.abortController.signal.aborted, false);
+    }
+  }
+  const busy = tracked();
+  await assert.rejects(runtime.stopConversation(target({ interrupt: async () => true, sessionStatus: async () => ({ type: "busy" }) }),
+    "helper-1", busy, { persistent: true }), unconfirmedStops[0][1], "a persistent conversation still working after Stop");
+  assert.equal(busy.active, true);
+  const missing = Object.assign(new Error("Session not found"), { statusCode: 404 });
+  const gone = tracked();
+  assert.deepEqual(await runtime.stopConversation(target({ interrupt: async () => { throw missing; } }), "helper-1", gone, { persistent: true }),
+    { conversationId: "helper-1", ok: true, stopped: true });
+  await assert.rejects(runtime.stopConversation(target({ interrupt: async () => { throw missing; } }), "helper-1", tracked(), {}),
+    { message: "Session not found" }, "a temporary conversation that is gone is not claimed stopped");
+  const stopped = tracked();
+  const stop = { message: "Stopped by Kim." };
+  assert.deepEqual(await runtime.stopConversation(target({ interrupt: async () => true, sessionStatus: async () => ({ type: "idle" }) }),
+    "helper-1", stopped, { persistent: true, stop }), { conversationId: "helper-1", ok: true, stopped: true });
+  assert.equal(stopped.active, false);
+  assert.equal(stopped.interrupted, true);
+  assert.equal(stopped.stop, stop);
+  assert.equal(stopped.abortController.signal.aborted, true);
 });

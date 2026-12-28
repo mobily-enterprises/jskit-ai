@@ -57,7 +57,13 @@ test("typedFeaturesConfig sets the file and function size limits", () => {
   const [entry] = typedFeaturesConfig(["src/server/**"]);
   assert.deepEqual(entry.rules["max-lines"], ["error", { max: 1200 }]);
   assert.deepEqual(entry.rules["max-lines-per-function"], ["error", { max: 600, IIFEs: true }]);
-  assert.throws(() => typedFeaturesConfig([]), TypeError);
+});
+
+test("typedFeaturesConfig and sizeLimitsConfig refuse anything but a list of file globs", () => {
+  assert.throws(() => typedFeaturesConfig([]), { name: "TypeError", message: "typedFeaturesConfig requires a list of file globs." });
+  assert.throws(() => typedFeaturesConfig("src/server/**"), { name: "TypeError", message: "typedFeaturesConfig requires a list of file globs." });
+  assert.throws(() => sizeLimitsConfig(), { name: "TypeError", message: "sizeLimitsConfig requires a list of file globs." });
+  assert.throws(() => sizeLimitsConfig([]), { name: "TypeError", message: "sizeLimitsConfig requires a list of file globs." });
 });
 
 async function sizeFindings(source) {

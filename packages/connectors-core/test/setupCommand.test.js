@@ -196,7 +196,7 @@ test("two Gmail slots sharing a registration keep pending consent and grants ind
   const second = await dispatch("connect", "second-inbox");
   assert.notEqual(first.attemptId, second.attemptId);
   await assert.rejects(restart().completeAuthorization({ context, integrationId: "second-inbox",
-    callbackUrl: `${callback}?code=fixture-code&state=${first.attemptId}` }));
+    callbackUrl: `${callback}?code=fixture-code&state=${first.attemptId}` }), { code: "connector_attempt_invalid" });
   await restart().completeAuthorization({ context, integrationId: "inbox",
     callbackUrl: `${callback}?code=fixture-code&state=${first.attemptId}` });
   assert.equal((await dispatch("status", "inbox")).status, "connected");
@@ -268,7 +268,7 @@ test("documented OAuth setup resumes across restarts, preserves a grant on cance
   assert.equal((await dispatch("cancel", "calendar", { attemptId: replacement.attemptId })).status, "cancelled");
   assert.equal((await dispatch("status", "calendar")).status, "connected");
   await assert.rejects(restart().completeAuthorization({ context, integrationId: "calendar",
-    callbackUrl: `${callback}?code=fixture-code&state=${replacement.attemptId}` }));
+    callbackUrl: `${callback}?code=fixture-code&state=${replacement.attemptId}` }), { code: "connector_attempt_invalid" });
   const otherApp = { ...context, applicationId: "another-app" };
   assert.equal((await dispatch("status", "calendar", {}, otherApp)).status, "disconnected");
   await dispatch("disconnect", "calendar", {}, otherApp);

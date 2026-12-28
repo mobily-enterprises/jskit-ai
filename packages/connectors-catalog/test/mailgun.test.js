@@ -86,24 +86,25 @@ test("Mailgun rejects unsafe/incomplete input, unauthorized use and uncertain se
   const { service, requests, state, invoke } = await fixture(t);
   for (const bad of [{ ...message, domain: "../keys" }, { ...message, to: [] }, { ...message, to: ["invalid"] },
     { ...message, subject: "header\r\ninjection" }, { ...message, text: "" }]) {
-    await assert.rejects(invoke("messages.send", bad));
+    await assert.rejects(invoke("messages.send", bad), { code: "connector_input_invalid" }, JSON.stringify(bad));
   }
   await assert.rejects(service.invoke({ context: { ...context, applicationId: "other" }, integrationId: "mail",
-    operation: "messages.send", input: message }));
+    operation: "messages.send", input: message }), { code: "connector_reconnect_required" });
   state.deny = true;
-  await assert.rejects(invoke("domains.create", { domain }));
+  await assert.rejects(invoke("domains.create", { domain }), { message: "permission denied" });
   state.deny = false;
   assert.equal(requests.length, 1);
   state.fail = true;
-  await assert.rejects(invoke("messages.send", message));
+  await assert.rejects(invoke("messages.send", message), { code: "connector_provider_failed" });
   assert.equal(requests.length, 2);
   state.fail = false;
-  for (const status of [429, 401]) {
+  for (const [status, code] of [[429, "connector_rate_limited"], [401, "connector_reconnect_required"]]) {
     state.status = status;
     const before = requests.length;
-    await assert.rejects(invoke("messages.send", message));
+    await assert.rejects(invoke("messages.send", message), { code });
     assert.equal(requests.length, before + 1);
   }
+  assert.equal((await service.status({ context, integrationId: "mail" })).status, "reconnect-required");
   state.status = 200;
   await service.connectApiKey({ context, integrationId: "mail" });
   state.malformed = true;

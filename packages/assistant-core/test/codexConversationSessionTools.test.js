@@ -17,6 +17,7 @@ import { codexApplicationToolConfiguration, ensureCodexAppServerThread } from ".
 import { createServiceToolCatalog } from "../src/server/lib/serviceToolCatalog.js";
 import { holdDeadlines } from "./fixtures/heldDeadlines.js";
 import { configuration, input, lostAcknowledgement, nativeReceived, apiOptions, select, fixture, applicationActions } from "./fixtures/codexConversationSession.js";
+import { testEnvironment } from "../../../tooling/test-support/testEnvironment.mjs";
 
 // Codex conversation sessions, continued from codexConversationSession.test.js: application tools and their effects,
 // engine switching, attachments, bound tools, commentary and completed envelopes.
@@ -244,8 +245,8 @@ test("one runtime starts conversations in separate worktrees and account homes",
   // Its own runtime folder, as every host of this file has: the default one under the system's temporary folder
   // is shared by every run and can be too long for a Unix socket path.
   const host = { workdir: otherDirectory, runtimeDirectory: f.directory, commands: { codex: path.join(f.directory, "codex.mjs") },
-    env: { ...process.env, CODEX_HOME: path.join(otherDirectory, "credentials"), TEST_ACCOUNT: account,
-      TEST_TRACE: trace, TEST_HISTORY: path.join(otherDirectory, "history.json") } };
+    env: testEnvironment({ HOME: otherDirectory, CODEX_HOME: path.join(otherDirectory, "credentials"), TEST_ACCOUNT: account,
+      TEST_TRACE: trace, TEST_HISTORY: path.join(otherDirectory, "history.json") }) };
   const other = await f.first.open({ id: "another", engine: "codex", host, configuration });
   await f.conversation.send(input);
   await f.conversation.wait();
@@ -1996,6 +1997,7 @@ test("ordinary Codex oversized native arguments retain exact failed-cleanup cust
       if (trace.some(row => row.heldToolRefusal)) break;
       await new Promise(resolve => setTimeout(resolve, 10));
     }
+    assert.ok(trace.some(row => row.heldToolRefusal), "The stand-in Codex refused the oversized tool response within 5 s");
     const starts = trace.filter(row => row.method === "turn/start");
     assert.equal(starts.length, 2, "One actual peer request and one actual oversized request");
     const owned = starts.find(row => row.params.clientUserMessageId === "size-authored");

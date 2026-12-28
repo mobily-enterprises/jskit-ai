@@ -8,7 +8,6 @@ import { test } from "../../../tooling/testUtils/browserTest.mjs";
 // on each move of the finger (271 component renders for a ten-move pull); a layout mounted through the
 // application-shell pattern's wrapper, a render function, got slots Vue treats as dynamic, so each of its renders
 // redrew the app bar and the main area too, whatever changed. Each case reports its counts as diagnostics.
-test.describe.configure({ timeout: 90_000 });
 const options = { tag: "@shell-web-browser-integration" };
 const diagnostic = (text) => test.info().attach("diagnostic", { body: text, contentType: "application/json" });
 const FIXTURE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../fixtures/adaptive-shell");
@@ -25,8 +24,8 @@ const PARTS = Object.freeze({
   page: "ScreenPage"
 });
 
-// Runs in the page before the app. The fixture runs on Vite's development server, where Vue reports each component it
-// mounts and updates to a devtools hook; this hook counts, per component, the renders that drew a new tree (Vue also
+// Runs in the page before the app. The fixture is a development build (NODE_ENV=development, served by Vite's preview
+// server), where Vue reports each component it mounts and updates to a devtools hook; this hook counts, per component, the renders that drew a new tree (Vue also
 // reports a component each time one of its compiled slots runs, which draws nothing of its own). It also counts, for
 // the app bar and the main area, the renders their parent asked for: Vue's parent updates a child only when it gives
 // the child something new, or when the child's slots are dynamic.

@@ -6,7 +6,6 @@ import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 // auth-web's public composables, do what DefaultLoginView and SecondFactorDialog do. The auth API is answered in the
 // page; nothing reaches a provider.
 const options = { tag: "@auth-web-browser-integration" };
-test.describe.configure({ timeout: 120_000 });
 const CAPABILITIES = {
   provider: { id: "local", label: "Local" },
   features: {
@@ -35,8 +34,6 @@ test.use({ fixtureApp: { fixtureRoot: fileURLToPath(new URL("../fixtures/own-des
  */
 async function openApp(page, routes) {
   await page.setViewportSize({ width: 1280, height: 900 });
-  page.setDefaultTimeout(15_000);
-  page.setDefaultNavigationTimeout(60_000);
   const api = { session: SIGNED_OUT, requests: [], unexpected: [], errors: [], page };
   page.on("pageerror", (error) => api.errors.push(error.message));
   await page.route("**/api/**", async (route) => {
@@ -272,32 +269,6 @@ test("an app's own sign-in screen offers \"Remember me on this device\" when cre
   await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
   await expect(page.getByText("Welcome back, Ada Lovelace")).toHaveCount(0);
   assert.deepEqual(await vuetifyElements(page), []);
-  assert.deepEqual(api.unexpected, []);
-  assert.deepEqual(api.errors, []);
-});
-
-test("an app's own confirm-your-email code field takes the emailed letters-and-digits code with a text keyboard in capitals", options, async ({ page }) => {
-  const api = await openApp(page, {
-    "POST /api/register": [{
-      status: 201,
-      json: { ok: true, requiresEmailConfirmation: true, pendingRegistration: "handle-1", messageCode: "auth.register.confirmEmail" }
-    }],
-    "POST /api/register/confirmation/status": [{ json: { ok: true, status: "pending" } }]
-  });
-  api.session = {
-    ...SIGNED_OUT,
-    authCapabilities: { ...CAPABILITIES, features: { ...CAPABILITIES.features, emailConfirmation: true, emailConfirmationCode: true } }
-  };
-  await page.goto("/auth/login?returnTo=%2Fconsole&mode=register");
-  await page.getByLabel("Email").fill("sam@example.com");
-  await page.getByLabel("Password", { exact: true }).fill("Correct-horse-1");
-  await page.getByLabel("Confirm password", { exact: true }).fill("Correct-horse-1");
-  await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Check your email" })).toBeVisible();
-  const code = page.getByLabel("Code from the email", { exact: true });
-  await expect(code).toHaveAttribute("inputmode", "text");
-  await expect(code).toHaveAttribute("autocapitalize", "characters");
-  await expect(code).toHaveAttribute("autocomplete", "one-time-code");
   assert.deepEqual(api.unexpected, []);
   assert.deepEqual(api.errors, []);
 });

@@ -64,6 +64,7 @@ async function fixture(t, grantType = "authorization_code", workspaceUrl = "http
       assert.equal(headers.get("authorization"), `Bearer private-access-${state.count}`);
       assert.match(url.pathname, /^\/api\/2\.2\/jobs\/(list|get)$/u);
       if (state.hang) return new Promise((_, reject) => {
+        state.requestStarted?.();
         const timer = setTimeout(() => reject(new Error("Missing abort")), 1000);
         const abort = () => { clearTimeout(timer); reject(init.signal.reason); };
         if (init.signal.aborted) abort(); else init.signal.addEventListener("abort", abort, { once: true });
@@ -209,7 +210,7 @@ test("Databricks rejects malformed job successes, mismatched IDs and overfull pa
     { jobs: [], next_page_token: 123 }]) {
     f.state.value = value;
     await assert.rejects(f.service.invoke({ ...args, operation: "jobs.list", input: { limit: 1 } }), (error) =>
-      ["connector_response_invalid", "connector_provider_failed"].includes(error.code) && !error.message.includes("private"), JSON.stringify(value));
+      error.code === "connector_response_invalid" && !error.message.includes("private"), JSON.stringify(value));
   }
   f.state.value = { ...job, job_id: 456 };
   await assert.rejects(f.service.invoke({ ...args, operation: "jobs.get", input: { job_id: 123 } }), { code: "connector_response_invalid" });
@@ -223,8 +224,9 @@ test("Databricks rejects malformed job successes, mismatched IDs and overfull pa
 
 test("Databricks bounds cancellation and timeout and disconnects locally", async (t) => {
   const f = await fixture(t, "client_credentials"); await f.connect(); f.state.hang = true;
+  const started = Promise.withResolvers(); f.state.requestStarted = started.resolve;
   const controller = new AbortController(); const pending = f.service.invoke({ ...args, operation: "jobs.list", signal: controller.signal });
-  setTimeout(() => controller.abort(), 10); await assert.rejects(pending, { code: "connector_cancelled" });
+  await Promise.race([started.promise, pending]); controller.abort(); await assert.rejects(pending, { code: "connector_cancelled" });
   await assert.rejects(f.service.invoke({ ...args, operation: "jobs.list" }), { code: "connector_provider_timeout" });
   await f.service.disconnect(args); assert.equal((await f.service.status(args)).status, "disconnected"); assert.equal(f.requests.length, 4);
 });

@@ -32,7 +32,7 @@ test("no test of this repository is turned on by a browser switch", () => {
   assert.deepEqual(switchedOtherTestFiles(), []);
 });
 
-test("test:browser is playwright test; test:material-baselines runs the baselines alone; CI's browser job runs each tag once", () => {
+test("test:browser is playwright test; test:material-baselines runs the baselines alone; CI's browser job runs each in one step", () => {
   const { scripts } = JSON.parse(readFileSync("package.json", "utf8"));
   assert.equal(scripts["test:browser"], "playwright test");
   assert.equal(scripts["test:browser:node"], undefined);
@@ -40,14 +40,13 @@ test("test:browser is playwright test; test:material-baselines runs the baseline
   assert.equal(scripts["material-baselines:accept"], "JSKIT_UPDATE_VISUAL_BASELINES=1 npm run test:material-baselines");
 
   const workflow = readFileSync(".github/workflows/verify.yml", "utf8");
-  const job = workflow.slice(workflow.indexOf("\n  browser-contracts:"), workflow.indexOf("\n  browser-database:"));
+  const job = workflow.slice(workflow.indexOf("\n  browser-contracts:"), workflow.indexOf("\n  test-databases-postgres:"));
   assert.doesNotMatch(job, /jskit test|JSKIT_[A-Z_]+:/u);
-  const runs = [...job.matchAll(/^ +run: (.*)$/gmu)].map((match) => match[1]).filter((run) => /playwright test|test:material-baselines/u.test(run));
-  const greps = runs.map((run) => /^npx playwright test --grep (@[a-z0-9-]+)$/u.exec(run)?.[1] ?? (run === "npm run test:material-baselines" ? "@material-baselines" : run));
-  const tags = [...new Set(browserTestFiles().flatMap((entry) => entry.tags))].sort();
-  // Each step runs one group, and each group runs in one step.
-  assert.deepEqual([...greps].sort(), tags);
-  assert.equal(greps.length, 24);
+  // One Playwright run of every group but the opt-in baselines, in one pool of workers, then the baselines alone: no
+  // group runs in a run of its own, and none twice.
+  const runs = [...job.matchAll(/^ +run: (.*)$/gmu)].map((match) => match[1]).filter((run) => /playwright test|test:browser|test:material-baselines/u.test(run));
+  assert.deepEqual(runs, ["npm run test:browser", "npm run test:material-baselines"]);
+  assert.equal(workflow.split("\n").filter((line) => /playwright test|test:browser|test:material-baselines/u.test(line) && /^ +run: /u.test(line)).length, 2);
 
   // The publish workflow runs no browser spec, and does not wait for Verify (the owner asked for a faster publish,
   // 11 and 17 Dec 2026): Verify's browser job runs every spec (above) on the same commit.

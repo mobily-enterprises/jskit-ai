@@ -5,6 +5,7 @@ import { createConnectionService } from "../../connectors-core/src/server/index.
 import { createFileConnectionStore, createCredentialProtection } from "../../connectors-core/src/server/fileStorage.js";
 import { apolloIoProvider } from "../src/server/apollo-io.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { refusedFor } from "./support/refusals.js";
 
 test("Apollo prospects, explicit enrichment and CRM changes run through the application-owned connection", async t => {
   const directory = await makeTestDirectory("apollo-repair-");
@@ -41,7 +42,7 @@ test("Apollo prospects, explicit enrichment and CRM changes run through the appl
     ["organizations.search", { q_organization_name: "Fixture" }],
     ["organizations.enrich", { domain: "fixture.example", allowCreditConsumption: false }],
     ["people.enrich", { id: "person-1" }]
-  ]) await assert.rejects(invoke(operation, input));
+  ]) await assert.rejects(invoke(operation, input), refusedFor(["allowCreditConsumption"]));
   assert.equal(requests.length, beforeCharge);
   state.response = { organizations: [{ id: "org-1" }], pagination: { page: 1 } };
   await invoke("organizations.search", { q_organization_name: "Fixture & Co", allowCreditConsumption: true });
@@ -83,31 +84,31 @@ test("Apollo prospects, explicit enrichment and CRM changes run through the appl
   await invoke("contacts.create", { first_name: "Fixture", run_dedupe: true });
   assert.equal(JSON.parse(requests.at(-1).init.body).run_dedupe, true);
   const beforeInvalid = requests.length;
-  for (const [operation, input] of [
-    ["people.search", { person_titles: Array(101).fill("Designer") }],
-    ["contacts.create", { first_name: "Fixture" }], ["contacts.update", { id: "contact-1" }],
-    ["accounts.update", { id: "../secrets", name: "Fixture" }], ["accounts.create", {}],
-    ["deals.create", { name: "Renewal", amount: "$1,200" }],
-    ["deals.update", { id: "deal-1", closed_date: "2026-02-30" }],
-    ["organizations.enrich", { domain: "https://fixture.example", allowCreditConsumption: true }],
-    ["people.enrich", { id: "person-1", allowCreditConsumption: true, reveal_phone_number: true }]
-  ]) await assert.rejects(invoke(operation, input));
+  for (const [operation, input, fields, message] of [
+    ["people.search", { person_titles: Array(101).fill("Designer") }, ["person_titles"]],
+    ["contacts.create", { first_name: "Fixture" }, ["run_dedupe"]], ["contacts.update", { id: "contact-1" }, []],
+    ["accounts.update", { id: "../secrets", name: "Fixture" }, ["id"]], ["accounts.create", {}, [], "Enter the record's required identifying fields or changes."],
+    ["deals.create", { name: "Renewal", amount: "$1,200" }, ["amount"]],
+    ["deals.update", { id: "deal-1", closed_date: "2026-02-30" }, ["closed_date"]],
+    ["organizations.enrich", { domain: "https://fixture.example", allowCreditConsumption: true }, ["domain"]],
+    ["people.enrich", { id: "person-1", allowCreditConsumption: true, reveal_phone_number: true }, ["reveal_phone_number"]]
+  ]) await assert.rejects(invoke(operation, input), refusedFor(fields, message));
   state.deny = true;
-  await assert.rejects(invoke("contacts.create", { first_name: "Fixture", run_dedupe: false }));
+  await assert.rejects(invoke("contacts.create", { first_name: "Fixture", run_dedupe: false }), { message: "forbidden" });
   state.deny = false;
-  await assert.rejects(service.invoke({ ...identity, context: { ...context, applicationId: "other" }, operation: "people.search" }));
+  await assert.rejects(service.invoke({ ...identity, context: { ...context, applicationId: "other" }, operation: "people.search" }), { code: "connector_reconnect_required" });
   assert.equal(requests.length, beforeInvalid);
   state.response = { person: {} };
   await assert.rejects(invoke("people.enrich", { id: "person-1", allowCreditConsumption: true }), { code: "connector_response_invalid" });
   state.response = { error: { message: state.key } };
-  for (const status of [403, 422, 429]) {
+  for (const [status, code] of [[403, "connector_permission_denied"], [422, "connector_provider_failed"], [429, "connector_rate_limited"]]) {
     state.status = status;
-    await assert.rejects(invoke("people.search", {}), error => !JSON.stringify(error).includes(state.key));
+    await assert.rejects(invoke("people.search", {}), error => error.code === code && !JSON.stringify(error).includes(state.key));
   }
   state.status = 200;
   state.fail = true;
   const beforeUncertain = requests.length;
-  await assert.rejects(invoke("contacts.create", { first_name: "Fixture", run_dedupe: false }));
+  await assert.rejects(invoke("contacts.create", { first_name: "Fixture", run_dedupe: false }), { code: "connector_provider_failed" });
   assert.equal(requests.length, beforeUncertain + 1);
   state.fail = false;
   state.response = { accounts: [] };
@@ -120,6 +121,6 @@ test("Apollo prospects, explicit enrichment and CRM changes run through the appl
   await service.connectApiKey(identity);
   await service.disconnect(identity);
   const disconnectedRequests = requests.length;
-  await assert.rejects(invoke("people.search", {}));
+  await assert.rejects(invoke("people.search", {}), { code: "connector_reconnect_required" });
   assert.equal(requests.length, disconnectedRequests);
 });

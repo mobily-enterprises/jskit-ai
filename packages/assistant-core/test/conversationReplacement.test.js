@@ -92,7 +92,7 @@ test("completed historical branch markers retain history filtering and admission
   assert.equal((await f.conversation.send({ text: "Discarded", messageId: "second" })).duplicate, true);
   const recorded = await f.storage.read("one", async tx => Promise.all((await tx.listTurnIds()).map(id => tx.readTurn(id))));
   assert.equal(recorded.length, 3);
-  assert.ok(recorded[1].metadata.runtime.supersededBy);
+  assert.equal(recorded[1].metadata.runtime.supersededBy, "historical-successor");
 });
 
 test("unfinished historical Undo operations require offline inspection without changing saved state", async t => {
@@ -247,4 +247,162 @@ test("interrupted fresh native selection retains its consumer policy and success
   assert.equal((await reopened.select(operation)).duplicate, true);
   assert.deepEqual(await f.storage.read("one", tx => tx.readMetadata()), saved);
   assert.equal(f.requests.length, 0);
+});
+
+test("a replacement waits for an unconfirmed delivery in any retained segment", async t => {
+  const f = await fixture(t);
+  await f.say("Before", "first");
+  const operation = await f.replacement();
+  const metadata = await f.storage.read("one", transaction => transaction.readMetadata());
+  const request = { messageId: "unconfirmed", text: "Was this sent?", attachments: [], at: "2026-12-01T00:00:00.000Z" };
+  for (const holder of ["current", "predecessor"]) {
+    const saved = structuredClone(metadata);
+    if (holder === "current") saved.runtime.request = request;
+    else saved.runtime.predecessors.push({ segmentId: "earlier-segment", engine: "api", configuration, binding: null, seen: {},
+      successorId: saved.runtime.segmentId, request });
+    await f.storage.write("one", transaction => transaction.writeMetadata(saved));
+    await assert.rejects(f.conversation.replace(operation), { status: 409, code: "conversation_delivery_uncertain",
+      messageCode: "assistant.conversation.pendingDeliveryBeforeReplace",
+      message: "Resolve pending delivery before replacing native history. Another engine may be selected while its receipt stays pending." }, holder);
+    assert.deepEqual(await f.storage.read("one", transaction => transaction.readMetadata()), saved, `${holder}: nothing changed`);
+  }
+});
+
+test("a native replacement waits for its predecessor's briefing to be delivered before another replacement", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "opencode-briefing-replacement-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const f = await fixture(t, { host: { workdir: directory, execution: {
+    start() { assert.fail("Replacement must not start a native process."); },
+    stop() { assert.fail("An inert binding has no process to stop."); }
+  } } });
+  await f.conversation.select({ operationId: "enter-open-code", expectedSegmentId: (await f.conversation.read()).segmentId,
+    engine: "opencode", configuration });
+  const renewed = await f.conversation.replace({ operationId: "renew-open-code", expectedSegmentId: (await f.conversation.read()).segmentId,
+    reason: "renewal", briefing: "Carry the agreed colour: blue." });
+  const saved = await f.storage.read("one", transaction => transaction.readMetadata());
+  await assert.rejects(f.conversation.replace({ operationId: "renew-again", expectedSegmentId: renewed.segmentId,
+    reason: "renewal", briefing: "Carry it again." }), { status: 409, code: "conversation_briefing_before_replacement",
+    messageCode: "assistant.conversation.briefingBeforeReplacement",
+    message: "Deliver the previous replacement's briefing before replacing native history again." });
+  assert.deepEqual(await f.storage.read("one", transaction => transaction.readMetadata()), saved);
+  assert.equal(f.requests.length, 0);
+});
+
+test("a replacement refuses a saved conversation that changed between its read and its writes", async t => {
+  for (const moment of ["write", "release"]) {
+    const storage = createMemoryConversationStorage();
+    let changeAt = null;
+    // Another server moves the conversation to another segment while this replacement runs.
+    const racing = { ...storage, async write(id, callback) {
+      const replacement = changeAt && (await storage.read(id, transaction => transaction.readMetadata())).runtime?.replacement;
+      if (changeAt === "write" && !replacement || changeAt === "release" && replacement && Object.hasOwn(replacement, "binding")) {
+        changeAt = null;
+        await storage.write(id, async transaction => {
+          const metadata = await transaction.readMetadata();
+          await transaction.writeMetadata({ ...metadata, runtime: { ...metadata.runtime, segmentId: "another-server-segment" } });
+        });
+      }
+      return storage.write(id, callback);
+    } };
+    const f = await fixture(t, { storage: racing });
+    await f.say("Before", "first");
+    const operation = await f.replacement();
+    changeAt = moment;
+    await assert.rejects(f.conversation.replace(operation), moment === "write"
+      ? { status: 409, code: "conversation_replacement_changed_before_write", messageCode: "assistant.conversation.replacementChangedBeforeWrite",
+        message: "The saved replacement changed before it could be written." }
+      : { status: 409, code: "conversation_replacement_changed_before_release", messageCode: "assistant.conversation.replacementChangedBeforeRelease",
+        message: "The saved replacement changed before its binding was released." }, moment);
+    assert.equal(changeAt, null, `${moment}: the change happened`);
+    const saved = await f.storage.read("one", transaction => transaction.readMetadata());
+    assert.equal(saved.runtime.segmentId, "another-server-segment", `${moment}: the other server's segment is kept`);
+    assert.deepEqual(saved.runtime.predecessors, [], `${moment}: no predecessor was released`);
+  }
+});
+
+test("a completed-envelope conversation refuses the API engine and malformed history exclusions before any native work", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "opencode-completed-envelope-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const storage = createMemoryConversationStorage();
+  const runtime = createConversationRuntime({ engine: "opencode", storage, connections, authorize: () => true, completedEnvelope: true,
+    actions: { listDefinitions: () => [], execute: async () => ({}) },
+    host: { workdir: directory, execution: {
+      start() { assert.fail("A refused request must not start OpenCode."); },
+      stop() { assert.fail("An inert binding has no process to stop."); }
+    } } });
+  t.after(() => runtime.close());
+  const conversation = await runtime.open({ id: "one", configuration });
+  const segmentId = (await conversation.read()).segmentId;
+  const before = await storage.read("one", transaction => transaction.readMetadata());
+  const nativeEngine = { status: 400, code: "conversation_completed_envelopes_need_native_engine",
+    messageCode: "assistant.conversation.completedEnvelopesNeedNativeEngine", message: "Completed envelopes require a native engine." };
+  await assert.rejects(conversation.replace({ operationId: "to-api", expectedSegmentId: segmentId, reason: "engine-change",
+    engine: "api", briefing: "Continue." }), nativeEngine);
+  await assert.rejects(conversation.select({ operationId: "to-api", expectedSegmentId: segmentId, engine: "api" }), nativeEngine);
+  const exclusions = { status: 400, code: "conversation_invalid_message", messageCode: "assistant.conversation.historyExclusionsInvalid",
+    message: "Native history exclusions require a server-owned completed application wake and exact message IDs." };
+  for (const [label, options] of [
+    ["duplicate ids", { excludedMessageIds: ["m-1", "m-1"] }],
+    ["a blank id", { excludedMessageIds: ["m-1", " "] }],
+    ["an id over 128 characters", { excludedMessageIds: ["x".repeat(129)] }],
+    ["an id that is not text", { excludedMessageIds: [7] }],
+    ["ids that are not a list", { excludedMessageIds: "m-1" }],
+    ["another option", { excludedMessageIds: [], keepAttachments: true }],
+    ["options that are a list", ["m-1"]],
+    ["no options object", null]
+  ]) {
+    await assert.rejects(conversation.wake({ messageId: "event-1", text: "An application event." }, options), exclusions, label);
+  }
+  assert.deepEqual(await storage.read("one", transaction => transaction.readMetadata()), before, "Nothing was saved");
+  assert.deepEqual((await conversation.read()).conversationLog, []);
+});
+
+test("a native replacement refuses a predecessor whose saved identity another server changes before its inspection or its release", async t => {
+  for (const moment of ["inspection", "release"]) await t.test(moment, async t => {
+    const directory = await mkdtemp(join(tmpdir(), "opencode-predecessor-race-"));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const storage = createMemoryConversationStorage();
+    let changeAt = null;
+    const otherServer = id => storage.write(id, async transaction => {
+      const metadata = await transaction.readMetadata();
+      await transaction.writeMetadata({ ...metadata, runtime: { ...metadata.runtime,
+        binding: { ...metadata.runtime.binding, sessionId: "ses_another_server" } } });
+    });
+    // Another server records another native conversation for this segment: once the replacement has read the saved
+    // conversation (before it inspects its predecessor), or as it first writes (after that inspection).
+    const racing = { ...storage,
+      async read(id, callback) {
+        const result = await storage.read(id, callback);
+        if (changeAt === "inspection") { changeAt = null; await otherServer(id); }
+        return result;
+      },
+      async write(id, callback) {
+        if (changeAt === "release") { changeAt = null; await otherServer(id); }
+        return storage.write(id, callback);
+      } };
+    const f = await fixture(t, { storage: racing, host: { workdir: directory, execution: {
+      start() { assert.fail("Replacement must not start a native process."); },
+      stop() { assert.fail("An inert binding has no process to stop."); }
+    } } });
+    await f.conversation.select({ operationId: "enter-open-code", expectedSegmentId: (await f.conversation.read()).segmentId,
+      engine: "opencode", configuration });
+    // The OpenCode predecessor has started its native conversation.
+    await storage.write("one", async transaction => {
+      const metadata = await transaction.readMetadata();
+      await transaction.writeMetadata({ ...metadata, runtime: { ...metadata.runtime,
+        binding: { ...metadata.runtime.binding, sessionId: "ses_predecessor" } } });
+    });
+    const operation = await f.replacement();
+    changeAt = moment;
+    await assert.rejects(f.conversation.replace(operation), moment === "inspection"
+      ? { status: 409, code: "conversation_predecessor_incomplete", messageCode: "assistant.conversation.predecessorIncomplete",
+        message: "The native predecessor identity changed or is incomplete." }
+      : { status: 409, code: "conversation_predecessor_changed_before_release", messageCode: "assistant.conversation.predecessorChangedBeforeRelease",
+        message: "The native predecessor identity changed before its binding was released." }, moment);
+    assert.equal(changeAt, null, `${moment}: the change happened`);
+    const saved = await storage.read("one", transaction => transaction.readMetadata());
+    assert.equal(saved.runtime.binding.sessionId, "ses_another_server", `${moment}: the other server's native conversation is kept`);
+    assert.equal(saved.runtime.segmentId, operation.expectedSegmentId, `${moment}: no successor segment was committed`);
+    assert.equal(f.requests.length, 0);
+  });
 });

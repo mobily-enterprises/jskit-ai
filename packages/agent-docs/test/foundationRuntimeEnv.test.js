@@ -14,8 +14,10 @@ async function resolvePortIn(patternName, workingDirectory) {
   const moduleUrl = pathToFileURL(
     path.join(PATTERNS_ROOT, patternName, "example", "server", "lib", "runtimeEnv.js")
   ).href;
-  const environment = { ...process.env };
-  delete environment.PORT;
+  // A test-only environment: the PATH and the test runner's own settings (its network guard among them), never the
+  // shell's whole environment, and no PORT, so the port comes from .env or the default.
+  const environment = Object.fromEntries(Object.entries(process.env)
+    .filter(([key]) => key === "PATH" || key === "NODE_OPTIONS" || key.startsWith("JSKIT_TEST_")));
   const { stdout } = await execFileAsync(process.execPath, ["--input-type=module", "--eval", `
     const { resolveRuntimeEnv } = await import(${JSON.stringify(moduleUrl)});
     console.log(JSON.stringify(resolveRuntimeEnv().PORT));

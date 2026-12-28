@@ -5,7 +5,6 @@ import { expect, otherSite, test } from "../../../tooling/testUtils/browserTest.
 const options = { tag: "@kernel-framing-browser-integration" };
 // The application and an editor whose page frames it, both routes of the fixture app (fixtures/framing/vite.config.mjs).
 test.use({ fixtureApp: { fixtureRoot: fileURLToPath(new URL("../fixtures/framing/", import.meta.url)) } });
-test.describe.configure({ timeout: 120_000 });
 
 /** An editor on another site than the application's (the host's other loopback name), whose page frames the application. */
 function editorOf(vite) {

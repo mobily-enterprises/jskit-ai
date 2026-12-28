@@ -223,8 +223,9 @@ app's own record.
 
 Prove each behaviour at the cheapest level, never against development data
 and never against a real bucket: tests use `JSKIT_STORAGE_DRIVER=memory`, given
-in the test server's environment
-(`createServer({ runtimeEnv: { ...resolveRuntimeEnv(), JSKIT_STORAGE_DRIVER: "memory" } })`).
+in the test server's test-only environment, built as
+[Data access, Tests](/guide/framework/data-access#tests) shows
+(`createServer({ runtimeEnv: { ...runtimeEnv, JSKIT_STORAGE_DRIVER: "memory" } })`).
 
 - **Server tests** (`jskit test --databases`, in files named
   `<name>.integration.test.js`, through `app.inject`, each person signed in as

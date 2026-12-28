@@ -7,6 +7,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createConversationRuntime, createFileConversationStorage, createMemoryConversationStorage } from "../src/server/conversation/index.js";
 import { createAiConnectionResolver } from "../../connectors-catalog/src/server/ai.js";
 import { verifyConversationStorageContract } from "../src/testing/conversationStorageContract.js";
+import { createConversationTurnLeases } from "../src/server/conversation/conversationTurnLeases.js";
+import { testEnvironment } from "../../../tooling/test-support/testEnvironment.mjs";
 
 // Two copies of an application (two runtimes) share one conversation storage, as servers share their database, and
 // a request reaches either copy: the running turn, its Stop, a second message, a steer and its live progress are
@@ -18,15 +20,14 @@ const ben = { actor: { id: "ben", displayName: "Ben Ito" }, surface: "app" };
 // Short lease timing, so a stopped server's turn is taken over in a test's time.
 const turnLease = { heartbeatMs: 20, leaseMs: 400, pollMs: 10 };
 
-/** Polls `check` until it answers truthy, failing with `message` after five seconds. */
+/** Polls `check` until it answers truthy, failing with `message` after five seconds (counted, as a test may fake Date). */
 async function until(check, message) {
-  const deadline = Date.now() + 5_000;
-  for (;;) {
+  for (let look = 0; look < 500; look += 1) {
     const value = await check();
     if (value) return value;
-    if (Date.now() > deadline) assert.fail(message);
     await delay(10);
   }
+  assert.fail(message);
 }
 
 /**
@@ -38,7 +39,7 @@ function sharedStorage() {
   const records = createMemoryConversationStorage();
   const leases = new Map();
   function view() {
-    const server = { stopped: false };
+    const server = { stopped: false, leaseReads: 0 };
     const reachable = () => {
       if (server.stopped) throw new Error("This server stopped.");
     };
@@ -50,6 +51,7 @@ function sharedStorage() {
         deleteConversation: records.deleteConversation,
         async readTurnLease(scope) {
           reachable();
+          server.leaseReads += 1;
           return structuredClone(leases.get(scope) ?? null);
         },
         async writeTurnLease(scope, version, lease) {
@@ -145,7 +147,10 @@ test("a second message through another server starts no second turn while the fi
     "Once the first turn ended, the other server ran the next one.");
 });
 
+// The lease runs on a fake Date: the stopped server's last beat set it to lapse exactly 400 ms on, which the test
+// moves the clock to, while every other wait stays real.
 test("a dead server's turn is taken over: the next message fails it and runs", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const { a, b } = servers(t);
   const onA = await a.runtime.open({ id: "week", context: ava, configuration });
   const first = await onA.send({ messageId: "monday", text: "Plan Monday." });
@@ -155,11 +160,12 @@ test("a dead server's turn is taken over: the next message fails it and runs", a
   const onB = await b.runtime.open({ id: "week", context: ava });
   await assert.rejects(onB.send({ messageId: "tuesday", text: "Plan Tuesday." }), { code: "conversation_busy" },
     "While its lease is still current, the stopped server's turn is still running");
+  t.mock.timers.tick(turnLease.leaseMs - 1);
+  await assert.rejects(onB.send({ messageId: "tuesday", text: "Plan Tuesday." }), { code: "conversation_busy" },
+    "A millisecond before its lease lapses, the stopped server's turn is still running");
   // Once the stopped server's lease lapses, the next message takes the turn over.
-  const second = await until(() => onB.send({ messageId: "tuesday", text: "Plan Tuesday." }).catch(error => {
-    if (error.code === "conversation_busy") return null;
-    throw error;
-  }), "The stopped server's lease never lapsed.");
+  t.mock.timers.tick(1);
+  const second = await onB.send({ messageId: "tuesday", text: "Plan Tuesday." });
   await b.model.started(0);
   b.model.answer(0, "Tuesday is planned.");
   const log = await until(async () => {
@@ -172,6 +178,7 @@ test("a dead server's turn is taken over: the next message fails it and runs", a
 });
 
 test("a Stop through another server takes over a dead server's turn", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const { a, b } = servers(t);
   const onA = await a.runtime.open({ id: "week", context: ava, configuration });
   const first = await onA.send({ messageId: "monday", text: "Plan Monday." });
@@ -179,7 +186,15 @@ test("a Stop through another server takes over a dead server's turn", async t =>
   a.state.stopped = true;
 
   const onB = await b.runtime.open({ id: "week", context: ben });
-  assert.deepEqual(await onB.cancel(), { stopped: true });
+  t.mock.timers.tick(turnLease.leaseMs - 1);
+  let stopping = null;
+  const cancelled = onB.cancel().finally(() => { stopping = "settled"; });
+  // The Stop looks at the lease again every 10 ms; a millisecond before it lapses, it waits on.
+  const reads = b.state.leaseReads;
+  await until(() => b.state.leaseReads >= reads + 3, "The Stop never looked at the lease again.");
+  assert.equal(stopping, null, "The Stop waits while the stopped server's lease is current");
+  t.mock.timers.tick(1);
+  assert.deepEqual(await cancelled, { stopped: true });
   const turn = (await onB.read()).conversationLog.find(entry => entry.turnId === first.turnId);
   assert.equal(turn.metadata.runtime.status, "interrupted");
 });
@@ -208,6 +223,32 @@ test("the storage contract checks an adapter's turn leases: one write per versio
   const lost = sharedStorage().view().storage;
   await assert.rejects(verifyConversationStorageContract({ ...lost, writeTurnLease: async () => true }, { runtime: true }),
     { message: /A write over a version no longer saved writes nothing/u }, "An adapter that writes over any version fails it");
+});
+
+test("a steer the running server took before it stopped is refused to its sender as unconfirmed, never as unsent", async t => {
+  const shared = sharedStorage();
+  const [onA, onB] = [shared.view(), shared.view()];
+  const logger = { warn() {} };
+  const leases = view => createConversationTurnLeases({ store: view.storage, timing: turnLease, logger });
+  const [a, b] = [leases(onA), leases(onB)];
+  const took = Promise.withResolvers();
+  // Server A runs Ava's turn; at the beat that takes the steer, it stops, before it says whether it delivered it.
+  const { held } = await a.claim("week", { messageId: "monday", authorId: "ava", current: () => ({ turnId: "000001", messageIds: ["monday"] }),
+    onStop() {}, onLost() {}, onSteer(steer) { onA.server.stopped = true; took.resolve(steer); } });
+  t.after(() => held.release());
+  const steer = { messageId: "after", text: "Continue differently", origin: "user", attachmentIds: [] };
+  const steering = b.steer("week", steer);
+  // The holder takes the steer as it was queued.
+  assert.deepEqual(await took.promise, { ...steer, state: "queued" });
+  const unconfirmed = { statusCode: 409, code: "conversation_delivery_uncertain",
+    message: "The server running this answer stopped before it confirmed this instruction.", messageCode: "assistant.conversation.steerUnconfirmed" };
+  await assert.rejects(steering, unconfirmed, "the sender waits out the lease, then hears the steer may have reached the turn");
+  // The next turn takes the lapsed lease over and keeps the steer refused as unconfirmed for a sender who asks again.
+  const next = await b.claim("week", { messageId: "tuesday", authorId: "ava", current: () => ({ turnId: "000002", messageIds: ["tuesday"] }),
+    onStop() {}, onLost() {}, onSteer() { assert.fail("A refused steer is never delivered to the next turn."); } });
+  assert.equal(next.abandoned, true);
+  t.after(() => next.held.release());
+  await assert.rejects(leases(shared.view()).steer("week", steer), unconfirmed);
 });
 
 test("a runtime names the turn lease methods its storage lacks, which it needs to share turns across servers", () => {
@@ -279,8 +320,8 @@ async function claudeMachines(t, options = {}) {
     await mkdir(path.dirname(account), { recursive: true });
     await writeFile(account, "owner@example.test");
     await writeFile(command, `#!${process.execPath}\n${CLAUDE}`, { mode: 0o700 });
-    const env = { ...process.env, ANTHROPIC_AUTH_TOKEN: "", ANTHROPIC_API_KEY: "", CLAUDE_CODE_OAUTH_TOKEN: "",
-      CLAUDE_CONFIG_DIR: path.join(home, "claude"), TEST_ACCOUNT: account };
+    // A test-only environment: the stand-in Claude never sees the shell's keys.
+    const env = testEnvironment({ HOME: home, CLAUDE_CONFIG_DIR: path.join(home, "claude"), TEST_ACCOUNT: account });
     return () => {
       const runtime = createConversationRuntime({ engine: "claude", storage, authorize: () => true, turnLease,
         host: { workdir: home, env, commands: { claude: command } }, ...options });
@@ -307,7 +348,7 @@ async function runningOnFirstCopy(t, options) {
 }
 
 test("a steer through another copy on the engine's machine reaches the running turn; a copy on another machine is refused",
-  { timeout: 30_000 }, async t => {
+  async t => {
   const { onA, b, machine } = await runningOnFirstCopy(t);
   const elsewhere = (await machine("second"))();
   await assert.rejects(elsewhere.open({ id: "week", context: ava }), { messageCode: "assistant.claude.otherHostConfiguration" },

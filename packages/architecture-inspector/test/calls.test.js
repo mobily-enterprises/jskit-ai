@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { loadCallProgram } from "../src/calls/program.js";
+import { inspectVueArchitecture } from "../src/inspectVueArchitecture.js";
 import { callsFrom, inspectCallsOf, project } from "./support/inspection.js";
 
 const RESOLVED = {
@@ -36,37 +37,39 @@ const RESOLVED = {
   ].join("\n")
 };
 
-test("checker-resolved project calls are exact, including Vue component scripts", async (t) => {
+// One inspection of RESOLVED serves both subtests.
+test("RESOLVED's calls", async (t) => {
   const { result } = await inspectCallsOf(t, RESOLVED);
-  const call = (callee) => {
-    const [found] = callsFrom(result, callee);
-    assert.ok(found, callee);
-    return [found.resolution, found.certainty, found.method, found.fromFunctionId, found.targets];
-  };
-  assert.deepEqual(call("Store"), ["resolved", "exact", "checker", "fn:src/lib/report.js#3:8", ["fn:src/lib/store.js#2:3"]]);
-  assert.deepEqual(call("store.count"), ["resolved", "exact", "checker", "fn:src/lib/report.js#3:8", ["fn:src/lib/store.js#4:3"]]);
-  assert.deepEqual(call("this.list"), ["resolved", "exact", "checker", "fn:src/lib/store.js#4:3", ["fn:src/lib/store.js#3:3"]]);
-  assert.deepEqual(call("names.formatName"), ["resolved", "exact", "checker", "fn:src/lib/report.js#3:8", ["fn:src/lib/store.js#6:8"]]);
-  assert.deepEqual(call("formatName"), ["resolved", "exact", "checker", "fn:src/lib/report.js#3:8", ["fn:src/lib/store.js#6:8"]]);
-  assert.deepEqual(call("report"), ["resolved", "exact", "checker", "fn:src/components/Card.vue#module", ["fn:src/lib/report.js#3:8"]]);
-  // Builtins (`.length` aside, nothing here is a call) and evidence ranges.
-  assert.equal(result.capabilities.calls, "complete");
-  const vueCall = callsFrom(result, "report")[0];
-  assert.deepEqual(vueCall.evidence, [{
-    path: "src/components/Card.vue",
-    hash: result.inputs.find((entry) => entry.path === "src/components/Card.vue").hash,
-    start: { line: 4, column: 15 },
-    end: { line: 4, column: 23 }
-  }]);
-});
+  await t.test("checker-resolved project calls are exact, including Vue component scripts", () => {
+    const call = (callee) => {
+      const [found] = callsFrom(result, callee);
+      assert.ok(found, callee);
+      return [found.resolution, found.certainty, found.method, found.fromFunctionId, found.targets];
+    };
+    assert.deepEqual(call("Store"), ["resolved", "exact", "checker", "fn:src/lib/report.js#3:8", ["fn:src/lib/store.js#2:3"]]);
+    assert.deepEqual(call("store.count"), ["resolved", "exact", "checker", "fn:src/lib/report.js#3:8", ["fn:src/lib/store.js#4:3"]]);
+    assert.deepEqual(call("this.list"), ["resolved", "exact", "checker", "fn:src/lib/store.js#4:3", ["fn:src/lib/store.js#3:3"]]);
+    assert.deepEqual(call("names.formatName"), ["resolved", "exact", "checker", "fn:src/lib/report.js#3:8", ["fn:src/lib/store.js#6:8"]]);
+    assert.deepEqual(call("formatName"), ["resolved", "exact", "checker", "fn:src/lib/report.js#3:8", ["fn:src/lib/store.js#6:8"]]);
+    assert.deepEqual(call("report"), ["resolved", "exact", "checker", "fn:src/components/Card.vue#module", ["fn:src/lib/report.js#3:8"]]);
+    // Builtins (`.length` aside, nothing here is a call) and evidence ranges.
+    assert.equal(result.capabilities.calls, "complete");
+    const vueCall = callsFrom(result, "report")[0];
+    assert.deepEqual(vueCall.evidence, [{
+      path: "src/components/Card.vue",
+      hash: result.inputs.find((entry) => entry.path === "src/components/Card.vue").hash,
+      start: { line: 4, column: 15 },
+      end: { line: 4, column: 23 }
+    }]);
+  });
 
-test("call records keep the observation contract's shape and identity", async (t) => {
-  const { result } = await inspectCallsOf(t, RESOLVED);
-  const [record] = callsFrom(result, "store.count");
-  assert.deepEqual(Object.keys(record), ["id", "resolution", "certainty", "method", "fromFunctionId", "targets", "callee", "evidence"]);
-  // The identity is the callee name's position, so chained calls stay distinct.
-  assert.equal(record.id, "call:jskit:src/lib/report.js#5:9");
-  assert.equal(new Set(result.calls.map((entry) => entry.id)).size, result.calls.length);
+  await t.test("call records keep the observation contract's shape and identity", () => {
+    const [record] = callsFrom(result, "store.count");
+    assert.deepEqual(Object.keys(record), ["id", "resolution", "certainty", "method", "fromFunctionId", "targets", "callee", "evidence"]);
+    // The identity is the callee name's position, so chained calls stay distinct.
+    assert.equal(record.id, "call:jskit:src/lib/report.js#5:9");
+    assert.equal(new Set(result.calls.map((entry) => entry.id)).size, result.calls.length);
+  });
 });
 
 test("the call program holds declared project scripts and TypeScript's libraries only", async (t) => {
@@ -128,7 +131,8 @@ test("provably external calls are dropped and other unresolvable calls are kept"
       "<script setup>",
       "const props = defineProps({ onSave: Function });",
       "const emit = defineEmits([\"saved\"]);",
-      "function save() { props.onSave(); emit(\"saved\"); }",
+      "const model = defineModel();",
+      "function save() { props.onSave(); emit(\"saved\"); model.value.applyDraft(); }",
       "</script>",
       ""
     ].join("\n")
@@ -505,13 +509,23 @@ test("defineFeature injection binds one provider exactly, several ambiguously an
       "});",
       ""
     ].join("\n"),
+    "packages/audit/src/server/feature.js": [
+      FEATURE,
+      "export default defineFeature({",
+      "  provides: { audit: \"demo.audit\" },",
+      "  setup() { return { audit: { record() { return 3; } } }; }",
+      "});",
+      ""
+    ].join("\n"),
     "packages/consumer/src/server/feature.js": [
       FEATURE,
       "export default defineFeature({",
       "  requires: { store: \"demo.store\", cache: \"demo.cache\", missing: \"demo.missing\" },",
-      "  setup({ store, cache, missing }) {",
+      "  optional: { audit: \"demo.audit\" },",
+      "  setup({ store, cache, missing, audit }) {",
       "    store.list();",
       "    cache.read();",
+      "    audit.record();",
       "    missing.reconcileNow();",
       "    return {};",
       "  }",
@@ -527,6 +541,8 @@ test("defineFeature injection binds one provider exactly, several ambiguously an
   assert.deepEqual(facts("cache.read"), ["ambiguous", "probable", "di-binding",
     ["fn:packages/cache/src/server/feature.js#4:31", "fn:packages/cache-copy/src/server/feature.js#4:31"]]);
   assert.deepEqual(facts("missing.reconcileNow"), ["unresolved", "unresolved", "none", []]);
+  // An optional token binds its provider as a required one does.
+  assert.deepEqual(facts("audit.record"), ["resolved", "exact", "di-binding", ["fn:packages/audit/src/server/feature.js#4:31"]]);
 });
 
 // A capability's type as its providing package exports it, from
@@ -618,12 +634,13 @@ const WORKSPACE = {
 
 test("a workspace package resolves for the files of each manifest that declares it, whatever the dependency kind", async (t) => {
   const READ = "fn:packages/booking/src/server/bookingEngine.js#2:3";
+  // One project; only the package declaration changes between inspections.
+  const { root, input } = await project(t, WORKSPACE);
   for (const kind of ["dependencies", "peerDependencies", "optionalDependencies"]) {
-    const { result } = await inspectCallsOf(t, WORKSPACE, {
-      packages: [{ id: "package:booking", name: "@local/booking", root: "packages/booking", manifest: "packages/app/package.json", opaque: false,
-        declarations: [{ manifest: "packages/app/package.json", requested: "0.1.0", dependencyKinds: [kind] }],
-        entryPoints: [{ importPath: "./server/types", file: "packages/booking/src/server/types.js" }] }]
-    });
+    const packages = [{ id: "package:booking", name: "@local/booking", root: "packages/booking", manifest: "packages/app/package.json", opaque: false,
+      declarations: [{ manifest: "packages/app/package.json", requested: "0.1.0", dependencyKinds: [kind] }],
+      entryPoints: [{ importPath: "./server/types", file: "packages/booking/src/server/types.js" }] }];
+    const result = await inspectVueArchitecture({ projectRoot: root, input: { ...input, packages }, calls: true });
     const facts = result.calls.map((call) => [call.fromFunctionId, call.certainty, call.method, call.targets]);
     assert.deepEqual(facts, [
       ["fn:packages/app/src/server/use.js#2:8", "exact", "checker", [READ]],
@@ -643,10 +660,48 @@ test("a file's calls beyond the per-file bound are truncated and reported", asyn
 
 test("without --calls the output keeps its shape", async (t) => {
   const { root, input } = await project(t, RESOLVED);
-  const { inspectVueArchitecture } = await import("../src/inspectVueArchitecture.js");
   const result = await inspectVueArchitecture({ projectRoot: root, input });
   for (const name of ["functions", "calls", "entryPoints"]) {
     assert.equal(name in result, false);
     assert.equal(name in result.capabilities, false);
   }
+});
+
+// The default discovery names no Vue adapter, which these tests do not concern.
+function diagnosticsOf(result) {
+  return result.diagnostics.filter(({ code }) => code !== "UI_ADAPTER_UNAVAILABLE").map(({ code, path: file }) => [code, file]);
+}
+
+test("a script with syntax errors is reported, and its functions and calls are partial", async (t) => {
+  const { result } = await inspectCallsOf(t, {
+    "src/broken.js": "export function broken( {\n  return helper();\n}\n",
+    "src/fine.js": "export function fine() { return 1; }\n"
+  });
+  assert.deepEqual(diagnosticsOf(result), [
+    ["JAVASCRIPT_PARSE_FAILED", "src/broken.js"],
+    ["SCRIPT_SYNTAX_RECOVERED", "src/broken.js"]
+  ]);
+  assert.deepEqual([result.capabilities.functions, result.capabilities.calls], ["partial", "partial"]);
+});
+
+test("a component that does not parse is left out of the call program, which is then partial", async (t) => {
+  const { result } = await inspectCallsOf(t, {
+    "src/Broken.vue": "<template>Broken</template>\n<script>export function one() {}</script>\n<script>export function two() {}</script>\n",
+    "src/fine.js": "export function fine() { return 1; }\n"
+  });
+  assert.deepEqual(diagnosticsOf(result), [["VUE_PARSE_FAILED", "src/Broken.vue"]]);
+  assert.deepEqual(result.functions.map((entry) => entry.id), ["fn:src/fine.js#module", "fn:src/fine.js#1:8"]);
+  assert.deepEqual([result.capabilities.functions, result.capabilities.calls], ["partial", "partial"]);
+});
+
+test("a lang=\"ts\" component is read as TypeScript, and an external component script is reported", async (t) => {
+  const { result } = await inspectCallsOf(t, {
+    "src/helper.ts": "export function double(value: number): number { return value * 2; }\n",
+    "src/Typed.vue": "<template>{{ total }}</template>\n<script setup lang=\"ts\">\nimport { double } from \"./helper\";\nconst total: number = double(2);\n</script>\n",
+    "src/External.vue": "<template>External</template>\n<script src=\"./external.js\"></script>\n"
+  });
+  assert.deepEqual(diagnosticsOf(result), [["VUE_EXTERNAL_SCRIPT", "src/External.vue"]]);
+  assert.deepEqual(callsFrom(result, "double").map((call) => [call.fromFunctionId, call.certainty, call.targets]),
+    [["fn:src/Typed.vue#module", "exact", ["fn:src/helper.ts#1:8"]]]);
+  assert.deepEqual([result.capabilities.functions, result.capabilities.calls], ["complete", "complete"]);
 });

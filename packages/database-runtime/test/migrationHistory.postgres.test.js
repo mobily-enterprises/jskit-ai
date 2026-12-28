@@ -5,15 +5,14 @@ import path from "node:path";
 import test from "node:test";
 import knexFactory from "knex";
 import { createKnexMigrationConfig } from "../src/server/knexMigrationConfig.js";
-import { prepareTestDatabases, proveMigrationHistory } from "../src/server/testDatabases.js";
+import { prepareTestDatabases, proveMigrationHistory, skipUnlessDialect } from "../src/server/testDatabases.js";
 
-// The full-history migration proof on PostgreSQL. Runs beside the PostgreSQL test database: run with DB_NAME set to
+// The full-history migration proof on PostgreSQL. Runs beside the PostgreSQL test database
 // TEST_DB_NAME (and the usual DB_HOST, DB_PORT, DB_USER and DB_PASSWORD), DB_CLIENT unset or pg, and a database user
 // that may create databases (CREATEDB).
 const TEST_DB_NAME = process.env.TEST_DB_NAME?.trim();
-const ON_TEST_DATABASE = Boolean(TEST_DB_NAME) && process.env.DB_NAME === TEST_DB_NAME;
-const POSTGRES_CLIENT = !process.env.DB_CLIENT || process.env.DB_CLIENT === "pg";
-const SKIP = ON_TEST_DATABASE && POSTGRES_CLIENT ? false : "not on a PostgreSQL test database (DB_NAME=$TEST_DB_NAME)";
+// Skipped only on a run of another DB_CLIENT; a PostgreSQL run without TEST_DB_NAME fails (TestDatabaseMissingError).
+const SKIP = skipUnlessDialect("pg", process.env);
 
 // It notes each replay in replays.log beside the migrations directory.
 const BOOKS = `exports.up = async (knex) => {

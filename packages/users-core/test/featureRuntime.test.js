@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import knexLib from "knex";
+import { toDatabaseDateTimeUtc } from "@jskit-ai/database-runtime/shared";
 import { createTestResourceRuntime } from "@jskit-ai/resource-runtime/test";
 import { ActionProvider } from "@jskit-ai/kernel/server/actions";
 import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
@@ -125,7 +126,14 @@ test("every search entry of the users tables filters, and id takes one id or a l
   assert.deepEqual(await usernames({ id: [] }), []);
   assert.deepEqual(await usernames({ usernames: ["ada", "grace"] }), ["ada", "grace"]);
   assert.deepEqual(await usernames({ emails: ["alan@example.com"] }), ["alan"]);
-  assert.deepEqual(await usernames({ createdSince: "2000-01-01T00:00:00.000Z" }), ["ada", "alan", "grace"]);
+  // Created before, at and after the cut-off: the filter keeps the users created at it or since.
+  const createdAt = { ada: "2024-05-31T23:59:59.000Z", grace: "2024-06-01T00:00:00.000Z", alan: "2024-06-02T08:00:00.000Z" };
+  for (const [username, at] of Object.entries(createdAt)) {
+    await knex("users").where({ username }).update({ created_at: toDatabaseDateTimeUtc(new Date(at)) });
+  }
+  assert.deepEqual(await usernames({ createdSince: "2024-06-01T00:00:00.000Z" }), ["alan", "grace"]);
+  assert.deepEqual(await usernames({ createdSince: "2024-06-01T00:00:01.000Z" }), ["alan"]);
+  assert.deepEqual(await usernames({ createdSince: "2024-05-01T00:00:00.000Z" }), ["ada", "alan", "grace"]);
   assert.deepEqual(await usernames({ q: "lovelace" }), ["ada"]);
   assert.deepEqual(await usernames({ authProvider: "local", authProviderUserSid: "grace" }), ["grace"]);
   // The settings table is keyed by its user's id, and its id filter takes a list as well: of three users' settings,

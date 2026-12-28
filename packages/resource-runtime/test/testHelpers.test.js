@@ -174,6 +174,48 @@ test("expectScoped() passes a path that keeps to its workspace and fails one tha
     /removed books:\d+, a row of the other owner/u
   );
   await assert.rejects(expectScoped({ environment: {}, handles, systemContext, owners, seed, run: seed }), TestDatabaseMissingError);
+
+  // Its arguments are refused before it seeds anything, and a seed that gives owner B no row protects nothing.
+  const run = (owner) => books.queryAll({}, owner);
+  for (const [settings, message] of [
+    [{ handles: [] }, "expectScoped needs the handles of the tables the path touches."],
+    [{ handles: books }, "expectScoped needs the handles of the tables the path touches."],
+    [{ owners: [owners[0]] }, "expectScoped needs two owners, [ownerA, ownerB]."],
+    [{ owners: [...owners, owners[0]] }, "expectScoped needs two owners, [ownerA, ownerB]."],
+    [{ seed: "seed" }, "expectScoped requires seed(owner) and run(owner) functions."],
+    [{ run: null }, "expectScoped requires seed(owner) and run(owner) functions."]
+  ]) {
+    let seeded = false;
+    const watched = (owner) => {
+      seeded = true;
+      return seed(owner);
+    };
+    await assert.rejects(expectScoped({ environment, handles, systemContext, owners, seed: watched, run, ...settings }), { name: "TypeError", message });
+    assert.equal(seeded, false, message);
+  }
+  await assert.rejects(
+    expectScoped({ environment, handles, systemContext, owners, seed: (owner) => (owner === owners[0] ? seed(owner) : undefined), run }),
+    { name: "TypeError", message: "expectScoped: seeding owner B added no rows to the handles' tables, so there is nothing to protect." }
+  );
+});
+
+test("createTestResourceRuntime() installs hostHooks on the runtime's host, so a write runs them", async (t) => {
+  const knex = await testKnex(t);
+  await knex.schema.createTable("books", (table) => {
+    table.increments("id");
+    table.string("title");
+  });
+  const committed = [];
+  const runtime = await createTestResourceRuntime({
+    knex,
+    hostHooks: { afterCommit: ({ context }) => committed.push([context.scopeName, context.method]) }
+  });
+  const { books } = await runtime.own("books.feature", [
+    defineTableResource({ name: "books", tableName: "books", ownership: "public", schema: { title: { type: "string" } } })
+  ]);
+  assert.deepEqual(committed, []);
+  await books.create({ title: "a" }, { returning: "id" });
+  assert.deepEqual(committed, [["books", "post"]]);
 });
 
 test("expectScoped() fails a report that joins another owner's table by name, though no row of it is in the answer", async (t) => {

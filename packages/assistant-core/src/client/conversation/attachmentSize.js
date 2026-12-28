@@ -19,7 +19,8 @@ function attachmentSizeText(size) {
   if (bytes < 1024) {
     return t("jskit.assistant.attachments.sizeBytes", { size: formatNumber(bytes, WHOLE) });
   }
-  if (bytes < 1024 * 1024) {
+  // The unit is chosen after rounding to one decimal, as attachmentSizeLabel chooses it.
+  if (Number((bytes / 1024).toFixed(1)) < 1024) {
     return t("jskit.assistant.attachments.sizeKilobytes", { size: formatNumber(bytes / 1024, ONE_DECIMAL) });
   }
   return t("jskit.assistant.attachments.sizeMegabytes", { size: formatNumber(bytes / (1024 * 1024), ONE_DECIMAL) });

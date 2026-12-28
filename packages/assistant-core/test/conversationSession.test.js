@@ -212,7 +212,8 @@ test("saved history and current instructions use the existing authorized model c
   assert.deepEqual(f.requests[1].messages.slice(1, -1).map(message => message.content), ["Hello", "Hello there.", "Continue"]);
   assert.match(f.requests[1].messages.at(-1).content, /^Current state, from the system\./u, "The engine's state note follows the conversation");
   f.state.modelAllowed = false;
-  await assert.rejects(f.conversation.send({ messageId: "three", text: "No longer authorized" }));
+  await assert.rejects(f.conversation.send({ messageId: "three", text: "No longer authorized" }),
+    { code: "connector_access_denied", message: "Access to this AI connection was denied." });
   assert.equal((await f.conversation.read()).conversationLog.length, 2);
   assert.equal(f.requests.length, 2);
   f.state.modelAllowed = true;
@@ -1396,6 +1397,14 @@ test("limits and unsupported operations fail explicitly without silently changin
   const f = await fixture(t, { limits: { maxOutputCharacters: 3 } });
   await assert.rejects(f.conversation.send({ ...input, attachments: [{ id: "one" }] }), { code: "conversation_attachment_ids_only" });
   await assert.rejects(f.conversation.send({ ...input, steer: true }), { code: "conversation_steering_unsupported" });
+  await assert.rejects(f.conversation.send({ ...input, attachmentIds: ["invoice"] }), { statusCode: 400,
+    code: "conversation_attachments_not_configured", messageCode: "assistant.conversation.attachmentsNotConfigured" });
+  for (const steer of ["true", 1, null]) {
+    await assert.rejects(f.conversation.send({ ...input, steer }), { statusCode: 400, message: "steer must be a boolean.",
+      code: "conversation_invalid_message", messageCode: "assistant.conversation.steerNotBoolean" }, String(steer));
+  }
+  assert.equal(f.requests.length, 0, "a refused message reaches no model");
+  assert.deepEqual((await f.conversation.read()).conversationLog, [], "and is not saved");
   assert.equal(await f.conversation.readGoal(), null);
   await assert.rejects(f.conversation.updateGoal({ action: "set", messageId: "goal", objective: "Keep working",
     expectedSegmentId: (await f.conversation.read()).segmentId }), { code: "conversation_goals_unsupported" });
@@ -1453,6 +1462,41 @@ test("final reply limit rejects invalid configured limits without changing trans
   }
 });
 
+test("a runtime refuses each facility or limit the application passes wrongly, naming it, before it opens anything", async () => {
+  const storage = createMemoryConversationStorage();
+  const base = { storage, authorize: () => true };
+  const toolCatalog = { resolveToolSet() { return { tools: [] }; }, async executeToolCall() {} };
+  const refusals = [
+    [{ storage }, "Conversation access requires an authorize function."],
+    [{ storage, authorize: true }, "Conversation access requires an authorize function."],
+    [{ ...base, onDeliveryTiming: "log" }, "Delivery timing requires a server-owned observer."],
+    [{ ...base, completedEnvelope: "true" }, "Completed envelope policy requires a server-side boolean."],
+    [{ ...base, persistCommentary: 1 }, "Conversation commentary persistence requires an explicit server-side boolean."],
+    [{ ...base, apiHistory: [] }, "API request history requires a server-owned selector."],
+    [{ ...base, apiTurnNote: "Page: invoices" }, "An API turn note requires a server-owned selector."],
+    [{ ...base, messageAuthor: { id: "7" } }, "A message author requires a server-owned selector."],
+    [{ ...base, toolCatalog, actions: {} }, "Supply the existing tool catalog or actions and toolPolicy, not both."],
+    [{ ...base, toolCatalog, toolPolicy: () => true }, "Supply the existing tool catalog or actions and toolPolicy, not both."],
+    [{ ...base, completedEnvelope: true }, "Completed envelopes require an application tool catalogue."],
+    ...[0, 1.5, "32"].map(maxToolCalls => [{ ...base, limits: { maxToolCalls } }, "Invalid application tool-call limit."]),
+    ...[0, -1].map(maxInputCharacters => [{ ...base, limits: { maxInputCharacters } }, "Invalid conversation input limit."]),
+    [{ ...base, toolCatalog, completedEnvelope: true, limits: { maxOutputCharacters: 0 } }, "Invalid completed envelope output limit."],
+    ...[0, 2.5].map(maxContinuityCharacters => [{ ...base, limits: { maxContinuityCharacters } }, "Invalid conversation continuity limit."]),
+    ...[0, "8"].map(maxAttachmentBytes => [{ ...base, limits: { maxAttachmentBytes } }, "Invalid conversation attachment byte limit."]),
+    [{ ...base, attachments: {} }, "Conversation attachments require an authorized resolve function."],
+    [{ ...base, attachments: null }, "Conversation attachments require an authorized resolve function."],
+    ...[0, 1.5, "1000"].map(timeoutMs => [{ ...base, limits: { timeoutMs } }, "Invalid conversation request time limit."]),
+    [{ ...base, turnLease: { heartbeatMs: 0 } }, "The turn lease's heartbeatMs must be a positive whole number."],
+    [{ ...base, turnLease: { leaseMs: 1.5 } }, "The turn lease's leaseMs must be a positive whole number."],
+    [{ ...base, turnLease: { pollMs: "250" } }, "The turn lease's pollMs must be a positive whole number."]
+  ];
+  for (const [options, message] of refusals) {
+    assert.throws(() => createConversationRuntime(options), { name: "TypeError", message }, JSON.stringify(options));
+  }
+  // A completed envelope's output limit is checked only when the runtime keeps completed envelopes.
+  await createConversationRuntime({ ...base, limits: { maxOutputCharacters: 0 } }).close();
+});
+
 for (const text of ["abc", "abcd"]) {
   test(`decoded final reply limit preserves the complete boundary for ${text.length} characters`, async t => {
     const f = await fixture(t, { limits: { maxOutputCharacters: 32, maxFinalReplyCharacters: 3 }, fetch: () => response(text) });
@@ -1470,7 +1514,7 @@ test("native settings authorize their scope and reject replaced or closed host p
   const nativeContext = { sessionId: "settings-scope", authorized: true };
   const input = { threadId: "owned-thread", model: "next-model", effort: "high" };
   let allowed = false, hostCalls = 0, acquisitions = 0, updates = 0;
-  let scope = "settings-scope", gate;
+  let scope = "settings-scope", engine = "claude", gate;
   const owner = {
     async acquire(prepared, threadId) {
       assert.equal(prepared, nativeContext);
@@ -1487,7 +1531,7 @@ test("native settings authorize their scope and reject replaced or closed host p
       hostCalls += 1;
       assert.deepEqual(request, { id: "settings-scope", context, input, operation: "updateSettings" });
       if (gate) { gate.entered.resolve(); await gate.finished.promise; }
-      return { sessionId: scope, engine: "claude", native: { owner }, context: nativeContext };
+      return { sessionId: scope, engine, native: { owner }, context: nativeContext };
     } }
   });
   t.after(() => runtime.close());
@@ -1501,6 +1545,12 @@ test("native settings authorize their scope and reject replaced or closed host p
   await assert.rejects(runtime.updateNativeConversationSettings(request), /authorized host preparation/);
   assert.deepEqual([acquisitions, updates], [0, 0]);
   scope = "settings-scope";
+  // OpenCode has no live native settings: its prepared conversation is refused, and nothing is acquired.
+  engine = "opencode";
+  await assert.rejects(runtime.updateNativeConversationSettings(request), { statusCode: 409,
+    code: "conversation_live_settings_unsupported", messageCode: "assistant.conversation.liveSettingsUnsupported" });
+  assert.deepEqual([acquisitions, updates], [0, 0]);
+  engine = "claude";
   assert.deepEqual(await runtime.updateNativeConversationSettings(request), { ok: true });
   assert.deepEqual([acquisitions, updates], [1, 1]);
   gate = { entered: Promise.withResolvers(), finished: Promise.withResolvers() };

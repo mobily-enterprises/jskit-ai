@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises";
 import createKnex from "knex";
 import { createActionCatalogue } from "@jskit-ai/kernel/server/actions";
 import { createCapabilityRuntime, defineProvider } from "@jskit-ai/kernel/shared/capabilities";
@@ -117,25 +118,58 @@ async function startLocalAuthRecords(knex, { events } = {}) {
   });
 }
 
+let migratedSnapshot = null;
+
+/**
+ * The migrated database every SQLite test starts from, serialized: the migrations run once for the test file's
+ * process, and each test opens a copy of their result instead of replaying the history.
+ * @returns {Promise<Buffer>}
+ */
+function migratedSqliteSnapshot() {
+  migratedSnapshot ??= (async () => {
+    const knex = createKnex({ client: "better-sqlite3", connection: { filename: ":memory:" }, useNullAsDefault: true });
+    try {
+      await knex.raw("PRAGMA foreign_keys = ON");
+      for (const migration of LOCAL_AUTH_MIGRATIONS) {
+        await migration.up(knex);
+      }
+      const connection = await knex.client.acquireConnection();
+      try {
+        return connection.serialize();
+      } finally {
+        await knex.client.releaseConnection(connection);
+      }
+    } finally {
+      await knex.destroy();
+    }
+  })();
+  return migratedSnapshot;
+}
+
 /**
  * A migrated SQLite database of the test's own, in memory unless `filename` names a file, which enforces its foreign
- * keys and is closed after the test.
+ * keys and is closed after the test. It starts as a copy of the file's one migrated database (migratedSqliteSnapshot);
+ * a `filename` that already holds a database is opened as it is.
  * @param {import("node:test").TestContext} context
  * @param {{ acquireConnectionTimeout?: number, filename?: string }} [options] how long a query waits for the pool's one
  *   connection, and the database file
  */
 async function openMigratedSqlite(context, { acquireConnectionTimeout = 60_000, filename = ":memory:" } = {}) {
+  const snapshot = await migratedSqliteSnapshot();
+  if (filename !== ":memory:") {
+    await writeFile(filename, snapshot, { flag: "wx" }).catch((error) => {
+      if (error?.code !== "EEXIST") throw error;
+    });
+  }
   const knex = createKnex({
     client: "better-sqlite3",
-    connection: { filename },
+    // better-sqlite3 opens a serialized database given as a Buffer in memory, as a copy of its own.
+    connection: { filename: filename === ":memory:" ? Buffer.from(snapshot) : filename },
     useNullAsDefault: true,
     acquireConnectionTimeout
   });
   context.after(() => knex.destroy());
   await knex.raw("PRAGMA foreign_keys = ON");
-  for (const migration of LOCAL_AUTH_MIGRATIONS) {
-    await migration.up(knex);
-  }
   return knex;
 }
 

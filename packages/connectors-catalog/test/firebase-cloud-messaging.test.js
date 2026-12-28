@@ -10,6 +10,7 @@ import { firebaseCloudMessagingProvider as provider } from "../src/server/fireba
 import { firebaseMessagingScope } from "../src/shared/firebase-cloud-messaging.js";
 import { firebaseCloudMessagingWebConfiguration } from "../src/client/firebase-cloud-messaging.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { fieldErrorsFor } from "./support/refusals.js";
 
 const keys = await generateKeyPair("RS256", { extractable: true });
 const account = { type: "service_account", project_id: "sender-project", private_key_id: "a".repeat(40),
@@ -79,7 +80,8 @@ test("the browser helper returns only public Firebase settings and derives the s
   const config = firebaseCloudMessagingWebConfiguration({ ...web, appId: "1:9007199254740993:web:abcdef1234567890" });
   assert.deepEqual(config, { firebaseConfig: { projectId: web.projectId, apiKey: web.apiKey, appId: "1:9007199254740993:web:abcdef1234567890", messagingSenderId: "9007199254740993" }, vapidKey: web.vapidKey });
   assert.throws(() => firebaseCloudMessagingWebConfiguration({ projectId: "project-id" }), TypeError);
-  assert.throws(() => firebaseCloudMessagingWebConfiguration({ ...web, private_key: account.private_key }));
+  // A service-account private key is not a browser setting, so the settings schema refuses it by name.
+  assert.throws(() => firebaseCloudMessagingWebConfiguration({ ...web, private_key: account.private_key }), fieldErrorsFor(["private_key"]));
 });
 
 test("Firebase signs a bounded RS256 assertion and verifies target-project IAM using only a dry-run message", async (t) => {

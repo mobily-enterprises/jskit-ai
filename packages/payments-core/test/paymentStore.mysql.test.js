@@ -192,7 +192,7 @@ test("work that fails rolls back its state and entries, and its error reaches th
   assert.equal(await rowCount(knex, "payment_catalogues"), 0);
 });
 
-test("a reference granted again answers duplicate: true, also when two first grants on a new account race", { timeout: 20_000 }, async (context) => {
+test("a reference granted again answers duplicate: true, also when two first grants on a new account race", async (context) => {
   requireTestDatabase(process.env);
   const knex = await ownDatabase(context);
   const store = await createTestPaymentStore(knex);
@@ -254,7 +254,7 @@ test("the hot path: inspect is one read, and work on an existing account locks i
   assert.deepEqual((await store.inspect(scope)).lots, [{ credits: 2 }]);
 });
 
-test("work on one account runs one at a time, while other accounts, the catalogue and plain reads go on", { timeout: 20_000 }, async (context) => {
+test("work on one account runs one at a time, while other accounts, the catalogue and plain reads go on", async (context) => {
   requireTestDatabase(process.env);
   const store = await createTestPaymentStore(await ownDatabase(context));
   const scope = subject("tenant-a");
@@ -298,7 +298,7 @@ test("work on one account runs one at a time, while other accounts, the catalogu
   assert.equal((await store.inspect(other)).touched, true);
 });
 
-test("a provider customer binds to one subject per merchant: the first binding wins and a different one is refused", { timeout: 20_000 }, async (context) => {
+test("a provider customer binds to one subject per merchant: the first binding wins and a different one is refused", async (context) => {
   requireTestDatabase(process.env);
   const store = await createTestPaymentStore(await ownDatabase(context));
 
@@ -338,7 +338,7 @@ test("a provider customer binds to one subject per merchant: the first binding w
   assert.equal(await store.resolveCustomer(merchant, "cus_2"), ["tenant-x", "tenant-y"][won]);
 });
 
-test("a merchant's catalogue starts empty, keeps what its work leaves, rolls back on failure and is shared by the merchant's subjects", { timeout: 20_000 }, async (context) => {
+test("a merchant's catalogue starts empty, keeps what its work leaves, rolls back on failure and is shared by the merchant's subjects", async (context) => {
   requireTestDatabase(process.env);
   const store = await createTestPaymentStore(await ownDatabase(context));
 

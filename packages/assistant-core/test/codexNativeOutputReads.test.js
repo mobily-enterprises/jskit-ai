@@ -105,10 +105,11 @@ test("a cursor whose message Codex no longer holds reads every turn, so the conv
   const after = cursorAt(whole, whole.length);
   // The thread was rolled back past the cursor's turn and answered again.
   thread.turns.splice(-2, 2, answeredTurn(SMALL + 1));
-  const { result, returned } = await thread.cost({ after });
+  const { result, returned, pages } = await thread.cost({ after });
   assert.equal(result.fromCursor, undefined);
   assert.equal(result.messages.length, 2 * (SMALL - 1));
-  assert.ok(returned >= SMALL - 1, "every turn was read again");
+  // Every turn is read once, newest first, five to a page, looking for the cursor's message; no second full read.
+  assert.deepEqual({ returned, pages }, { returned: SMALL - 1, pages: Math.ceil((SMALL - 1) / 5) }, "every turn was read again, once");
 });
 
 test("a steer's tail stays incomplete while its turn runs and keeps its output's identity once the turn ends", async () => {

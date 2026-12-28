@@ -161,9 +161,15 @@ test("Slack configuration keeps 57 permission choices but rejects permissions be
   }
   const invalid = structuredClone(options.configuration);
   invalid.integrations.slack.settings.actor = "admin";
-  assert.throws(() => parse(invalid));
+  assert.throws(() => parse(invalid), (error) => Boolean(error.fieldErrors["integrations.slack.settings.actor"]));
+  const signed = structuredClone(options.configuration);
+  signed.integrations.slack.settings.signingSecretRef = "env:SLACK_SIGNING_SECRET";
+  assert.equal(parse(signed).integrations.slack.settings.signingSecretRef, "env:SLACK_SIGNING_SECRET");
+  signed.integrations.slack.settings.signingSecretRef = "raw-signing-secret";
+  assert.throws(() => parse(signed), (error) => Boolean(error.fieldErrors["integrations.slack.settings.signingSecretRef"]));
   delete invalid.integrations.slack.settings;
   assert.equal(parse(invalid).integrations.slack.settings.actor, "user");
+  assert.equal(Object.hasOwn(parse(invalid).integrations.slack.settings, "signingSecretRef"), false);
   assert.equal(requests.length, 0);
 });
 

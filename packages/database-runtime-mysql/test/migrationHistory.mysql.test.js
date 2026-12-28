@@ -15,6 +15,7 @@ import {
   restoreTestDatabase,
   skipUnlessDialect
 } from "@jskit-ai/database-runtime/server/testDatabases";
+import { testEnvironment } from "../../../tooling/test-support/testEnvironment.mjs";
 
 // The full-history migration proof on MySQL and MariaDB. Test runs restore TEST_DB_NAME and its copies from a stored
 // snapshot and never replay the migrations, so this is the one check that every migration still builds the schema
@@ -197,9 +198,9 @@ test("jskit migration-history proves an application's history from its knexfile.
   await mkdir(path.join(appRoot, "node_modules"));
   await symlink(path.join(REPO_ROOT, "node_modules", "@jskit-ai"), path.join(appRoot, "node_modules", "@jskit-ai"), "dir");
   await symlink(path.join(REPO_ROOT, "node_modules", "knex"), path.join(appRoot, "node_modules", "knex"), "dir");
-  const env = { ...process.env, DB_NAME: `${name}_application`, TEST_DB_NAME: name, DATABASE_URL: "" };
-  // A shell that names no APP_ENV, as CI's, runs the proof as APP_ENV=test, as `jskit test` runs tests.
-  for (const variable of ["NODE_TEST_CONTEXT", "DB_CLIENT", "DB_HOST", "DB_PORT", "DB_USER", "DB_PASSWORD", "APP_ENV"]) delete env[variable];
+  // A shell that names no APP_ENV, as CI's, runs the proof as APP_ENV=test, as `jskit test` runs tests. The connection
+  // comes from the fixture's .env.
+  const env = testEnvironment({ DB_NAME: `${name}_application`, TEST_DB_NAME: name, DATABASE_URL: "" });
 
   const { stdout } = await execFileAsync(process.execPath, [JSKIT_CLI, "migration-history"], { cwd: appRoot, env });
   assert.match(stdout, new RegExp(`^jskit migration-history: 1 migrations replayed from empty into ${name} in \\d+ms, ` +

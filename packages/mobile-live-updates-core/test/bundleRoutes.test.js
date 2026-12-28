@@ -83,6 +83,18 @@ test("publish refuses a bad signature, a swapped zip, a malformed manifest and a
   await assert.rejects(liveUpdates.report({ id: "999999", outcome: "applied" }), { status: 404 });
 });
 
+test("publish without MOBILE_BUNDLE_PUBLIC_KEY refuses 409 publicKeyMissing and stores nothing", async (t) => {
+  const { liveUpdates, key, storage } = await startLiveUpdates(t, { env: { MOBILE_BUNDLE_PUBLIC_KEY: " " } });
+
+  await assert.rejects(liveUpdates.publish(signedBundle(key, { version: "1.0.0.1" }), OPS), {
+    status: 409,
+    code: "mobileLiveUpdates.publicKeyMissing",
+    message: "Set MOBILE_BUNDLE_PUBLIC_KEY on the server before publishing bundles."
+  });
+  assert.equal(storage.items.size, 0, "no zip is stored");
+  assert.deepEqual((await liveUpdates.status({ channel: "production" }, OPS)).bundles, [], "no bundle is recorded");
+});
+
 test("only someone the app's authorize names manages bundles, through a service key; without authorize, no one", async (t) => {
   const { liveUpdates, key, routes } = await startLiveUpdates(t);
   const bundle = signedBundle(key, { version: "1.0.0.1" });
@@ -145,6 +157,62 @@ test("what is current takes the same statements with 10 bundles on a channel as 
   });
 });
 
+/** `size` bundles on `channel`, versions 1.0.0 to 1.0.<size - 1>, straight into the table. */
+async function seedBundles(knex, channel, size) {
+  const rows = Array.from({ length: size }, (_, index) => {
+    const version = `1.0.${index}`;
+    return {
+      channel,
+      version,
+      version_key: versionKey(version),
+      min_native_version: "1.0",
+      min_native_key: versionKey("1.0"),
+      max_native_key: versionKey("999999999.999999999.999999999.999999999"),
+      sha256: "a".repeat(64),
+      size: 1,
+      native_fingerprint: "",
+      manifest: "{}",
+      signature: "x",
+      storage_key: `${channel}/k${index}`,
+      status: "active"
+    };
+  });
+  await knex.batchInsert("mobile_bundles", rows, 500);
+}
+
+test("status lists a channel's bundles newest first, 50 a page, and next reaches every one exactly once", async (t) => {
+  const { liveUpdates, knex } = await startLiveUpdates(t);
+  await seedBundles(knex, "production", 120);
+  await seedBundles(knex, "beta", 3);
+
+  const pages = [];
+  let after;
+  do {
+    const page = await liveUpdates.status({ channel: "production", ...(after ? { after } : {}) }, OPS);
+    pages.push(page.bundles.map(({ version }) => version));
+    after = page.next;
+  } while (after);
+
+  assert.deepEqual(pages.map((versions) => versions.length), [50, 50, 20]);
+  assert.deepEqual(pages.flat(), Array.from({ length: 120 }, (_, index) => `1.0.${119 - index}`));
+});
+
+test("a status page takes the same statements with 10 bundles on a channel as with 1,000", async (t) => {
+  const { liveUpdates, knex } = await startLiveUpdates(t);
+  let channel = 0;
+  await expectFlatQueries({
+    sizes: [10, 1000],
+    environment: process.env,
+    knex,
+    async seed(size) {
+      const name = `status-${channel++}`;
+      await seedBundles(knex, name, size);
+      return name;
+    },
+    run: (name) => liveUpdates.status({ channel: name }, OPS)
+  });
+});
+
 test("withdrawing the pinned version unpins the channel, so its devices move to the newest active bundle", async (t) => {
   const { liveUpdates, key } = await startLiveUpdates(t);
   for (const version of ["1.0.0.1", "1.0.0.2"]) await liveUpdates.publish(signedBundle(key, { version }), OPS);
@@ -192,8 +260,9 @@ test("two racing publishes of one version: one is published, the other is refuse
   assert.equal(refused[0].reason.status, 409);
   assert.equal(refused[0].reason.code, "mobileLiveUpdates.versionTaken");
   assert.equal(storage.items.size, 1, "the refused publish's zip is removed");
+  const won = results.findIndex(({ status }) => status === "fulfilled");
   const zip = await liveUpdates.download(published[0].value.id);
-  assert.ok(zip, "the published bundle keeps its zip");
+  assert.equal(zip.bytes.toString(), ["first zip", "second zip"][won], "the published bundle keeps its own zip");
 
   // The same zip twice shares one storage key: the refused publish keeps the published one's zip.
   raceAtStorage(storage);

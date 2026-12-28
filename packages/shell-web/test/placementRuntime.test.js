@@ -535,3 +535,65 @@ test("web placement runtime follows explicit surface targeting without role indi
   const adminEntries = runtime.getPlacements({ surface: "admin", target: "shell-layout:top-right" });
   assert.deepEqual(adminEntries.map((placement) => placement.id), ["global.banner", "admin.link"]);
 });
+
+test("web placement runtime refuses a semantic placement declared twice for one owner, and keeps the topology it had", () => {
+  const components = createComponentsStub({ tokens: { "component.menu": () => null } });
+  const runtime = createWebPlacementRuntime({ components, logger: silentLogger });
+  runtime.replacePlacementTopology([semanticTopologyEntry({ id: "shell.primary-nav" })]);
+  runtime.replacePlacements([
+    definePlacement({ id: "test.home", target: "shell.primary-nav", kind: "link", surfaces: ["app"] })
+  ]);
+  runtime.setContext(createPlacementContext());
+  const listed = () => runtime.getPlacements({ surface: "app", target: "shell-layout:primary-menu" }).map((entry) => entry.id);
+  assert.deepEqual(listed(), ["test.home"]);
+
+  assert.throws(
+    () => runtime.replacePlacementTopology([
+      semanticTopologyEntry({ id: "shell.primary-nav", owner: "crm" }),
+      semanticTopologyEntry({ id: "shell.primary-nav", owner: "crm", compact: "shell-layout:bottom-nav" })
+    ]),
+    { message: 'app placement topology contains duplicate semantic placement "shell.primary-nav" for owner "crm".' }
+  );
+  assert.deepEqual(listed(), ["test.home"], "the topology it had still places the link");
+
+  // One id for two owners is two placements.
+  runtime.replacePlacementTopology([
+    semanticTopologyEntry({ id: "shell.primary-nav" }),
+    semanticTopologyEntry({ id: "shell.primary-nav", owner: "crm" })
+  ]);
+  assert.deepEqual(listed(), ["test.home"]);
+});
+
+test("web placement runtime skips a placement whose when() throws, warns with why, and keeps the others", () => {
+  const components = createComponentsStub({ tokens: { "component.a": () => null, "component.b": () => null } });
+  const warnings = [];
+  const runtime = createWebPlacementRuntime({
+    components,
+    logger: { ...silentLogger, warn: (payload, message) => warnings.push({ payload, message }) }
+  });
+  runtime.replacePlacements([
+    definePlacement({
+      id: "broken.item",
+      target: "shell-layout:top-right",
+      surfaces: ["*"],
+      componentToken: "component.a",
+      internal: true,
+      when: ({ auth }) => auth.user.roles.includes("admin")
+    }),
+    definePlacement({
+      id: "steady.item",
+      target: "shell-layout:top-right",
+      surfaces: ["*"],
+      componentToken: "component.b",
+      internal: true,
+      when: () => true
+    })
+  ]);
+
+  const listed = runtime.getPlacements({ surface: "app", target: "shell-layout:top-right" });
+  assert.deepEqual(listed.map((entry) => entry.id), ["steady.item"]);
+  assert.deepEqual(warnings, [{
+    payload: { placementId: "broken.item", error: "Cannot read properties of undefined (reading 'user')" },
+    message: "Placement when() predicate failed; placement was skipped."
+  }]);
+});

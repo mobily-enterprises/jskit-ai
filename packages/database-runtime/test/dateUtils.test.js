@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   toIsoString,
   toDatabaseDateTimeUtc,
+  toInsertDateTime,
   toJsonDate,
   toJsonTime,
   toJsonDateTime
@@ -30,6 +31,19 @@ test("toDatabaseDateTimeUtc preserves nullable empty values", () => {
   assert.equal(toDatabaseDateTimeUtc(undefined), null);
   assert.equal(toDatabaseDateTimeUtc(""), null);
   assert.equal(toDatabaseDateTimeUtc("   "), null);
+});
+
+test("toInsertDateTime writes the date given, else its fallback, else now, as a DATETIME(3) UTC string", () => {
+  assert.equal(toInsertDateTime("2024-01-01T01:02:03.045Z"), "2024-01-01 01:02:03.045");
+  assert.equal(toInsertDateTime(new Date("2024-01-01T01:02:03.045Z")), "2024-01-01 01:02:03.045");
+  assert.equal(toInsertDateTime("2024-01-01 01:02:03.045"), "2024-01-01 01:02:03.045");
+  const fallback = new Date("2023-05-06T07:08:09.010Z");
+  for (const missing of [null, undefined, "", "not-a-date"]) {
+    assert.equal(toInsertDateTime(missing, fallback), "2023-05-06 07:08:09.010", String(missing));
+  }
+  const before = Date.now();
+  const now = Date.parse(`${toInsertDateTime(null, "not-a-date").replace(" ", "T")}Z`);
+  assert.ok(now >= before && now <= Date.now(), `${now} is not between ${before} and now`);
 });
 
 test("date utils throw on invalid date", () => {

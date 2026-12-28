@@ -1367,9 +1367,22 @@ test("lost acknowledgement stays uncertain and stop rejects pending admission", 
   assert.equal(turn.read().text, "");
 });
 
-test("storage failure rejects admission and a slow acknowledged write is not a native timeout", async () => {
+test("storage failure rejects admission and a slow acknowledged write is not a native timeout", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const { turn, send } = fixture();
-  await send("slow", { timeoutMs: 5, accept: async () => delay(15) });
+  const writing = Promise.withResolvers();
+  const written = Promise.withResolvers();
+  let outcome = "pending";
+  const slow = send("slow", { timeoutMs: 5, accept: () => { writing.resolve(); return written.promise; } })
+    .then(() => { outcome = "delivered"; }, error => { outcome = error; });
+  await writing.promise;
+  // The acknowledged message's storage write outlasts Claude's 5 ms window three times over.
+  t.mock.timers.tick(15);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(outcome, "pending", "The window does not end a write Claude already acknowledged");
+  written.resolve();
+  await slow;
+  assert.equal(outcome, "delivered");
   await assert.rejects(send("failed", { accept: async () => { throw new Error("Storage offline"); } }), /Storage offline/);
   turn.stop();
 });
@@ -1480,6 +1493,32 @@ test("renewal refuses changed or unrelated successor history before native work 
   });
   assert.equal(f.events.some(event => event[0] === "send"), false);
   assert.match(f.events.at(-1)[1], /will not be submitted again/);
+});
+
+test("renewal refuses while another turn runs, and refuses an accepted turn it cannot confirm or read, sending nothing", async () => {
+  const busy = renewalFixture();
+  busy.state.turn = { id: "person-turn", state: "active", active: true };
+  busy.state.process = {};
+  await assert.rejects(runClaudeRenewalTurn(busy.conversation, busy.input), { code: "conversation_claude_renewal_turn_active",
+    message: "Stop the current turn before renewing this conversation." });
+  assert.deepEqual(busy.events, ["history", ["stop", "Stop the current turn before renewing this conversation."]]);
+  assert.equal(busy.state.lastMessageId, "", "the renewal prompt is never sent");
+
+  const unconfirmed = renewalFixture();
+  unconfirmed.history.userIds.push(unconfirmed.uuid);
+  unconfirmed.history.messages.push({ userId: unconfirmed.uuid, role: "assistant", text: "Unconfirmed" });
+  await assert.rejects(runClaudeRenewalTurn(unconfirmed.conversation, unconfirmed.input), { code: "assistant_claude_turn_unreadable",
+    message: "The accepted Claude renewal turn has no confirmed completion; it will not be submitted again." });
+
+  const unreadable = renewalFixture();
+  unreadable.state.turn = { id: unreadable.uuid, state: "completed", active: false };
+  unreadable.history.userIds.push(unreadable.uuid);
+  unreadable.history.messages.push({ userId: unreadable.uuid, role: "thinking", text: "Private reasoning" },
+    { userId: "other", role: "assistant", text: "Another turn's answer" });
+  await assert.rejects(runClaudeRenewalTurn(unreadable.conversation, unreadable.input, { unreadableCode: "renewal_unreadable" }), {
+    code: "renewal_unreadable", message: "The accepted Claude renewal turn has no readable result; it will not be submitted again.",
+    details: { clientMessageId: unreadable.input.clientMessageId, inputAccepted: true, threadId: unreadable.state.id, turnId: unreadable.uuid } });
+  for (const f of [unconfirmed, unreadable]) assert.equal(f.events.some(event => event[0] === "send" || event[0] === "wait"), false);
 });
 
 test("a refusal hands the caller's createError its message and its own code", async () => {
@@ -1667,6 +1706,7 @@ async function publishedClaudeFixture(t, { publication = true, providerId = "ant
     },
     process: {
       configure() { return {}; },
+      configureTerminal: (entry, terminalContext) => behavior.configureTerminal(entry, terminalContext),
       async create(options) {
         // Claude Code 2.1.330's answers: an interrupt's receipt precedes the
         // interrupted turn's result, and its drain loop then runs every input
@@ -1890,12 +1930,14 @@ test("a finished Claude turn's goal refresh cannot complete the next turn", asyn
   const next = f.entry.completion.promise;
   release.resolve();
   await settling;
-  assert.equal(await Promise.race([next.then(() => "completed"), delay(20).then(() => "working")]), "working");
+  // The refresh has settled; whatever it set in motion runs before the next turn of the event loop.
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(await stillPending(next), true, "The goal refresh did not complete the next turn");
   await f.frame({ type: "result", subtype: "success", result: "Next answer" });
   assert.deepEqual([(await next).status, (await next).text], ["completed", "Next answer"]);
 });
 
-for (const [script, frames] of Object.entries(claudeTurnScripts)) test(`a person's message or Stop inside any host wait of a Claude conversation leaves every message decided and the next one working: ${script}`, { timeout: 120_000 }, async t => {
+for (const [script, frames] of Object.entries(claudeTurnScripts)) test(`a person's message or Stop inside any host wait of a Claude conversation leaves every message decided and the next one working: ${script}`, async t => {
   const waits = await exploreHostWaits(async ({ intervention, wait }) => {
     const f = await publishedClaudeFixture(t);
     const undelivered = [];
@@ -3579,6 +3621,10 @@ test("Claude goal cancellation at the final native write preserves definite non-
   assert.equal((await f.binding.transcript.readConversationLog()).length, 0);
 });
 
+// What a message or goal meets when its Claude turn finished while it was being prepared, twice: it was never sent.
+const noActiveTurn = { statusCode: 409, code: "conversation_steer_turn_finished", delivery: "not-sent",
+  message: "Claude has no active turn for this message.", messageCode: "assistant.claude.noActiveTurn" };
+
 for (const action of ["set", "resume"]) for (const finishCount of [1, 2]) test(`Claude goal re-admits a definite finished-turn race once, action=${action}, finishes=${finishCount}`, { timeout: 5_000 }, async t => {
   const f = await suppliedCommonFixture(t, { tools: false });
   let preparations = 0;
@@ -3606,7 +3652,7 @@ for (const action of ["set", "resume"]) for (const finishCount of [1, 2]) test(`
     expectedSegmentId: `claude:${f.conversationId}` };
   const pending = f.conversation.updateGoal(input);
   if (finishCount === 2) {
-    await assert.rejects(pending, error => error.code === "conversation_steer_turn_finished" && error.delivery === "not-sent");
+    await assert.rejects(pending, noActiveTurn);
     assert.equal(writes, 0);
   } else {
     assert.equal((await pending).status, "accepted");
@@ -3637,7 +3683,7 @@ for (const finishCount of [1, 2]) test(`Claude re-admits a message once when its
   });
   const pending = f.conversation.send({ messageId: "racing-message", text: "Deployment is done, continue the goal!" });
   if (finishCount === 2) {
-    await assert.rejects(pending, error => error.code === "conversation_steer_turn_finished" && error.delivery === "not-sent");
+    await assert.rejects(pending, noActiveTurn);
     assert.equal(writes, 0);
   } else {
     await pending;
@@ -4036,6 +4082,66 @@ test("Claude context compaction runs native /compact as a local command without 
   assert.equal(f.entry.turn.active, true);
 });
 
+test("Claude refuses to open a saved conversation it cannot trust, or another conversation it never saved, naming the code", async () => {
+  const mainId = "12345678-1234-4234-8234-123456789abc";
+  const otherId = "87654321-4321-4321-8321-cba987654321";
+  const context = { key: "refused-opens", workdir: "/srv/refused-opens" };
+  let saved;
+  const owner = createClaudeConversationOwner({ configRoot: context.workdir, onEvent: async () => {},
+    store: { select() {}, read: () => saved, async save() {}, async hasMessage() { return false; }, readSessionConversations: () => ({ ids: [], context }) },
+    preparation: {}, process: { configure() { return {}; } } });
+  const paused = { threadId: mainId, objective: "Finish every check", createdAt: 1790000000, status: "paused" };
+  const blocked = { ...paused, status: "blocked", reason: "Waiting for the pilot." };
+  for (const [record, code, message] of [
+    ["{not json", "conversation_claude_saved_state_unreadable",
+      `The saved Claude conversation ${mainId} is unreadable. Restore its saved conversation state.`],
+    ...[{ ...paused, objective: " " }, { ...paused, threadId: otherId }, { ...paused, status: "blocked" }, { ...paused, createdAt: "yesterday" }]
+      .map(pausedGoal => [JSON.stringify({ pausedGoal }), "conversation_claude_retained_goal_invalid",
+        "The retained Claude goal is invalid. Restore its saved conversation state."]),
+    ...[{ ...blocked, reason: "" }, { ...blocked, reason: "x".repeat(1001) }].map(blockedGoal => [JSON.stringify({ blockedGoal }),
+      "conversation_claude_retained_goal_invalid", "The retained Claude goal is invalid. Restore its saved conversation state."]),
+    [JSON.stringify({ pausedGoal: paused, blockedGoal: blocked }), "conversation_claude_retained_goal_conflict",
+      "The saved Claude goal cannot be both paused and blocked."]
+  ]) {
+    saved = record;
+    await assert.rejects(owner.open(context, { mainId }), { code, message }, record);
+    assert.equal(owner.entries.size, 0, "a refused conversation is not kept open");
+  }
+  saved = undefined;
+  await assert.rejects(owner.open(context, { conversationId: otherId, mainId }), { code: "conversation_claude_unavailable",
+    message: "This Claude conversation is unavailable." });
+  saved = JSON.stringify({ pausedGoal: paused });
+  assert.deepEqual((await owner.open(context, { mainId })).pausedGoal, paused, "a sound saved goal opens");
+});
+
+test("Claude opens the terminal only once its turn is done and the session stays open, resuming the conversation with its settings", async t => {
+  const f = await publishedClaudeFixture(t);
+  await f.send("working");
+  await assert.rejects(f.owner.stopForTerminal(f.entry), { code: "conversation_claude_terminal_turn_active",
+    message: "Stop the current turn before opening the Claude Code terminal." });
+  assert.equal(f.processes[0].stops, 0, "a refused terminal leaves the working Claude running");
+  await f.frame({ type: "result", subtype: "success", result: "Done" });
+  await assert.rejects(f.owner.stopForTerminal(f.entry, { sessionClosing: true }), { code: "conversation_claude_session_closing",
+    message: "This session is closing." });
+  assert.equal(f.processes[0].stops, 0);
+  await f.owner.stopForTerminal(f.entry);
+  assert.equal(f.processes[0].stops, 1, "the terminal takes over from a stopped Claude");
+  assert.equal(f.entry.process, null);
+
+  f.behavior.configureTerminal = async (entry, context) => {
+    assert.equal(entry, f.entry);
+    assert.equal(context, f.context);
+    return { systemPrompt: Promise.resolve("Terminal instructions"), model: "opus", effort: "high", permissionMode: "acceptEdits",
+      settings: { fallbackModel: [], effortLevel: "high" }, env: { ANTHROPIC_BASE_URL: "https://api.anthropic.com" } };
+  };
+  const terminal = await f.owner.prepareTerminal(f.entry, f.context);
+  assert.deepEqual(terminal.env, { ANTHROPIC_BASE_URL: "https://api.anthropic.com", DISABLE_AUTOUPDATER: "1" },
+    "the terminal's Claude never updates itself under the session");
+  assert.deepEqual(terminal.args, ["--resume", f.conversationId, "--append-system-prompt", "Terminal instructions",
+    "--system-prompt-snapshot", "off", "--model", "opus", "--effort", "high", "--permission-mode", "acceptEdits",
+    "--settings", JSON.stringify({ fallbackModel: [], effortLevel: "high" })], "an interactive Claude, not --print, on this conversation");
+});
+
 test("Claude context compaction reports native failure and refuses an active turn", async t => {
   const f = await publishedClaudeFixture(t);
   f.behavior.initialize = native => {
@@ -4049,7 +4155,11 @@ test("Claude context compaction reports native failure and refuses an active tur
   await assert.rejects(f.owner.compactContext(f.entry), /could not summarise its context/);
   assert.equal(f.entry.localCommand, null);
   await f.send("working");
-  await assert.rejects(f.owner.compactContext(f.entry), error => error.statusCode === 409 && /still working/.test(error.message));
+  const inputs = (f.behavior.nativeInputs || []).length;
+  await assert.rejects(f.owner.compactContext(f.entry), { statusCode: 409, code: "assistant_claude_compact_while_working",
+    message: "Claude is still working. Wait for it to finish before freeing its context.", messageCode: "assistant.claude.compactWhileWorking" });
+  assert.equal(f.behavior.nativeInputs.length, inputs, "no /compact reaches a working Claude");
+  assert.equal(f.entry.localCommand, null);
 });
 
 
@@ -4342,6 +4452,35 @@ test("Claude refuses ordinary input when the paused native goal could not be cle
   assert.equal((await f.owner.readGoal(f.entry)).goal.status, "paused");
   assert.deepEqual(f.behavior.nativeInputs.slice(-2), ["/goal clear", "Explain"]);
   await f.frame({ type: "result", subtype: "success", result: "Ordinary retry" });
+});
+
+
+test("a paused goal's start refuses with the reason its native clear failed, timed out or left no receipt, and sends nothing", { timeout: 5_000 }, async t => {
+  const deadlines = holdDeadlines(t, 30_000);
+  const f = await publishedClaudeFixture(t);
+  await f.owner.updateGoal(f.entry, { action: "set", objective: "Finish every check", messageId: "clear-refusals-set" });
+  const goal = (await f.owner.readGoal(f.entry)).goal;
+  await f.owner.stopConversation(f.entry, "The application stopped.");
+  await f.owner.updateGoal(f.entry, { action: "pause", ...goal });
+  const cases = [
+    ["conversation_claude_goal_suspend_failed", "Claude could not suspend its retained goal checker.",
+      (native, input) => native.options.onEvent({ type: "result", subtype: "error_during_execution", is_error: true, local_command: "goal",
+        user_message_uuid: input.messageId })],
+    ["conversation_claude_goal_suspend_timeout", "Claude timed out suspending its retained goal checker.", () => {}],
+    // Claude answers success but its history never records the clear.
+    ["conversation_claude_goal_clear_unconfirmed", "Claude has not saved the retained goal's native clear receipt.",
+      (native, input) => native.options.onEvent({ type: "result", subtype: "success", local_command: "goal", user_message_uuid: input.messageId })]
+  ];
+  for (const [code, message, answer] of cases) {
+    const sent = [];
+    f.behavior.initialize = native => {
+      native.client.send = async (text, input) => { sent.push(text); await answer(native, input); };
+    };
+    await assert.rejects(deadlines.expire(f.send(`ordinary-${code}`), () => sent.length > 0), { code, message, delivery: "not-sent" });
+    assert.deepEqual(sent, ["/goal clear"], `${code}: the person's message is never sent`);
+    assert.equal(f.entry.process, null, `${code}: the process that could not stand the checker down is stopped`);
+    assert.deepEqual((await f.owner.readGoal(f.entry)).goal, { ...goal, status: "paused" });
+  }
 });
 
 

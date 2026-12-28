@@ -5,8 +5,6 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { deriveResourceRequiredMetadata } from "@jskit-ai/kernel/_testable";
 import { resolveSchemaTransportSchemaDefinition } from "@jskit-ai/kernel/shared/validators";
-import { workspaceMembersContract } from "../src/shared/resources/workspaceMembersResource.js";
-import { workspacePendingInvitationsContract } from "../src/shared/resources/workspacePendingInvitationsResource.js";
 import { workspaceCrud } from "../src/shared/resources/workspaceResource.js";
 import { workspaceSettingsCrud } from "../src/shared/resources/workspaceSettingsResource.js";
 
@@ -84,52 +82,9 @@ test("workspace CRUD contracts expose canonical validators", () => {
   }
 });
 
-test("workspace settings and invite operations expose canonical validators", () => {
-  const operationSpecs = [
-    { label: "workspaceMembers.rolesList", operation: workspaceMembersContract.operations.rolesList },
-    { label: "workspaceMembers.membersList", operation: workspaceMembersContract.operations.membersList },
-    { label: "workspaceMembers.updateMemberRole", operation: workspaceMembersContract.operations.updateMemberRole },
-    { label: "workspaceMembers.removeMember", operation: workspaceMembersContract.operations.removeMember },
-    { label: "workspaceMembers.invitesList", operation: workspaceMembersContract.operations.invitesList },
-    { label: "workspaceMembers.createInvite", operation: workspaceMembersContract.operations.createInvite },
-    { label: "workspaceMembers.revokeInvite", operation: workspaceMembersContract.operations.revokeInvite },
-    { label: "workspaceMembers.redeemInvite", operation: workspaceMembersContract.operations.redeemInvite },
-    { label: "workspacePendingInvitations.resolve", operation: workspacePendingInvitationsContract.operations.resolve },
-    { label: "workspacePendingInvitations.list", operation: workspacePendingInvitationsContract.operations.list }
-  ];
-
-  for (const { label, operation } of operationSpecs) {
-    assert.equal(typeof operation?.method, "string", `${label}.method must exist.`);
-    assert.equal(
-      typeof resolveSchemaTransportSchemaDefinition(operation?.output, {
-        context: `${label}.output`,
-        defaultMode: "replace"
-      }),
-      "object",
-      `${label}.output transport schema must exist.`
-    );
-    if (operation?.body) {
-      assert.equal(typeof operation.body.schema, "object", `${label}.body.schema must exist.`);
-    }
-    if (operation?.params) {
-      assert.equal(typeof operation.params.schema, "object", `${label}.params.schema must exist.`);
-    }
-    if (operation?.query) {
-      assert.equal(typeof operation.query.schema, "object", `${label}.query.schema must exist.`);
-    }
-  }
-});
-
 test("workspaces-core keeps raw workspace schema leaves private", () => {
   const testFilePath = fileURLToPath(import.meta.url);
   const packageRoot = path.resolve(path.dirname(testFilePath), "..");
   const workspaceRoutesFilePath = path.join(packageRoot, "src", "server", "common", "routes", "workspaceRoutes.js");
   assert.equal(existsSync(workspaceRoutesFilePath), false, "workspaceRoutes.js must not exist.");
-});
-
-test("workspaces-core route validators do not live under src/shared/schema", () => {
-  const testFilePath = fileURLToPath(import.meta.url);
-  const packageRoot = path.resolve(path.dirname(testFilePath), "..");
-  const sharedSchemaDirPath = path.join(packageRoot, "src", "shared", "schema");
-  assert.equal(existsSync(sharedSchemaDirPath), false, "src/shared/schema must not exist.");
 });

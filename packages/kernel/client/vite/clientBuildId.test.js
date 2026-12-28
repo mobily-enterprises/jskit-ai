@@ -172,14 +172,27 @@ test("development pages and missing builds have no build id", async (t) => {
 
 test("a development page names the development server's APP_ENV, and refuses without one, naming the fix", (t) => {
   const plugin = createJskitClientBootstrapPlugin();
-  const saved = process.env.APP_ENV;
+  const saved = { APP_ENV: process.env.APP_ENV, STAGING_REACHES_REAL_PEOPLE: process.env.STAGING_REACHES_REAL_PEOPLE };
   t.after(() => {
-    if (saved === undefined) {
-      delete process.env.APP_ENV;
-    } else {
-      process.env.APP_ENV = saved;
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = value;
+      }
     }
   });
+  delete process.env.STAGING_REACHES_REAL_PEOPLE;
+  const realPeopleMeta = () => plugin.transformIndexHtml.handler("<html><head></head></html>", { server: {} })
+    .filter(({ attrs }) => attrs?.name === "jskit-staging-reaches-real-people");
+  process.env.APP_ENV = "staging";
+  assert.deepEqual(realPeopleMeta(), [], "a staging server without real people names none");
+  process.env.STAGING_REACHES_REAL_PEOPLE = "true";
+  assert.deepEqual(realPeopleMeta(), [
+    { tag: "meta", attrs: { name: "jskit-staging-reaches-real-people", content: "true" }, injectTo: "head-prepend" }
+  ]);
+  delete process.env.STAGING_REACHES_REAL_PEOPLE;
+
   const environment = () => plugin.transformIndexHtml.handler("<html><head></head></html>", { server: {} })
     .find(({ attrs }) => attrs?.name === "jskit-app-environment")?.attrs.content;
   process.env.APP_ENV = "development";

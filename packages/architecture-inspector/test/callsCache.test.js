@@ -189,7 +189,9 @@ test("a reused file keeps the call sites of calls that start together apart", as
   await mark(directory, ["src/use.js"]);
   const changed = await change(root, input, "src/tag.js", "export const tag = 2;\n");
   const warm = await inspect(root, { ...changed, cacheDirectory: directory });
-  assert.ok(warm.calls.filter((call) => call.evidence[0].path === "src/use.js").every((call) => call.callee === "reused src/use.js"));
+  // use.js's two calls, make() and its .execute(first), are both the reused records.
+  assert.deepEqual(warm.calls.filter((call) => call.evidence[0].path === "src/use.js").map((call) => call.callee),
+    ["reused src/use.js", "reused src/use.js"]);
   const cold = await inspect(root, changed);
   assert.deepEqual(warm.calls.filter((call) => call.evidence[0].path === "src/actions.js"),
     cold.calls.filter((call) => call.evidence[0].path === "src/actions.js"));

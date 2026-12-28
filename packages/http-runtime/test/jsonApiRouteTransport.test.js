@@ -34,6 +34,10 @@ import { AppError, createValidationError } from "../../kernel/server/runtime/err
 import { buildHttpError } from "../src/shared/clientRuntime/errors.js";
 import { createResourceHost } from "../../resource-runtime/src/server/resourceHost.js";
 import { silentLogger } from "../../kernel/server/runtime/logger.js";
+import { createI18n } from "vue-i18n";
+import { registerJskitMessages, setJskitI18n, useJskitText } from "../../kernel/client/i18n.js";
+import { catalogMessage, formatMessage, messageKeyForCode } from "../../kernel/shared/i18n/index.js";
+import english from "../locales/en.json" with { type: "json" };
 
 const CONTACT_BODY_SCHEMA = Object.freeze({
   schema: createSchema({
@@ -485,8 +489,6 @@ test("JSON:API field errors retain outcomes and permission details remain privat
 });
 
 test("JSON:API errors carry params, message codes and field codes the client renders like plain JSON", async (t) => {
-  const { createI18n } = await import("vue-i18n");
-  const { registerJskitMessages, setJskitI18n, useJskitText } = await import("../../kernel/client/i18n.js");
   registerJskitMessages({ jskit: { testConnectors: { calendar: { pickFirst: "Pick a {kind} first." } } } });
   setJskitI18n(createI18n({
     legacy: false,
@@ -587,31 +589,40 @@ test("JSON:API errors carry params, message codes and field codes the client ren
   }
 });
 
-test("JSON:API transport errors render their English from the http-runtime catalog", async () => {
-  const english = (await import("../locales/en.json", { with: { type: "json" } })).default;
-  const { catalogMessage, formatMessage, messageKeyForCode } = await import("../../kernel/shared/i18n/index.js");
+test("JSON:API transport errors render their English from the http-runtime catalog", () => {
   const transport = createJsonApiResourceRouteTransport({ type: "books" });
   const failures = [
-    () => transport.request.body({ data: null }),
-    () => transport.request.body({ data: { type: "authors", attributes: {} } })
-  ];
-  for (const fail of failures) {
-    let error = null;
-    try {
-      fail();
-    } catch (caught) {
-      error = caught;
+    {
+      payload: { data: null },
+      status: 400,
+      code: "jsonapi_request_body_invalid",
+      message: "JSON:API request body must contain a resource document.",
+      params: {}
+    },
+    {
+      payload: { data: { type: "authors", attributes: {} } },
+      status: 409,
+      code: "jsonapi_request_type_mismatch",
+      message: "JSON:API resource type must be books.",
+      params: { type: "books" }
     }
-    assert.ok(error?.code?.startsWith("jsonapi_"));
-    assert.equal(formatMessage(catalogMessage(english, messageKeyForCode(error.code)), error.params), error.message);
+  ];
+  for (const { payload, status, code, message, params } of failures) {
+    assert.throws(() => transport.request.body(payload), (error) => {
+      assert.equal(error.status, status, code);
+      assert.equal(error.statusCode, status, code);
+      assert.equal(error.code, code);
+      assert.equal(error.message, message);
+      assert.deepEqual(error.params, params, code);
+      assert.equal(formatMessage(catalogMessage(english, messageKeyForCode(error.code)), error.params), error.message);
+      return true;
+    });
   }
 });
 
 // A route declared with no requestType takes no body, such as account security's logout-others: a body sent to it is the
 // client's mistake, answered 400 with its catalogued message, never a 500 counted as the server's failure.
-test("a body sent to a JSON:API route that takes none is refused as the client's mistake", async () => {
-  const english = (await import("../locales/en.json", { with: { type: "json" } })).default;
-  const { catalogMessage, formatMessage, messageKeyForCode } = await import("../../kernel/shared/i18n/index.js");
+test("a body sent to a JSON:API route that takes none is refused as the client's mistake", () => {
   const transport = createJsonApiResourceRouteTransport({ responseType: "sessions" });
   for (const payload of [{}, { data: { type: "sessions", attributes: {} } }]) {
     assert.throws(() => transport.request.body(payload), (error) => {
@@ -950,4 +961,138 @@ test("createJsonApiResourceRouteTransport rejects untagged success payloads", ()
       name: "Merc"
     });
   }, /explicit JSON:API result wrapper/);
+});
+
+test("a nullable-record route answers null data, and a no-content route or a 204 answers nothing", () => {
+  const nullable = createJsonApiResourceRouteTransport({ type: "contacts", successKind: "nullable-record" });
+  assert.deepEqual(nullable.response(returnJsonApiData(null)), { data: null });
+
+  const noContent = createJsonApiResourceRouteTransport({ type: "contacts", successKind: "no-content" });
+  assert.equal(noContent.response(returnJsonApiData({ id: "1", name: "Merc" })), undefined);
+  assert.equal(noContent.response(undefined), undefined);
+
+  const record = createJsonApiResourceRouteTransport({ type: "contacts" });
+  assert.equal(record.response(undefined, { statusCode: 204 }), undefined);
+  assert.deepEqual(record.response(returnJsonApiData({ id: "1", name: "Merc" }), { statusCode: 200 }), {
+    data: { type: "contacts", id: "1", attributes: { name: "Merc" } }
+  });
+});
+
+test("a route's success result that does not fit its kind is refused as the server's failure", () => {
+  const resourceDocument = { data: { type: "contacts", id: "1", attributes: { name: "Merc" } } };
+  const collectionDocument = { data: [resourceDocument.data] };
+  const transportOf = (successKind) => createJsonApiResourceRouteTransport({ type: "contacts", successKind });
+  const cases = [
+    {
+      kind: "record",
+      result: returnJsonApiDocument({ hello: "world" }),
+      code: "jsonapi_document_result_invalid",
+      message: "JSON:API document result must contain a valid JSON:API document."
+    },
+    {
+      kind: "collection",
+      result: returnJsonApiDocument(resourceDocument),
+      code: "jsonapi_document_result_kind_mismatch",
+      message: "JSON:API collection route requires a collection document result."
+    },
+    {
+      kind: "record",
+      result: returnJsonApiDocument(collectionDocument),
+      code: "jsonapi_document_result_kind_mismatch",
+      message: "JSON:API record route requires a resource document result."
+    },
+    {
+      kind: "nullable-record",
+      result: returnJsonApiDocument({ meta: { count: 1 } }),
+      code: "jsonapi_document_result_kind_mismatch",
+      message: "JSON:API record route requires a resource document result."
+    },
+    {
+      kind: "meta",
+      result: returnJsonApiDocument(resourceDocument),
+      code: "jsonapi_document_result_kind_mismatch",
+      message: "JSON:API meta route requires a meta-only document result."
+    },
+    {
+      kind: "meta",
+      result: returnJsonApiData({ count: 1 }),
+      code: "jsonapi_meta_result_missing",
+      message: "JSON:API meta route requires a meta result."
+    },
+    {
+      kind: "record",
+      result: returnJsonApiMeta({ count: 1 }),
+      code: "jsonapi_success_result_kind_invalid",
+      message: "JSON:API resource route requires a data or document result."
+    },
+    {
+      kind: "record",
+      result: returnJsonApiData(null),
+      code: "jsonapi_record_missing",
+      message: "JSON:API resource response requires a record payload."
+    },
+    {
+      kind: "record",
+      result: returnJsonApiData({ name: "Merc" }),
+      code: "jsonapi_record_id_missing",
+      message: "JSON:API resource response requires record.id."
+    },
+    {
+      kind: "record",
+      result: returnJsonApiData({ id: "  ", name: "Merc" }),
+      code: "jsonapi_record_id_missing",
+      message: "JSON:API resource response requires record.id."
+    },
+    {
+      kind: "record",
+      result: returnJsonApiData("Merc"),
+      code: "jsonapi_record_invalid",
+      message: "JSON:API resource response requires an object record."
+    },
+    {
+      kind: "collection",
+      result: returnJsonApiData([{ id: "1", name: "Merc" }, ["not", "a", "record"]]),
+      code: "jsonapi_record_invalid",
+      message: "JSON:API resource response requires an object record."
+    }
+  ];
+
+  for (const { kind, result, code, message } of cases) {
+    assert.throws(() => transportOf(kind).response(result), (error) => {
+      const label = `${kind}: ${message}`;
+      assert.equal(error.code, code, label);
+      assert.equal(error.status, 500, label);
+      assert.equal(error.statusCode, 500, label);
+      assert.equal(error.message, message, label);
+      return true;
+    });
+  }
+});
+
+test("a route contract refuses a success status outside 2xx and a missing output schema", () => {
+  for (const successStatus of [199, 300, 404, 200.5, "ok"]) {
+    assert.throws(
+      () => createJsonApiResourceRouteContract({ type: "contacts", output: CONTACT_RECORD_SCHEMA, successStatus }),
+      { name: "TypeError", message: "JSON:API resource route contract requires a 2xx successStatus." },
+      String(successStatus)
+    );
+  }
+
+  assert.throws(
+    () => createJsonApiResourceRouteContract({ type: "contacts", outputKind: "collection" }),
+    { name: "TypeError", message: "JSON:API resource route contract for contacts requires output schema." }
+  );
+  const noContent = createJsonApiResourceRouteContract({ type: "contacts", outputKind: "no-content", successStatus: 204 });
+  assert.equal(noContent.responses["204"], undefined);
+});
+
+test("buildJsonApiResourceSuccessTransportSchema refuses a kind it does not know", () => {
+  assert.throws(
+    () => buildJsonApiResourceSuccessTransportSchema({ type: "contacts", attributes: CONTACT_RECORD_SCHEMA, kind: "page" }),
+    { name: "TypeError", message: "Unsupported JSON:API success schema kind: page." }
+  );
+  assert.throws(
+    () => buildJsonApiResourceSuccessTransportSchema({ type: "contacts", attributes: CONTACT_RECORD_SCHEMA, kind: "" }),
+    { name: "TypeError", message: "Unsupported JSON:API success schema kind: <empty>." }
+  );
 });

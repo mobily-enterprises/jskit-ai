@@ -112,7 +112,9 @@ test("a Stop that never reaches the server shows Stopping… until the turn's ti
     t.mock.timers.tick(1000);
   }
   await until(() => !runtime.state.isStreaming.value, "The turn's time limit ends it");
-  assert.ok(cancels.length > 3 && cancels.length < 70, `${cancels.length} stop requests in the turn's 120 s`);
+  // On the test's one-second ticks: at once, after 250 ms, 500 ms and 1 s (each on the next tick), then every 2 s
+  // until a pause would pass the turn's time limit: seconds 0, 1, 2, 3 and 5 to 119.
+  assert.equal(cancels.length, 62, "stop requests in the turn's 120 s");
   assert.equal(runtime.state.messages.value.at(-1).status, "error");
   assert.equal(runtime.state.error.value, "The assistant could not be stopped on the server, so it stops at its time limit.");
 });

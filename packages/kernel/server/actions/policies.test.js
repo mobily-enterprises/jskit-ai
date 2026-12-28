@@ -3,7 +3,12 @@ import test from "node:test";
 import { createSchema } from "json-rest-schema";
 
 import { resolveActorId, resolveAuditActorId } from "./actionContributorHelpers.js";
-import { ensureActionPermissionAllowed, normalizeActionInput, normalizeActionOutput } from "./policies.js";
+import {
+  ensureActionPermissionAllowed,
+  ensureActionSurfaceAllowed,
+  normalizeActionInput,
+  normalizeActionOutput
+} from "./policies.js";
 
 test("plain json-rest-schema action schemas validate input without reshaping it", async () => {
   const definition = {
@@ -44,9 +49,8 @@ test("json-rest-schema input validation surfaces plain field keys", async () => 
   await assert.rejects(
     () => normalizeActionInput(definition, { name: "too long" }),
     (error) => {
-      const fieldErrors = error.details?.fieldErrors || {};
-      assert.equal(typeof fieldErrors.name, "string");
-      assert.equal(Object.hasOwn(fieldErrors, "/name"), false);
+      assert.equal(error.code, "ACTION_VALIDATION_FAILED");
+      assert.deepEqual(error.details?.fieldErrors, { name: "Use no more than 1 character." });
       return true;
     }
   );
@@ -76,7 +80,7 @@ test("action output validation preserves valid json-rest-schema output", async (
   assert.deepEqual(result, { ok: true });
 });
 
-test("json-rest-schema action validators normalize action input", async () => {
+test("a patch-mode action input accepts a partial input, without its required fields", async () => {
   const definition = {
     id: "tests.json-rest-schema",
     version: 1,
@@ -95,8 +99,11 @@ test("json-rest-schema action validators normalize action input", async () => {
     }
   };
 
-  const result = await normalizeActionInput(definition, { name: "  Acme  " });
-  assert.deepEqual(result, { name: "Acme" });
+  assert.deepEqual(await normalizeActionInput(definition, {}), {});
+  await assert.rejects(
+    () => normalizeActionInput({ ...definition, input: { ...definition.input, mode: "replace" } }, {}),
+    (error) => error.code === "ACTION_VALIDATION_FAILED" && Object.keys(error.details?.fieldErrors || {}).join() === "name"
+  );
 });
 
 test("json-rest-schema action validators surface field errors", async () => {
@@ -247,5 +254,40 @@ test("action permission enforces required permissions", () => {
         permissions: ["workspace.settings.update"]
       }
     )
+  );
+});
+
+test("an action declared for every surface runs on any surface, or none", () => {
+  const definition = { id: "tests.anywhere", surfaces: ["*"] };
+  for (const surface of ["app", "admin", "", undefined]) {
+    assert.doesNotThrow(() => ensureActionSurfaceAllowed(definition, { surface }), String(surface));
+  }
+  assert.throws(
+    () => ensureActionSurfaceAllowed({ id: "tests.app-only", surfaces: ["app"] }, { surface: "admin" }),
+    { statusCode: 403, code: "ACTION_SURFACE_FORBIDDEN", details: { actionId: "tests.app-only", surface: "admin" } }
+  );
+});
+
+test("an action permission's own message and code replace the default refusals", () => {
+  const definition = {
+    id: "tests.billing",
+    permission: {
+      require: "all",
+      permissions: ["billing.manage"],
+      message: "Ask a billing admin.",
+      code: "BILLING_ADMIN_REQUIRED"
+    }
+  };
+  assert.throws(
+    () => ensureActionPermissionAllowed(definition, { permissions: [] }),
+    { statusCode: 401, message: "Ask a billing admin.", code: "BILLING_ADMIN_REQUIRED", details: { actionId: "tests.billing" } }
+  );
+  assert.throws(
+    () => ensureActionPermissionAllowed(definition, { actor: { id: 7 }, permissions: ["billing.view"] }),
+    { statusCode: 403, message: "Ask a billing admin.", code: "BILLING_ADMIN_REQUIRED" }
+  );
+  assert.throws(
+    () => ensureActionPermissionAllowed({ id: "tests.billing", permission: { require: "authenticated" } }, {}),
+    { statusCode: 401, message: "Authentication required.", code: "ACTION_AUTHENTICATION_REQUIRED" }
   );
 });

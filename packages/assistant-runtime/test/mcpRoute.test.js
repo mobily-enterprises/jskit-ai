@@ -77,13 +77,17 @@ test("the MCP endpoint answers JSON-RPC over HTTP POST with the signed-in person
   assert.equal(notified.body, "");
 });
 
-test("the MCP endpoint keeps no stream open and refuses a person nobody signed in", async (t) => {
+test("the MCP endpoint keeps no stream open, refuses an empty message and refuses a person nobody signed in", async (t) => {
   const app = await mcpApp(t);
   for (const method of ["GET", "DELETE"]) {
     const response = await app.inject({ method, url: "/api/mcp" });
     assert.equal(response.statusCode, 405, method);
     assert.equal(response.headers.allow, "POST");
   }
+  const empty = await post(app, "null");
+  assert.equal(empty.statusCode, 400, empty.body);
+  assert.equal(empty.json().code, "assistant_mcp_body_required");
+  assert.equal(empty.json().error, "An MCP message is a JSON-RPC object in the request body.");
   const stranger = await mcpApp(t, { signedIn: false });
   const refused = await post(stranger, { jsonrpc: "2.0", id: 1, method: "tools/list" });
   assert.equal(refused.statusCode, 401, refused.body);

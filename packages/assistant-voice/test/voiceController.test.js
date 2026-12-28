@@ -110,3 +110,49 @@ test("rapid open requests cannot activate an earlier queued target", async t => 
   assert.equal(f.sessions.length, 1);
   assert.equal(f.controller.state.binding.id, "c");
 });
+
+test("ending voice with unsent speech keeps the session and asks to finish or discard", async t => {
+  const f = fixture(t);
+  await f.controller.open({ conversation: f.target("a") });
+  f.controller.minimize();
+  f.sessions[0].hasUnsentSpeech.value = true;
+  assert.equal(await f.controller.end(), false);
+  assert.equal(f.controller.state.session, f.sessions[0]);
+  assert.equal(f.controller.state.visible, true);
+  assert.equal(f.controller.state.error, "Finish or discard your recording before ending voice.");
+  assert.deepEqual(f.events, ["retain:a", "start:a"]);
+});
+
+test("open refuses a binding without its identity, state or text submission", async t => {
+  const f = fixture(t);
+  const refusal = { name: "TypeError", message: "Voice requires a conversation identity, state and text submission." };
+  for (const missing of ["id", "state", "submitText"]) {
+    const conversation = f.target("a");
+    delete conversation[missing];
+    await assert.rejects(f.controller.open({ conversation }), refusal, `a binding without ${missing}`);
+  }
+  await assert.rejects(f.controller.open(), refusal);
+  assert.deepEqual(f.events, []);
+});
+
+test("open refuses a conversation that is not available for voice", async t => {
+  const f = fixture(t);
+  const unavailable = f.target("b");
+  unavailable.available = false;
+  await assert.rejects(f.controller.open({ conversation: unavailable }), {
+    message: "This conversation is not available for voice.",
+    messageCode: "assistant.voice.errors.notAvailable"
+  });
+  assert.equal(f.controller.state.session, null);
+  assert.deepEqual(f.events, []);
+});
+
+test("open refuses after the host is disposed", async t => {
+  const f = fixture(t);
+  await f.controller.dispose();
+  await assert.rejects(f.controller.open({ conversation: f.target("c") }), {
+    message: "The voice host has been disposed.",
+    messageCode: "assistant.voice.errors.hostDisposed"
+  });
+  assert.deepEqual(f.events, []);
+});

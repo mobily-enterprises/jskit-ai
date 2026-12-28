@@ -151,3 +151,24 @@ test("an action that declares a hint wrongly stops the catalogue", async () => {
     await assert.rejects(mcp.handle(rpc(1, "tools/list"), PERSON), new RegExp(`extensions.assistant.${hint}`));
   }
 });
+
+test("the server refuses to start without a tool catalogue, a named and versioned serverInfo, or a positive page size", () => {
+  const actions = createActionCatalogue();
+  actions.register({ contributorId: "test.mcp", domain: "demo", actions: [action({ id: "books.create" })] });
+  const catalog = createServiceToolCatalog(actions, MCP_TOOL_CATALOG_OPTIONS);
+  const serverInfo = { name: "demo", version: "1" };
+  const refusals = [
+    [{ serverInfo }, "createMcpToolServer requires a tool catalogue."],
+    [{ catalog: { resolveToolSet: catalog.resolveToolSet }, serverInfo }, "createMcpToolServer requires a tool catalogue."],
+    [{ catalog: { executeToolCall: catalog.executeToolCall }, serverInfo }, "createMcpToolServer requires a tool catalogue."],
+    [{ catalog }, "createMcpToolServer requires serverInfo with a name and a version."],
+    [{ catalog, serverInfo: { name: " ", version: "1" } }, "createMcpToolServer requires serverInfo with a name and a version."],
+    [{ catalog, serverInfo: { name: "demo" } }, "createMcpToolServer requires serverInfo with a name and a version."],
+    [{ catalog, serverInfo: "demo 1" }, "createMcpToolServer requires serverInfo with a name and a version."],
+    ...[0, -1, 1.5, "10", Number.NaN].map(pageSize => [{ catalog, serverInfo, pageSize }, "createMcpToolServer pageSize must be a positive integer."])
+  ];
+  for (const [options, message] of refusals) {
+    assert.throws(() => createMcpToolServer(options), { name: "TypeError", message }, JSON.stringify(options));
+  }
+  assert.equal(typeof createMcpToolServer({ catalog, serverInfo, pageSize: 1 }).handle, "function");
+});

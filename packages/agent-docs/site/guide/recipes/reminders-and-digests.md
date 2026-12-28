@@ -144,7 +144,7 @@ scheduled-sends table and the mailer are the app's own, built on them.
 Prove each behaviour at the cheapest level, never against development data
 and never through a real email service.
 
-- **Server tests** (`jskit test`, on `TEST_DB_NAME`, with a fixed clock):
+- **Server tests** (`npm test`, which is `jskit test --databases`, each file on its own copy of `TEST_DB_NAME`, with a fixed clock):
   `runOnce()` sends what is due and nothing else; two runners at once send
   each row once; a row claimed and not marked sent is sent again after the
   claim's expiry, with the same idempotency key; a reminder moves with its

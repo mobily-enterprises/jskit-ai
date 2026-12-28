@@ -199,7 +199,7 @@ test("native binding writes preserve the current original run without copying it
   assert.deepEqual(replacement.predecessors.at(-1).binding.codexAppServerRun, advancedRun);
 });
 
-test("Codex exposes the durable native identity before dispatch and respects a rejected gate", async t => {
+test("Codex exposes the durable native identity before dispatch, respects a rejected gate and never runs a goal as a message", async t => {
   const f = await fixture(t);
   await f.first.close();
   const driver = createCodexConversationDriver(f.driverOptions);
@@ -222,6 +222,13 @@ test("Codex exposes the durable native identity before dispatch and respects a r
   const blocked = new Error("Dispatch stopped by the persisted delivery gate.");
   let checked = false;
   try {
+    await assert.rejects(provider.run({ configuration, input: { ...input, goal: { action: "set", objective: "Finish the goal" } },
+      signal: new AbortController().signal,
+      beforeDispatch() { assert.fail("A goal is never dispatched as a message."); },
+      accept() { assert.fail("A goal is never admitted as a message."); },
+      onMessage() {}, onEvent() {}
+    }), { message: "Codex goals are controls. Inspect any unresolved goal-message record before continuing.",
+      messageCode: "assistant.codex.goalsAreControls" });
     await assert.rejects(provider.run({ configuration, input, signal: new AbortController().signal,
       async beforeDispatch(identity) {
         assert.deepEqual(identity, { threadId: (await readBinding()).threadId });
@@ -332,7 +339,9 @@ test("older uncertain Codex goal-message records remain inspection-only", async 
   const snapshot = () => f.storage.read("conversation", async transaction => ({ metadata: await transaction.readMetadata(),
     turns: await Promise.all((await transaction.listTurnIds()).map(id => transaction.readTurn(id))) }));
   const saved = await snapshot();
-  await assert.rejects(f.conversation.updateGoal(command), { code: "conversation_delivery_uncertain" });
+  await assert.rejects(f.conversation.updateGoal(command), { statusCode: 409, code: "conversation_delivery_uncertain",
+    message: "Check the uncertain command's delivery before changing the goal.",
+    messageCode: "assistant.conversation.goalCommandDeliveryUncertain" });
   const inspected = await f.conversation.inspectDelivery({ messageId: "old-goal" });
   assert.equal(inspected.status, "accepted");
   assert.match(inspected.recoveryLimitation, /offline inspection/);
@@ -343,7 +352,9 @@ test("older uncertain Codex goal-message records remain inspection-only", async 
     await transaction.writeMetadata(metadata);
   });
   const bindingOnly = await snapshot();
-  await assert.rejects(f.conversation.updateGoal(command), { code: "conversation_delivery_uncertain" });
+  await assert.rejects(f.conversation.updateGoal(command), { statusCode: 409, code: "conversation_delivery_uncertain",
+    message: "A goal command from an earlier runtime has unresolved delivery. Inspect its saved state before changing the goal.",
+    messageCode: "assistant.conversation.earlierGoalCommandUnresolved" });
   assert.deepEqual(await snapshot(), bindingOnly);
   assert.equal((await f.trace()).filter(row => row.method === "thread/goal/set").length, 0);
 });
@@ -747,17 +758,28 @@ for (const deferBudgetCompletion of [false, true]) test(deferBudgetCompletion
 
 test("failed tracked Codex history storage stops owned work and recovers the exact result without replay", async t => {
   let rejectHistory = false;
+  // Resolved by the write that saves the inspected turn's stop for its lost observation, while history is refused.
+  const observationStopped = Promise.withResolvers();
+  const stoppedForLoss = binding => binding?.observationLoss?.stopped &&
+    binding.codexAppServerRun?.providerStatus === "observation_lost" && !binding.codexAppServerRun.active;
   const f = await fixture(t, { checkpoints: true, storage: disk => ({ read: disk.read,
-    write: (scope, callback) => disk.write(scope, async transaction => {
-      const result = await callback(transaction);
-      if (rejectHistory) for (const id of await transaction.listTurnIds()) {
-        const turn = await transaction.readTurn(id);
-        if (turn.messages.some(message => message.role === "assistant" && message.text === "Goal reply 3")) {
-          throw new Error("Goal storage failed");
+    write: async (scope, callback) => {
+      const written = await disk.write(scope, async transaction => {
+        const result = await callback(transaction);
+        if (rejectHistory) for (const id of await transaction.listTurnIds()) {
+          const turn = await transaction.readTurn(id);
+          if (turn.messages.some(message => message.role === "assistant" && message.text === "Goal reply 3")) {
+            throw new Error("Goal storage failed");
+          }
         }
+        return result;
+      });
+      if (rejectHistory && scope === "conversation") {
+        const binding = await disk.read(scope, async transaction => (await transaction.readMetadata()).runtime.binding);
+        if (stoppedForLoss(binding)) observationStopped.resolve(binding);
       }
-      return result;
-    })
+      return written;
+    }
   }) });
   await f.conversation.send({ messageId: "storage-goal", text: "native-goal" });
   assert.equal((await f.conversation.wait()).error, "");
@@ -774,13 +796,10 @@ test("failed tracked Codex history storage stops owned work and recovers the exa
   rejectHistory = true;
   try {
     await assert.rejects(reopened.inspectDelivery({ messageId: "storage-goal" }), /Goal storage failed/);
-    let stopped;
-    for (let attempt = 0; attempt < 500; attempt++) {
-      stopped = await f.storage.read("conversation", async transaction => (await transaction.readMetadata()).runtime.binding);
-      if (stopped.observationLoss?.stopped && stopped.codexAppServerRun.providerStatus === "observation_lost" &&
-          !stopped.codexAppServerRun.active) break;
-      await new Promise(resolve => setTimeout(resolve, 10));
-    }
+    // The stop may be saved before the refused inspection settles, or after it.
+    const saved = await f.storage.read("conversation", async transaction => (await transaction.readMetadata()).runtime.binding);
+    const stopped = stoppedForLoss(saved) ? saved
+      : await within(observationStopped.promise, "The inspected turn's stop for its lost observation was never saved.", 5_000);
     assert.ok(stopped.observationLoss, "The original inspected-turn failure must retain its observation barrier.");
     assert.equal(stopped.observationLoss.stopped, true);
     assert.equal(stopped.codexAppServerRun.active, false);
@@ -930,6 +949,23 @@ test("Codex refuses dispatch when its required command hook is missing", async t
   assert.equal((await f.trace()).some(row => row.method === "thread/start"), false);
 });
 
+// An older Codex reports no history mode for the thread it creates; its provider refuses only "legacy" (codexProviderThreads.test.js).
+test("Codex refuses a new conversation whose thread it creates without paginated history, for a message and a goal", async t => {
+  const missing = { message: "Codex did not create the required paginated history. Update Codex before starting this conversation.",
+    messageCode: "assistant.codex.paginatedHistoryMissing" };
+  // Each command creates the conversation's first thread, so each has a conversation of its own.
+  const sent = await fixture(t, { historyMode: null });
+  await assert.rejects(sent.conversation.send(input), missing, "the first message");
+  const goal = await fixture(t, { historyMode: null });
+  await assert.rejects(goal.conversation.updateGoal({ action: "set", objective: "Finish the goal",
+    expectedSegmentId: (await goal.conversation.read()).segmentId }), missing, "the first goal");
+  for (const f of [sent, goal]) {
+    const trace = await f.trace();
+    assert.equal(trace.filter(row => row.method === "thread/start").length, 1);
+    assert.equal(trace.some(row => ["turn/start", "thread/goal/set"].includes(row.method)), false, "no work was started");
+  }
+});
+
 test("Codex receives authorized image content and retains receipts through uncertain admission", async t => {
   const image = Buffer.from("authorized-image");
   const receipt = { attachmentId: "picture", fileName: "picture.png", size: image.length };
@@ -957,11 +993,11 @@ test("Codex receives authorized image content and retains receipts through uncer
 });
 
 // Settles as `promise` does, or fails with `waited` after two seconds, and leaves no timer running either way.
-async function within(promise, waited) {
+async function within(promise, waited, limitMs = 2_000) {
   let timer;
   try {
     return await Promise.race([promise, new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(waited)), 2_000);
+      timer = setTimeout(() => reject(new Error(waited)), limitMs);
     })]);
   } finally {
     clearTimeout(timer);
@@ -1570,6 +1606,26 @@ test("Codex distinguishes native account IDs sharing an email without treating t
   assert.equal((await f.trace()).filter(row => row.method === "turn/start").length, 2);
 });
 
+test("Codex refuses malformed or oversized credential data and a signed-out account before starting a turn", async t => {
+  const f = await fixture(t);
+  const root = path.join(f.directory, "codex");
+  await mkdir(root);
+  const authFile = path.join(root, "auth.json");
+  const unreadable = { message: "Codex credential data could not be read. Restore its account configuration.",
+    messageCode: "assistant.codex.credentialsUnreadable" };
+  await writeFile(authFile, "{ \"tokens\": ");
+  await assert.rejects(f.conversation.send({ messageId: "malformed", text: "Hello" }), unreadable, "malformed credentials");
+  // Valid credentials followed by padding past 1 MiB: only the size limit refuses them.
+  await writeFile(authFile, JSON.stringify({ tokens: { account_id: "padded-account" } }) + " ".repeat(1024 * 1024));
+  await assert.rejects(f.conversation.send({ messageId: "oversized", text: "Hello" }), unreadable, "oversized credentials");
+  await rm(authFile);
+  // Codex answers an account with no email and no API key: nobody is signed in.
+  await writeFile(f.account, "");
+  await assert.rejects(f.conversation.send({ messageId: "signed-out", text: "Hello" }),
+    { message: "Sign in with codex login before using this conversation.", messageCode: "assistant.codex.signInRequired" });
+  assert.equal((await f.trace()).filter(row => row.method === "turn/start").length, 0, "no turn was started");
+});
+
 test("losing the Codex socket stops its process and preserves the failed accepted turn", async t => {
   const f = await fixture(t);
   await f.conversation.send({ messageId: "disconnect", text: "disconnect" });
@@ -1599,10 +1655,10 @@ test("cancel during a shared Codex handshake releases its caller and leaves star
     if (ended) throw ended;
     await new Promise(resolve => setTimeout(resolve, 20));
   }
-  const started = Date.now();
+  // The handshake is still held (its gate is written only below): the send ends as the cancel stops the starting
+  // server, not with the 30-second handshake timeout, which this test could not outlast.
   await f.conversation.cancel();
-  await assert.rejects(sending);
-  assert.ok(Date.now() - started < 1500, "cancel must not wait for the 30-second handshake timeout");
+  await assert.rejects(sending, { messageCode: "assistant.conversation.stoppedOnClose", message: "Stopped when the application shut down." });
   assert.equal((await f.conversation.read()).conversationLog.length, 0);
   await writeFile(gate, "ready");
   const peer = await f.first.open({ id: "peer", configuration });

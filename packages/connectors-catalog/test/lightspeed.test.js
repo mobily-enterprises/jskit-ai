@@ -7,6 +7,7 @@ import { createFileConnectionStore, createCredentialProtection } from "../../con
 import { parseIntegrationConfiguration } from "../../connectors-core/src/shared/configuration.js";
 import { lightspeedProvider } from "../src/server/lightspeed.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { configurationRefusedFor } from "./support/refusals.js";
 
 const context = { applicationId: "application-one", subjectId: "user-one" };
 const args = { context, integrationId: "retail" };
@@ -184,7 +185,7 @@ test("Lightspeed rejects malformed successes and oversized pages and redacts pro
     { data: [{ ...item, id: null }], version: page.version }, { data: [], version: { min: 0, max: null } },
     { data: [item], version: { min: item.version + 1, max: item.version } }, { data: [item, item], version: page.version }]) {
     f.state.value = value;
-    await assert.rejects(f.service.invoke({ ...args, operation: "products.list", input: { page_size: 1 } }), (error) => ["connector_response_invalid", "connector_provider_failed"].includes(error.code));
+    await assert.rejects(f.service.invoke({ ...args, operation: "products.list", input: { page_size: 1 } }), { code: "connector_response_invalid" }, JSON.stringify(value));
   }
   f.state.value = undefined; f.state.status = 204;
   await assert.rejects(f.service.invoke({ ...args, operation: "products.list" }), { code: "connector_response_invalid" });
@@ -215,11 +216,11 @@ test("Lightspeed guide and form share strict store/reference validation and all 
   assert.equal(lightspeedProvider.scopes.length, 49); assert.equal(lightspeedProvider.scopes.filter((scope) => scope.recommended).length, 16);
   for (const value of ["", "https://your-store.retail.lightspeed.app", "a.b", "a b", "a/b", "a@b", "a?b", "-a", "a-", "STORE", "a".repeat(64)]) {
     const invalid = JSON.parse(json); invalid.integrations.retail.settings.domainPrefix = value;
-    assert.throws(() => parseIntegrationConfiguration(JSON.stringify(invalid), { providers: [lightspeedProvider] }));
+    assert.throws(() => parseIntegrationConfiguration(JSON.stringify(invalid), { providers: [lightspeedProvider] }), configurationRefusedFor(["integrations.retail.settings.domainPrefix"]), value);
   }
   for (const [field, value] of [["clientSecretRef", "raw-secret"], ["callbackUrlRef", callback]]) {
     const invalid = JSON.parse(json); invalid.registrations.lightspeed[field] = value;
-    assert.throws(() => parseIntegrationConfiguration(JSON.stringify(invalid), { providers: [lightspeedProvider] }));
+    assert.throws(() => parseIntegrationConfiguration(JSON.stringify(invalid), { providers: [lightspeedProvider] }), configurationRefusedFor([`registrations.lightspeed.${field}`]));
   }
 });
 

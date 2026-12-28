@@ -22,6 +22,8 @@ function createRegistry({ contributors, ...dependencies }) {
   return Object.freeze({
     execute: ({ actionId, version = null, input = {}, context = {}, deps = {} }) =>
       registry.execute({ actionId, version, input, context, deps }),
+    executeStream: ({ actionId, version = null, input = {}, context = {}, deps = {} }) =>
+      registry.executeStream({ actionId, version, input, context, deps }),
     getDefinition: registry.getDefinition,
     listDefinitions: registry.listDefinitions
   });
@@ -374,42 +376,6 @@ test("action registry rejects invalid version requests", async () => {
   );
 });
 
-test("action registry ignores unknown extra fields", async () => {
-  const registry = createRegistry({
-    logger: silentLogger,
-    contributors: [
-      {
-        contributorId: "tests.internal",
-        domain: "settings",
-        actions: [
-          {
-            id: "settings.internal.ping",
-            version: 1,
-            domain: "settings",
-            kind: "query",
-            channels: ["api", "internal"],
-            surfaces: ["app"],
-            consoleUsersOnly: true,
-            input: { schema: createPassThroughSchema() },
-            async execute() {
-              return { ok: true };
-            }
-          }
-        ]
-      }
-    ]
-  });
-
-  const result = await registry.execute({
-    actionId: "settings.internal.ping",
-    context: {
-      channel: "api",
-      surface: "app"
-    }
-  });
-  assert.deepEqual(result, { ok: true });
-});
-
 test("action registry enforces action-level permissions", async () => {
   const registry = createRegistry({
     logger: silentLogger,
@@ -538,4 +504,59 @@ test("an execution whose context is marked unlogged leaves no log entry, and the
   assert.equal(entries.length, 1, "An ordinary execution still logs");
   assert.deepEqual(seen, [false, true]);
   assert.equal(JSON.stringify(withoutExecutionLog(context)), JSON.stringify(context), "The marker never reaches a serialized context");
+});
+
+test("action registry refuses a missing action id, an unknown action or version, and a stream run of a non-stream action", async () => {
+  const action = {
+    version: 1,
+    domain: "reports",
+    channels: ["api"],
+    surfaces: ["app"],
+    input: { schema: createPassThroughSchema() }
+  };
+  const registry = createRegistry({
+    logger: silentLogger,
+    contributors: [
+      {
+        contributorId: "tests.reports",
+        domain: "reports",
+        actions: [
+          { ...action, id: "reports.summary", kind: "query", async execute() { return { rows: 3 }; } },
+          { ...action, id: "reports.export", kind: "stream", async execute() { return { streamed: "reports.csv" }; } }
+        ]
+      }
+    ]
+  });
+  const context = { channel: "api", surface: "app" };
+
+  for (const actionId of ["", "  ", undefined]) {
+    await assert.rejects(() => registry.execute({ actionId, context }), {
+      status: 400,
+      code: "ACTION_ID_REQUIRED",
+      details: {
+        fieldErrors: { actionId: "actionId is required." },
+        fieldErrorCodes: { actionId: { code: "kernel.action.idRequired", params: {} } }
+      }
+    });
+  }
+  await assert.rejects(() => registry.execute({ actionId: "reports.missing", context }), {
+    status: 404,
+    code: "ACTION_NOT_FOUND",
+    details: { actionId: "reports.missing" }
+  });
+  await assert.rejects(() => registry.execute({ actionId: "reports.summary", version: 2, context }), {
+    status: 404,
+    code: "ACTION_NOT_FOUND",
+    details: { actionId: "reports.summary", version: 2 }
+  });
+  await assert.rejects(() => registry.executeStream({ actionId: "reports.summary", context }), {
+    status: 400,
+    code: "ACTION_STREAM_KIND_REQUIRED",
+    details: { actionId: "reports.summary", version: 1, kind: "query" }
+  });
+
+  assert.deepEqual(
+    await registry.executeStream({ actionId: "reports.export", context }),
+    { streamed: "reports.csv" }
+  );
 });

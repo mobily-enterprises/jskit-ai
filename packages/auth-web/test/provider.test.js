@@ -7,6 +7,7 @@ import {
   createMobileCallbackCompleter,
   NO_AUTH_REALTIME
 } from "../src/client/runtime/authClient.js";
+import { AUTH_GUARD_RUNTIME_INJECTION_KEY, AUTH_OAUTH_LAUNCH_CLIENT_INJECTION_KEY } from "../src/client/runtime/inject.js";
 
 function createShell() {
   return {
@@ -29,9 +30,21 @@ function createShell() {
   };
 }
 
-test("auth client groups guard, OAuth, and mobile callback behavior without a container", () => {
+test("auth client groups guard, OAuth launch and mobile callback behavior, and provides them once initialized", async (t) => {
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (path, init = {}) => {
+    requests.push([String(init.method || "GET").toUpperCase(), String(path), init.body ? JSON.parse(init.body) : null]);
+    const payload = String(path) === "/api/session"
+      ? { authenticated: true, username: "Ada", csrfToken: "csrf-1" }
+      : { ok: true, provider: "google" };
+    return { ok: true, status: 200, headers: new Headers({ "content-type": "application/json" }), async json() { return payload; } };
+  });
   const provided = new Map();
+  const launched = [];
+  // An app's launch client, which holds the key of the sign-in it started.
+  const mobile = { oauthLaunch: { async open({ url }) { launched.push(url); return true; }, takeAttempt: () => "attempt-1" } };
   const auth = createAuthClient({
+    mobile,
     pinia: createPinia(),
     realtime: NO_AUTH_REALTIME,
     shell: createShell(),
@@ -41,14 +54,29 @@ test("auth client groups guard, OAuth, and mobile callback behavior without a co
       }
     }
   });
+  assert.equal(provided.size, 0, "nothing is provided before initialize");
 
-  assert.equal(typeof auth.guard.initialize, "function");
-  assert.equal(typeof auth.oauthLaunch.open, "function");
-  assert.equal(typeof auth.mobileCallback.completeFromUrl, "function");
-  assert.equal(typeof auth.initialize, "function");
-  assert.equal(typeof auth.dispose, "function");
-  assert.equal(typeof createMobileCallbackCompleter().completeFromUrl, "function");
-  assert.equal(provided.size, 0);
+  assert.equal((await auth.guard.initialize()).username, "Ada");
+  assert.equal(await auth.oauthLaunch.open({ url: "/api/oauth/google/start" }), true);
+  assert.deepEqual(launched, ["/api/oauth/google/start"]);
+  // On the web there is no phone sheet: the sign-in goes through the browser launch.
+  assert.equal(await auth.oauthLaunch.signInNatively("apple"), false);
+  assert.equal(await auth.oauthLaunch.reauthorizeNatively("apple"), "");
+
+  const completed = await auth.mobileCallback.completeFromUrl({
+    url: "https://app.example.test/auth/login?code=code-1&state=state-1&oauthProvider=google",
+    refreshSession: async () => ({ authenticated: true })
+  });
+  assert.deepEqual([completed.handled, completed.completed, completed.returnTo], [true, true, "/"]);
+  assert.equal(requests.find(([, path]) => path === "/api/oauth/complete")[2].attempt, "attempt-1", "the held attempt is sent");
+  const unheld = await createMobileCallbackCompleter().completeFromUrl({ url: "https://app.example.test/home" });
+  assert.deepEqual([unheld.handled, unheld.completed], [false, false]);
+
+  await auth.initialize();
+  assert.deepEqual([...provided.keys()], [AUTH_GUARD_RUNTIME_INJECTION_KEY, AUTH_OAUTH_LAUNCH_CLIENT_INJECTION_KEY]);
+  assert.equal(provided.get(AUTH_GUARD_RUNTIME_INJECTION_KEY), auth.guard);
+  assert.equal(provided.get(AUTH_OAUTH_LAUNCH_CLIENT_INJECTION_KEY), auth.oauthLaunch);
+  auth.dispose();
 });
 
 test("auth client refreshes the session over HTTP before realtime reconnects", async (t) => {

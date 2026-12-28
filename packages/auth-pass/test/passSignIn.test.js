@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
 import test from "node:test";
 import { resolvePassSignInFromEnv, signPass, verifyPass } from "../src/server/index.js";
+import english from "../locales/en.json" with { type: "json" };
 
 const NOW = Date.parse("2026-11-13T10:00:00.000Z");
 const issuer = generateKeyPairSync("ed25519");
@@ -11,7 +12,8 @@ const pass = (overrides = {}) =>
 const refused = (code, status = 401) => (error) => {
   assert.equal(error.status, status);
   assert.equal(error.code, code);
-  assert.ok(error.message.length > 0);
+  // The English locales/en.json holds for the code, word for word.
+  assert.equal(error.message, english.jskit.auth.pass[code.replace(/^auth\.pass\./u, "")]);
   return true;
 };
 
@@ -116,7 +118,8 @@ test("pass sign-in is off without AUTH_PASS_PUBLIC_KEY, and its settings are che
     /AUTH_PASS_AUDIENCE and AUTH_PASS_RESOURCE are required/u);
   assert.throws(() => resolvePassSignInFromEnv({ AUTH_PASS_PUBLIC_KEY: "not a key", AUTH_PASS_AUDIENCE: "a", AUTH_PASS_RESOURCE: "r" }),
     /AUTH_PASS_PUBLIC_KEY is not a public key/u);
-  const rsa = generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey.export({ type: "spki", format: "pem" });
-  assert.throws(() => resolvePassSignInFromEnv({ AUTH_PASS_PUBLIC_KEY: rsa, AUTH_PASS_AUDIENCE: "a", AUTH_PASS_RESOURCE: "r" }),
+  // Any public key that is not Ed25519: a P-256 one is made in a millisecond, where RSA's took most of the file's time.
+  const ecdsa = generateKeyPairSync("ec", { namedCurve: "P-256" }).publicKey.export({ type: "spki", format: "pem" });
+  assert.throws(() => resolvePassSignInFromEnv({ AUTH_PASS_PUBLIC_KEY: ecdsa, AUTH_PASS_AUDIENCE: "a", AUTH_PASS_RESOURCE: "r" }),
     /must be an Ed25519 public key/u);
 });

@@ -40,6 +40,17 @@ test("outside production a real App Store purchase is refused before anything is
   const apple = createTestAppStore();
   const { storePurchases, knex } = await startStore(t, { stores: { apple: apple.store, google: null } });
   const signed = apple.issue({ transactionId: "5", environment: "Production" });
-  await assert.rejects(storePurchases.confirmAppleTransaction({ signedTransaction: signed }));
+  await assert.rejects(storePurchases.confirmAppleTransaction({ signedTransaction: signed }),
+    { status: 409, code: "storePurchases.purchase.productionOnly", message: "Only production takes real store purchases." });
+  assert.equal((await knex("store_purchase_ledger")).length, 0);
+});
+
+test("a store this server has no settings for refuses its purchases and notifications with 503", async (t) => {
+  const { storePurchases, knex } = await startStore(t, { stores: { apple: null, google: null } });
+  const unconfigured = { status: 503, code: "storePurchases.store.unconfigured", message: "Purchases from this store are not configured on this server." };
+  await assert.rejects(storePurchases.confirmAppleTransaction({ signedTransaction: "anything" }), unconfigured);
+  await assert.rejects(storePurchases.receiveAppleNotification({ signedPayload: "anything" }), unconfigured);
+  await assert.rejects(storePurchases.confirmGooglePurchase({ productId: "credits_100", purchaseToken: "token" }), unconfigured);
+  await assert.rejects(storePurchases.receiveGoogleNotification("Bearer valid-push-token", { message: {} }), unconfigured);
   assert.equal((await knex("store_purchase_ledger")).length, 0);
 });

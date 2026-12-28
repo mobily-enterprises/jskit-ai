@@ -60,10 +60,22 @@ test("the hidden avatar's Show button shows the avatar-thumbnail slot, or the ac
   assert.doesNotMatch(fallback, /fixture-thumbnail/u);
 });
 
-test("the avatar's Show and Minimise buttons set no fixed size, so material-web gives them the 48dp touch target", () => {
+test("the avatar's Show and Minimise buttons set no fixed size, so material-web gives them the 48dp touch target", async () => {
+  const element = await importElement();
+  // Every attribute the element gives a button reaches the rendered tag, as Vuetify's own button would receive it.
+  const app = createSSRApp({ render: () => h(element, { adapter: { conversation: { turns: [] } }, avatarSize: "hidden" },
+    { avatar: () => h("span", { class: "fixture-face" }) }) });
+  app.component("VBtn", defineComponent({ setup: (_props, { slots: content }) => () => h("button", content.default?.()) }));
+  app.component("VIcon", defineComponent({ props: { icon: { type: String, default: "" } }, setup: (props) => () => h("i", { "data-icon": props.icon }) }));
+  const html = await renderToString(app);
+  const buttons = [...html.matchAll(/<button([^>]*)>/gu)].map(([, attributes]) => attributes)
+    .filter((attributes) => /class="[^"]*\bassistant-conversation__avatar-size\b/u.test(attributes));
+  assert.deepEqual(buttons.map((attributes) => /aria-label="([^"]*)"/u.exec(attributes)[1]),
+    ["jskit.assistant.chat.showAvatar", "jskit.assistant.chat.minimiseAvatar"]);
+  for (const attributes of buttons) {
+    assert.doesNotMatch(attributes, /\s(?:min-|max-)?(?:height|width)=/u, attributes);
+    assert.doesNotMatch(attributes, /\sstyle=/u, attributes);
+  }
   const source = readFileSync(new URL(elementUrl), "utf8");
-  const buttons = [...source.matchAll(/<v-btn\b[^>]*>/gu)].map(([tag]) => tag).filter((tag) => tag.includes("assistant-conversation__avatar-size"));
-  assert.equal(buttons.length, 2);
-  for (const tag of buttons) assert.doesNotMatch(tag, /(?:^|\s):?(?:min-)?(?:height|width)=/u);
   assert.doesNotMatch(source, /\.assistant-conversation__avatar-size\s*\{[^}]*(?:height|width)/u);
 });

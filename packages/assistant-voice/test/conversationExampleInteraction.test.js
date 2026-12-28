@@ -3,9 +3,8 @@ import test from "node:test";
 import { fixture } from "./support/conversationExample.js";
 
 const ids = ["planning", "notes", "research", "writing", "review"];
-const options = { timeout: 30_000 };
 
-test("voice example streams five chats, stops one independently and reconnects without resending", options, async t => {
+test("voice example streams five chats, stops one independently and reconnects without resending", async t => {
   const f = await fixture(t);
   const bootstrap = await f.http.request(`${f.url}/api/bootstrap`, { signal: t.signal });
   assert.deepEqual(bootstrap.example.conversations.map(value => value.id), ids);
@@ -22,7 +21,7 @@ test("voice example streams five chats, stops one independently and reconnects w
   const inputs = new Map(ids.map(id => [id, { messageId: `question-${id}`, text: `Question for ${id}.` }]));
   const accepted = new Map(await Promise.all(ids.map(async id =>
     [id, await f.api.sendConversationMessage(id, inputs.get(id), { signal: t.signal })])));
-  assert.ok([...accepted.values()].every(receipt => receipt.status === "accepted"));
+  assert.deepEqual([...accepted].map(([id, receipt]) => [id, receipt.status]), ids.map(id => [id, "accepted"]));
   for (const [id, receipt] of accepted) {
     assert.equal(receipt.messageId, inputs.get(id).messageId);
     assert.equal(typeof receipt.turnId, "string");
@@ -109,7 +108,8 @@ test("voice example streams five chats, stops one independently and reconnects w
   assert.equal(f.requests.length, 5, "Accepted and unknown delivery inspection do not resend anything");
   const records = await f.stored();
   assert.deepEqual(records.map(record => record.scope).sort(), [...ids].sort());
-  assert.ok(records.every(record => record.turns.length === 1));
+  assert.deepEqual(Object.fromEntries(records.map(record => [record.scope, record.turns.length])),
+    Object.fromEntries(ids.map(id => [id, 1])));
   for (const record of records) {
     const [turnId, turn] = record.turns[0];
     assert.equal(turnId, accepted.get(record.scope).turnId);
@@ -119,7 +119,7 @@ test("voice example streams five chats, stops one independently and reconnects w
   assert.equal(f.socketConnections(), 2);
 });
 
-test("voice example runs a direct file-backed headless task while denying browser access to it", options, async t => {
+test("voice example runs a direct file-backed headless task while denying browser access to it", async t => {
   const f = await fixture(t);
   const text = "Perform the bounded server task.";
   const answer = f.runHeadless(text);
@@ -150,6 +150,6 @@ test("voice example runs a direct file-backed headless task while denying browse
   assert.equal(f.requests.length, 1, "Browser denial cannot invoke or replay headless inference");
   const records = await f.stored();
   assert.deepEqual(records.map(record => record.scope).sort(), [...ids, "headless"].sort());
-  assert.equal(records.find(record => record.scope === "headless").turns.length, 1);
-  assert.ok(records.filter(record => record.scope !== "headless").every(record => record.turns.length === 0));
+  assert.deepEqual(Object.fromEntries(records.map(record => [record.scope, record.turns.length])),
+    Object.fromEntries([...ids.map(id => [id, 0]), ["headless", 1]]));
 });

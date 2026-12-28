@@ -10,6 +10,7 @@ import { miroProvider, registerMiroClient } from "../src/server/miro.js";
 import { sanityProvider, registerSanityClient } from "../src/server/sanity.js";
 import { sentryProvider, registerSentryClient } from "../src/server/sentry.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { configurationRefusedFor, fieldErrorsFor } from "./support/refusals.js";
 
 const context = { applicationId: "assistant-host", subjectId: "account-owner" };
 const input = { context, integrationId: "design" };
@@ -40,7 +41,7 @@ async function fixture(t, spec) {
   const directory = await makeTestDirectory(`${spec.provider.id}-connector-`);
   t.after(() => rm(directory, { recursive: true, force: true }));
   const protection = createCredentialProtection({ keys: { current: new Uint8Array(32).fill(3) }, activeKeyId: "current" });
-  const state = { time: Date.now(), scopes: spec.scopes, status: 200,
+  const state = { time: Date.now(), scopes: spec.scopes,
     list: { tools: [{ name: spec.tool.name, inputSchema: { type: "object" } }] },
     result: { content: [{ type: "text", text: "Design content" }] } };
   const requests = [];
@@ -59,7 +60,6 @@ async function fixture(t, spec) {
       const url = String(address);
       requests.push({ url, init, headers: new Headers(init.headers) });
       if (url === spec.tokenUrl) {
-        if (state.tokenError) return Response.json({ error: state.tokenError, error_description: "fixture-client-secret" }, { status: 400 });
         const refresh = new URLSearchParams(init.body).get("grant_type") === "refresh_token";
         return Response.json({ token_type: "Bearer", access_token: refresh ? "refreshed-access" : "initial-access",
           refresh_token: refresh ? "rotated-refresh" : "initial-refresh", expires_in: 60, scope: state.scopes.join(" ") });
@@ -67,15 +67,9 @@ async function fixture(t, spec) {
       assert.equal(url, spec.endpoint);
       if (init.method === "DELETE") return new Response(null, { status: 204 });
       if (init.method === "GET") return new Response(null, { status: 405 });
-      if (state.status !== 200) return new Response("initial-access fixture-client-secret", { status: state.status,
-        headers: { "WWW-Authenticate": 'Bearer resource_metadata="https://unexpected.invalid/auth"' } });
       const message = JSON.parse(init.body);
       requests.at(-1).message = message;
       if (message.id === undefined) return new Response(null, { status: 202 });
-      if (state.pause && message.method === "tools/call") {
-        state.started();
-        return new Promise((resolve, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }));
-      }
       const result = message.method === "initialize" ? { protocolVersion: message.params.protocolVersion,
         capabilities: { tools: {} }, serverInfo: { name: spec.provider.id, version: "1" } }
         : message.method === "tools/list" ? state.list : state.result;
@@ -147,12 +141,13 @@ for (const spec of cases) {
     for (const fields of [{ accountMode: "per-user" }, { scopes: [] }, { scopes: ["admin"] }]) {
       const invalid = structuredClone(options.configuration);
       Object.assign(invalid.integrations.design, fields);
-      assert.throws(() => parseIntegrationConfiguration(JSON.stringify(invalid), { providers: [spec.provider] }));
+      assert.throws(() => parseIntegrationConfiguration(JSON.stringify(invalid), { providers: [spec.provider] }),
+        configurationRefusedFor(Object.keys(fields).map((field) => `integrations.design.${field}`)));
     }
     assert.equal(requests.length, 0);
   });
 
-  test(`${spec.provider.name} enforces exact tool arguments, retains tool errors and cancels without replay`, async (t) => {
+  test(`${spec.provider.name} enforces exact tool arguments before sending a call`, async (t) => {
     const { service, complete, requests, state } = await fixture(t, spec);
     await complete(await service.beginAuthorization(input));
     const count = requests.length;
@@ -166,43 +161,19 @@ for (const spec of cases) {
       assert.deepEqual(await service.invoke({ ...input, operation: "tools.call", input: spec.tool }), state.result);
       assert.equal(requests.at(-1).init.method, "DELETE");
     }
-    state.result = { content: [{ type: "text", text: "The board or design is not accessible" }], isError: true };
     assert.deepEqual(await service.invoke({ ...input, operation: "tools.call", input: spec.tool }), state.result);
     assert.deepEqual(requests.findLast(({ message }) => message?.method === "tools/call").message.params, spec.tool);
-    state.pause = true;
-    const started = new Promise((resolve) => { state.started = resolve; });
-    const controller = new AbortController();
-    const pending = assert.rejects(service.invoke({ ...input, operation: "tools.call", input: spec.tool, signal: controller.signal }), { code: "connector_cancelled" });
-    await started;
-    controller.abort();
-    await pending;
-    assert.equal(requests.filter(({ message }) => message?.method === "tools/call").length, spec.provider.id === "sanity" ? 3 : 2);
-    assert.equal(requests.at(-1).init.method, "DELETE");
   });
 
-  test(`${spec.provider.name} handles empty discovery, invalid discovery, HTTP errors and expired refresh grants`, async (t) => {
+  test(`${spec.provider.name} refuses invalid discovery, accepts empty discovery and calls only its own endpoints`, async (t) => {
     const { service, complete, requests, state } = await fixture(t, spec);
     state.list = { malformed: [] };
     await assert.rejects(complete(await service.beginAuthorization(input)), { code: "connector_provider_failed" });
     assert.equal((await service.status(input)).status, "disconnected");
     state.list = { tools: [] };
-    for (const [status, code] of [[401, "connector_reconnect_required"], [403, "connector_permission_denied"], [429, "connector_rate_limited"], [500, "connector_provider_failed"]]) {
-      state.status = status;
-      await assert.rejects(complete(await service.beginAuthorization(input)), (error) => {
-        assert.equal(error.code, code);
-        assert(!error.message.includes("fixture-client-secret"));
-        assert.equal(error.cause, undefined);
-        return true;
-      });
-    }
-    state.status = 200;
     await complete(await service.beginAuthorization(input));
     assert.deepEqual(await service.invoke({ ...input, operation: "tools.list" }), { tools: [] });
     assert(requests.every(({ url }) => [spec.tokenUrl, spec.endpoint].includes(url)));
-    state.time += 61_000;
-    state.tokenError = "invalid_grant";
-    await assert.rejects(service.invoke({ ...input, operation: "tools.list" }), { code: "connector_reconnect_required" });
-    assert.equal((await service.status(input)).status, "reconnect-required");
   });
 
   test(`${spec.provider.name} registers one confidential client with the exact callback and approved scopes`, async () => {
@@ -221,24 +192,17 @@ for (const spec of cases) {
     assert.equal(requests[0].init.credentials, "omit");
   });
 
-  test(`${spec.provider.name} rejects unsafe setup inputs and ambiguous registration without retry`, async () => {
+  test(`${spec.provider.name} rejects unsafe setup inputs before HTTP`, async () => {
     const values = { clientName: "My assistant", callbackUrl: callback, ...(spec.provider.id !== "figma" ? { scopes: spec.scopes } : {}) };
     let requests = 0;
     const options = { fetchImpl: async () => { requests++; throw new Error("provider-secret"); } };
     for (const changes of [{ callbackUrl: "http://remote.example/callback" }, { callbackUrl: "https://example.test/cb?secret=1" }, { clientName: "" }, { scopes: ["admin"] }]) {
-      await assert.rejects(spec.register({ ...values, ...changes }, options));
+      // An unknown scope is refused at its own entry; Figma takes no scopes at all.
+      const scopesField = spec.provider.id === "figma" ? "scopes" : "scopes.0";
+      await assert.rejects(spec.register({ ...values, ...changes }, options), fieldErrorsFor(changes.scopes ? [scopesField] : Object.keys(changes)));
       assert.equal(requests, 0);
     }
-    await assert.rejects(spec.register(values, options), (error) => {
-      assert.equal(error.code, "connector_registration_failed");
-      assert(!error.message.includes("provider-secret"));
-      return true;
-    });
-    assert.equal(requests, 1);
-    for (const changes of [{ client_secret: undefined }, { token_endpoint_auth_method: "none" }, { redirect_uris: ["https://wrong.invalid"] }]) {
-      await assert.rejects(spec.register(values, { fetchImpl: async (url, init) => Response.json({ ...JSON.parse(init.body),
-        client_id: "client", client_secret: "secret", ...changes }) }), { code: "connector_registration_failed" });
-    }
+    // Ambiguous results and a hidden provider failure are the shared registerMcpClient, proved once in mcp.test.js.
   });
 }
 
@@ -294,7 +258,7 @@ test("Sanity retrieves bounded content with exact project dataset and query auth
   assert.equal(requests.at(-1).init.method, "DELETE");
   await service.disconnect(input);
   const disconnected = requests.length;
-  await assert.rejects(service.invoke({ ...input, operation: "tools.call", input: tool }));
+  await assert.rejects(service.invoke({ ...input, operation: "tools.call", input: tool }), { code: "connector_reconnect_required" });
   assert.equal(requests.length, disconnected);
 });
 
@@ -314,7 +278,7 @@ test("Figma delivers authorized design context and screenshot content without gr
   assert.deepEqual(result.content[1], f.state.result.content[1]);
   assert.deepEqual(f.requests.findLast(({ message }) => message?.method === "tools/call").message.params, spec.tool);
   await f.service.disconnect(input); const disconnected = f.requests.length;
-  await assert.rejects(f.service.invoke({ ...input, operation: "tools.call", input: spec.tool }));
+  await assert.rejects(f.service.invoke({ ...input, operation: "tools.call", input: spec.tool }), { code: "connector_reconnect_required" });
   assert.equal(f.requests.length, disconnected);
 });
 

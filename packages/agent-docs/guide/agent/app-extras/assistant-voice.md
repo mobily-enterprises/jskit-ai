@@ -401,8 +401,10 @@ pool of processes, one per CPU unless `--workers`, `--recognition-workers` or
 the pools. `--hotwords-file` adds a host's words to JSKIT's 48 recognizer
 hotwords; `--spellings-file` (one `spoken phrase => Written form` per line) adds
 a host's spellings to JSKIT's, a host's winning on a clash. A host's tests run the
-real service with no model through `runVoiceCli(argv, { createEngine })` and
-`createStandInSpeechEngine` from `@jskit-ai/assistant-voice/stand-in`.
+real service with no model through `runVoiceCli(argv, { createEngine })` from
+`@jskit-ai/assistant-voice-sherpa/cli` and `createStandInSpeechEngine` from
+`@jskit-ai/assistant-voice/stand-in`, passing `--port 0` so the system chooses a
+free port, which the returned service gives as `address.port`.
 
 The `cori` preparation preset supplies one English voice. `piper` adds Alba
 (female, Scottish English), Joe and Bryce (male, American English) and

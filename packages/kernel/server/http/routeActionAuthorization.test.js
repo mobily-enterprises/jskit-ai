@@ -222,13 +222,13 @@ test("a caller the route's action allows is answered with the route's field erro
 
   const badQuery = await projects.send("editor", "/api/projects/7/tasks?view=nowhere", { title: "Plan" });
   assert.equal(badQuery.statusCode, 400, badQuery.body);
-  assert.ok(badQuery.json().fieldErrors.view, badQuery.body);
+  assert.deepEqual(badQuery.json().fieldErrors, { view: "must be equal to one of the allowed values" }, badQuery.body);
   const badBody = await projects.send("editor", "/api/projects/7/notes", { title: "" });
   assert.equal(badBody.statusCode, 400, badBody.body);
-  assert.ok(badBody.json().fieldErrors.title, badBody.body);
+  assert.deepEqual(badBody.json().fieldErrors, { title: "Use at least 1 character." }, badBody.body);
   const badDraft = await projects.send("editor", "/api/projects/7/drafts", { title: "" });
   assert.equal(badDraft.statusCode, 400, badDraft.body);
-  assert.ok(badDraft.json().fieldErrors.title, badDraft.body);
+  assert.deepEqual(badDraft.json().fieldErrors, { title: "Use at least 1 character." }, badDraft.body);
 
   const added = await projects.send("editor", "/api/projects/7/tasks?view=open", { title: "Plan" });
   assert.equal(added.statusCode, 200, added.body);

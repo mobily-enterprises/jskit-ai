@@ -47,7 +47,7 @@ test("capability provider loader imports explicit provider definitions", async (
   }
 });
 
-test("capability provider loader rejects discovery, classes, path escapes, and duplicates", async () => {
+test("capability provider loader rejects discovery, classes, path escapes, bad declarations, missing files and exports, empty exports, and duplicates", async () => {
   const packageEntry = await fixturePackage();
   try {
     packageEntry.packageMetadata.runtime.server.providers = [{ discover: { dir: "src" } }];
@@ -63,6 +63,24 @@ test("capability provider loader rejects discovery, classes, path escapes, and d
 
     packageEntry.packageMetadata.runtime.server.providers = [{ entrypoint: "../outside.js", export: "provider" }];
     await assert.rejects(loadCapabilityProviders({ packageEntry }), /escapes package root/u);
+
+    for (const [declaration, message] of [
+      [{ export: "providers" }, "Package @fixture/example runtime.server.providers[] entrypoint is required."],
+      [{ entrypoint: "  ", export: "providers" }, "Package @fixture/example runtime.server.providers[] entrypoint is required."],
+      [{ entrypoint: "src/provider.js" }, "Package @fixture/example runtime.server.providers[] export is invalid: <missing>"],
+      [{ entrypoint: "src/provider.js", export: "my-provider" }, "Package @fixture/example runtime.server.providers[] export is invalid: my-provider"],
+      [{ entrypoint: "src/missing.js", export: "providers" }, "Package @fixture/example provider entrypoint not found: src/missing.js"],
+      [{ entrypoint: "src/provider.js", export: "Missing" }, 'Package @fixture/example provider export "Missing" was not found.']
+    ]) {
+      packageEntry.packageMetadata.runtime.server.providers = [declaration];
+      await assert.rejects(loadCapabilityProviders({ packageEntry }), { message });
+    }
+
+    await writeFile(path.join(packageEntry.packageRoot, "src", "empty.js"), "export const providers = [[], []];\n", "utf8");
+    packageEntry.packageMetadata.runtime.server.providers = [{ entrypoint: "src/empty.js", export: "providers" }];
+    await assert.rejects(loadCapabilityProviders({ packageEntry }), {
+      message: 'Package @fixture/example provider export "providers" is empty.'
+    });
 
     const providers = [{ id: "feature.example" }];
     assert.throws(

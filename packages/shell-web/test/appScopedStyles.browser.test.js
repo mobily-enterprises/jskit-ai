@@ -14,7 +14,6 @@ const FIXTURE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 test.use({ fixtureApp: { fixtureRoot: FIXTURE_ROOT, configFile: "vite.config.mjs" } });
 
 test("an app's scoped rules for a class it gives the page title or a menu link reach the title's h1 and the link", options, async ({ page }) => {
-  test.setTimeout(90_000);
   await page.setViewportSize({ width: 390, height: 844 });
   const errors = [];
   page.on("pageerror", (error) => errors.push(String(error)));

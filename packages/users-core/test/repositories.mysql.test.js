@@ -442,3 +442,27 @@ test("the sign-in sync stores whether the identity's address is confirmed, and a
   assert.equal(older.emailVerified, false);
   assert.equal((await db.profiles.upsert(identityOf("verify-older", { emailVerified: true }))).emailVerified, true);
 });
+
+test("deleteWithSettings removes a profile and its settings together, joins a caller's transaction and skips an unknown id", async () => {
+  requireTestDatabase(process.env);
+  const db = await database.open();
+  const rowsOf = async (userId) => ({
+    profiles: Number((await db.knex("users").where({ id: userId }).count({ count: "*" }))[0].count),
+    settings: Number((await db.knex("user_settings").where({ user_id: userId }).count({ count: "*" }))[0].count)
+  });
+
+  const kept = await db.profiles.createWithSettings({ profile: identityOf("delete-kept"), settings: { theme: "dark" } });
+  const failure = new Error("Abort after the delete");
+  await assert.rejects(db.profiles.withTransaction({}, async (txOptions) => {
+    await db.profiles.deleteWithSettings(kept.profile.id, txOptions);
+    throw failure;
+  }), (error) => error === failure);
+  assert.deepEqual(await rowsOf(kept.profile.id), { profiles: 1, settings: 1 });
+
+  await db.profiles.deleteWithSettings(kept.profile.id);
+  assert.deepEqual(await rowsOf(kept.profile.id), { profiles: 0, settings: 0 });
+
+  // An id with no profile, and no id at all, delete nothing and refuse nothing.
+  await db.profiles.deleteWithSettings(kept.profile.id);
+  await db.profiles.deleteWithSettings(null);
+});

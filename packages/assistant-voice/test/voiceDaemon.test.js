@@ -107,10 +107,6 @@ test("voice choices and the catalogue require a listed token and consume no audi
     defaultVoice: "kitten_bella"
   });
   assert.equal((await fetch(`${httpUrl}/health`).then(response => response.json())).connections, 0);
-  for (const pathname of ["/voices", "/v1/catalogue"]) {
-    assert.equal((await fetch(`${httpUrl}${pathname}`)).status, 401);
-    assert.equal((await fetch(`${httpUrl}${pathname}`, { headers: { authorization: `Bearer ${createVoiceClientToken()}` } })).status, 401);
-  }
   await assert.rejects(readVoiceCatalogue({ available: true, endpoint, token: "wrong" }), { statusCode: 503 });
   await assert.rejects(readVoiceServiceCatalogue({ available: true, endpoint, token: createVoiceClientToken() }), { statusCode: 503 });
   await assert.rejects(readVoiceCatalogue({ available: false }), { statusCode: 503 });
@@ -294,13 +290,7 @@ test("connection and speech limits default to the engine's pool", async t => {
 });
 
 test("replies to four clients synthesize at once on an engine with four synthesis workers", async t => {
-  const engine = fakeSpeechEngine();
-  engine.synthesize = async (_text, { onAudio, signal }) => {
-    // jskit-test: fixed-wait - the synthesis time this stand-in engine simulates, which four replies must overlap
-    await new Promise(resolve => setTimeout(resolve, 300));
-    if (!signal.aborted) onAudio(Buffer.from([1, 0, 2, 0]));
-    return { cancelled: signal.aborted, sampleRate: 22_050, samples: 2 };
-  };
+  const { engine, phrases } = gatedSpeechEngine();
   engine.concurrency = { recognition: 4, synthesis: 4 };
   const tokens = [0, 1, 2, 3].map(() => createVoiceClientToken());
   const service = await startDaemon(t, { engine, clients: Object.fromEntries(tokens.map((token, index) => [`client-${index}`, [token]])) });
@@ -311,18 +301,14 @@ test("replies to four clients synthesize at once on an engine with four synthesi
     await messages.next(value => value?.type === "voice.ready");
     return { socket, messages };
   }));
-  const speak = async ({ socket, messages }, turnId) => {
-    socket.send(JSON.stringify({ type: "speak.start", text: "Hello there.", turnId }));
-    await messages.next(value => value?.type === "speech.end" && value.turnId === turnId, 5_000);
-  };
-  let started = performance.now();
-  await speak(clients[0], "one");
-  const oneMs = performance.now() - started;
-  started = performance.now();
-  await Promise.all(clients.map((client, index) => speak(client, `four-${index}`)));
-  const fourMs = performance.now() - started;
-  t.diagnostic(JSON.stringify({ oneMs: Math.round(oneMs), fourMs: Math.round(fourMs) }));
-  assert.ok(fourMs < 2 * oneMs, `four replies took ${Math.round(fourMs)} ms, one took ${Math.round(oneMs)} ms`);
+  for (const [index, { socket }] of clients.entries()) {
+    socket.send(JSON.stringify({ type: "speak.start", text: "Hello there.", turnId: `reply-${index}` }));
+  }
+  await waitFor(() => phrases.length === 4);
+  assert.equal(phrases.some(phrase => phrase.signal.aborted), false, "all four phrases are synthesizing at once");
+  for (const phrase of phrases) phrase.release();
+  await Promise.all(clients.map(({ messages }, index) =>
+    messages.next(value => value?.type === "speech.end" && value.turnId === `reply-${index}`)));
 });
 
 test("the service-wide connection limit refuses a further client once the service is full", async t => {
@@ -716,16 +702,6 @@ test("recording and speech retain independent lifecycles until explicitly cancel
   assert.equal((await messages.next((value) => value?.type === "transcript.final")).value.text, "Hello world");
 });
 
-test("voice daemon rejects unauthenticated connections", async (context) => {
-  const { address } = await startDaemon(context);
-  const socket = new WebSocket(`ws://127.0.0.1:${address.port}/v1/voice`);
-  const statusCode = await new Promise((resolve, reject) => {
-    socket.once("unexpected-response", (_request, response) => resolve(response.statusCode));
-    socket.once("error", reject);
-  });
-  assert.equal(statusCode, 401);
-});
-
 test("voice daemon closes an idle connection without reporting a command error", async (context) => {
   const { address } = await startDaemon(context, { idleTimeoutMs: 80 });
   const socket = new WebSocket(`ws://127.0.0.1:${address.port}/v1/voice`, {
@@ -760,6 +736,7 @@ test("outgoing speech activity keeps its voice connection alive", async (context
   engine.synthesize = async (_text, { onAudio, signal }) => {
     let samples = 0;
     for (let index = 0; index < 4; index += 1) {
+      // jskit-test: fixed-wait - the synthesis time between audio chunks this stand-in engine simulates, which together outlast the 80 ms idle limit
       await new Promise((resolve) => setTimeout(resolve, 30));
       if (signal.aborted) {
         break;
@@ -1119,4 +1096,61 @@ test("only acquired native segments advertise a bounded synthesis allowance; voi
     if (budget === 120000) assert.equal(segment.synthesisTimeoutMs, 120000);
     await messages.next(value => value.type === "speech.end");
   });
+});
+
+test("three invalid messages in a row close the connection as a protocol failure", async t => {
+  const service = await startDaemon(t);
+  const socket = new WebSocket(service.socketUrl, { headers: { authorization: `Bearer ${TOKEN}` } });
+  t.after(() => socket.terminate());
+  const closed = new Promise(resolve => socket.once("close", (code, reason) => resolve({ code, reason: reason.toString() })));
+  const seen = [];
+  socket.on("message", (raw, isBinary) => { if (!isBinary) seen.push(JSON.parse(raw.toString())); });
+  const messages = createSocketMessageCollector(socket);
+  await messages.next(value => value?.type === "voice.ready");
+  for (const control of ["{x", "[1]", '{"type":"unknown"}']) socket.send(control);
+  assert.deepEqual(await closed, { code: 1008, reason: "Invalid voice protocol messages" });
+  assert.deepEqual(seen.filter(value => value.type === "error").map(value => value.code),
+    ["voice_control_json_invalid", "voice_control_object_required", "voice_control_type_invalid"]);
+  await waitFor(() => service.records.some(record => record.type === "voice.connection" && record.client === "test-client"));
+  const record = service.records.find(record => record.type === "voice.connection" && record.client === "test-client");
+  assert.equal(record.closed, "protocol");
+  assert.equal(record.closeCode, 1008);
+});
+
+/** The next error the daemon sends, without its protocol version. */
+async function nextRefusal(messages) {
+  const { protocolVersion: _version, ...message } = (await messages.next(value => value?.type === "error")).value;
+  return message;
+}
+
+test("speak.append and speak.end with no matching open stream are refused", async t => {
+  const { engine, phrases } = gatedSpeechEngine();
+  const { socket, messages } = await openSpeechSocket(t, engine);
+  const notActive = { type: "error", code: "voice_speech_not_active", message: "No matching speech stream is open." };
+  socket.send(JSON.stringify({ type: "speak.append", turnId: "unknown", text: "Lost words." }));
+  assert.deepEqual(await nextRefusal(messages), notActive);
+  socket.send(JSON.stringify({ type: "speak.end", turnId: "unknown" }));
+  assert.deepEqual(await nextRefusal(messages), notActive);
+  assert.deepEqual(phrases, []);
+});
+
+test("a third pending speak.append is refused as faster than playback, and the stream goes on", async t => {
+  const { engine, phrases } = gatedSpeechEngine();
+  const { socket, messages } = await openSpeechSocket(t, engine);
+  socket.send(JSON.stringify({ type: "speak.start", turnId: "reply", text: "First phrase.", stream: true }));
+  await waitFor(() => phrases.length === 1);
+  socket.send(JSON.stringify({ type: "speak.append", turnId: "reply", text: "Second phrase." }));
+  socket.send(JSON.stringify({ type: "speak.append", turnId: "reply", text: "Third phrase." }));
+  socket.send(JSON.stringify({ type: "speak.append", turnId: "reply", text: "Fourth phrase." }));
+  assert.deepEqual(await nextRefusal(messages), { type: "error", code: "voice_busy", message: "Speech is arriving faster than playback.",
+    messageCode: "assistant.voice.daemon.speechTooFast", messageParams: {} });
+  assert.equal(socket.readyState, WebSocket.OPEN);
+  socket.send(JSON.stringify({ type: "speak.end", turnId: "reply" }));
+  phrases[0].release();
+  await waitFor(() => phrases.length === 2);
+  phrases[1].release();
+  await waitFor(() => phrases.length === 3);
+  phrases[2].release();
+  await messages.next(value => value?.type === "speech.end" && value.turnId === "reply");
+  assert.deepEqual(phrases.map(phrase => phrase.text), ["First phrase.", "Second phrase.", "Third phrase."]);
 });

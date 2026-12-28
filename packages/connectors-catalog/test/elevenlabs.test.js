@@ -44,9 +44,9 @@ test("ElevenLabs returns playable audio and creates a consented voice clone with
   const before = requests.length;
   for (const bad of [{ ...clone, consentConfirmed: false }, { ...clone, files: [] }, { ...clone, files: [{ ...clone.files[0], base64: "!!!!" }] }]) await assert.rejects(invoke("voices.clone", bad), { code: "connector_input_invalid" });
   for (const bad of [{ ...speech, voiceId: "../user" }, { ...speech, model_id: undefined }, { ...speech, text: "" }, { ...speech, voice_settings: { speed: 9 } }]) await assert.rejects(invoke("speech.create", bad), { code: "connector_input_invalid" });
-  deny = true; await assert.rejects(invoke("speech.create", speech)); deny = false; assert.equal(requests.length, before);
+  deny = true; await assert.rejects(invoke("speech.create", speech), { message: "denied" }); deny = false; assert.equal(requests.length, before);
   for (const mode of ["json", "empty", "oversize"]) { responseMode = mode; await assert.rejects(invoke("speech.create", speech), { code: mode === "oversize" ? "connector_response_too_large" : "connector_response_invalid" }); }
   responseMode = "audio";
   for (const [httpStatus, code] of [[403, "connector_permission_denied"], [429, "connector_rate_limited"], [500, "connector_provider_failed"]]) { status = httpStatus; await assert.rejects(invoke("speech.create", speech), { code }); }
-  status = 200; fail = true; const failedBefore = requests.length; await assert.rejects(invoke("speech.create", speech)); assert.equal(requests.length, failedBefore + 1);
+  status = 200; fail = true; const failedBefore = requests.length; await assert.rejects(invoke("speech.create", speech), { code: "connector_provider_failed" }); assert.equal(requests.length, failedBefore + 1);
 });

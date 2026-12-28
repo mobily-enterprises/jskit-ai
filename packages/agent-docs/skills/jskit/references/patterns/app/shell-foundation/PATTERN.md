@@ -155,11 +155,13 @@ Development warmup section.
 
 Keep the initial loading shell in `index.html` and preserve
 `tests/e2e/startup.spec.ts` as the minimal foundation's Verification section
-describes, including its production-build check.
+describes: like every browser test, it runs on the production build that
+`browserTestConfig()` makes once and reuses.
 
 Install the declared packages once, run `npm run develop` for the live
-application, then run lint, server tests, client tests, the production build,
-and the adaptive browser smoke at compact, medium, and expanded viewports.
+application, then run lint, server tests, client tests, and the adaptive browser
+smoke at compact, medium, and expanded viewports; the browser tests build the
+frontend themselves, so no separate production build step is needed.
 Verify navigation through accessible controls and confirm there is no
 horizontal overflow.
 

@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import Fastify from "fastify";
 import { defineProvider } from "@jskit-ai/kernel/shared/capabilities";
+import { resolveSecurityHeaders } from "@jskit-ai/kernel/server/http";
 import { createInstalledRuntime } from "@jskit-ai/kernel/server/platform";
 import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
 
@@ -225,12 +226,23 @@ test("a reply a route takes over, such as a server-sent event stream, carries th
 });
 
 test("an invalid config.securityHeaders stops the server from starting", async (context) => {
+  await assert.rejects(
+    createAppServer(context, { env: PRODUCTION, config: { securityHeaders: "strict" } }),
+    { message: "config.securityHeaders must be an object." }
+  );
+});
+
+test("resolveSecurityHeaders refuses each invalid config.securityHeaders setting", () => {
   for (const [securityHeaders, message] of [
     ["strict", /config\.securityHeaders must be an object/u],
     [{ frameAncestors: "https://editor.example.com" }, /frameAncestors must be a non-empty list/u],
     [{ frameAncestors: ["'self'; script-src *"] }, /frameAncestors must be a non-empty list/u],
     [{ contentSecurityPolicy: { mode: "strict" } }, /mode must be one of: report-only, enforce, off/u],
-    [{ contentSecurityPolicy: { directives: { "frame-ancestors": ["*"] } } }, /use frameAncestors for framing/u],
+    [{ contentSecurityPolicy: { directives: { "frame-ancestors": ["*"] } } }, /cannot set "frame-ancestors"; use frameAncestors for framing/u],
+    [{ contentSecurityPolicy: { directives: { "Script-Src": ["'self'"] } } }, /cannot set "Script-Src"; use frameAncestors for framing/u],
+    [{ contentSecurityPolicy: { directives: { "script-src;": ["'self'"] } } }, /cannot set "script-src;"; use frameAncestors for framing/u],
+    [{ contentSecurityPolicy: { directives: ["script-src"] } }, /contentSecurityPolicy\.directives must be an object of directive sources/u],
+    [{ contentSecurityPolicy: { directives: "script-src 'self'" } }, /contentSecurityPolicy\.directives must be an object of directive sources/u],
     [{ referrerPolicy: "no-referrer\r\nx-injected: 1" }, /referrerPolicy must be a header value or false/u],
     [{ permissionsPolicy: "camera=()\r\nx-injected: 1" }, /permissionsPolicy must be a header value or false/u],
     [{ permissionsPolicy: 42 }, /permissionsPolicy must be a header value or false/u],
@@ -243,6 +255,6 @@ test("an invalid config.securityHeaders stops the server from starting", async (
     [{ contentSecurityPolicy: { mode: "enforce", directive: {} } }, /config\.securityHeaders\.contentSecurityPolicy has no setting "directive"/u],
     [{ contentSecurityPolicy: "enforce" }, /config\.securityHeaders\.contentSecurityPolicy must be an object/u]
   ]) {
-    await assert.rejects(createAppServer(context, { env: PRODUCTION, config: { securityHeaders } }), { message });
+    assert.throws(() => resolveSecurityHeaders({ config: { securityHeaders }, env: PRODUCTION }), { name: "TypeError", message });
   }
 });

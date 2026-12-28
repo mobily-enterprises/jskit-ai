@@ -7,6 +7,7 @@ import { createFileConnectionStore, createCredentialProtection } from "../../con
 import { getProviderScopes, parseIntegrationConfiguration } from "../../connectors-core/src/shared/configuration.js";
 import { snowflakeProvider } from "../src/server/snowflake.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { holdProviderTimeout } from "./support/timeouts.js";
 
 const context = { applicationId: "app-one", subjectId: "owner-one" };
 const args = { context, integrationId: "warehouse" };
@@ -61,6 +62,7 @@ async function fixture(t, { role = "REPORTING_READER", accountUrl = "https://myo
       assert.equal(headers.get("x-snowflake-role"), role ? `"${role}"` : null);
       assert.equal(url.pathname, "/api/v2/databases");
       if (state.hang) return new Promise((_, reject) => {
+        state.started?.();
         const timer = setTimeout(() => reject(new Error("Missing abort")), 1000);
         const abort = () => { clearTimeout(timer); reject(init.signal.reason); };
         if (init.signal.aborted) abort(); else init.signal.addEventListener("abort", abort, { once: true });
@@ -195,9 +197,14 @@ test("Snowflake rejects malformed, over-limit and asynchronous pages and sanitiz
 
 test("Snowflake bounds cancellation and timeout and disconnects locally", async (t) => {
   const f = await fixture(t); await f.connect(); f.state.hang = true;
-  const controller = new AbortController(); const pending = f.service.invoke({ ...args, operation: "databases.list", signal: controller.signal });
-  setTimeout(() => controller.abort(), 10); await assert.rejects(pending, { code: "connector_cancelled" });
-  await assert.rejects(f.service.invoke({ ...args, operation: "databases.list" }), { code: "connector_provider_timeout" });
+  const started = () => new Promise((resolve) => { f.state.started = resolve; });
+  const controller = new AbortController(); let sent = started(); const pending = f.service.invoke({ ...args, operation: "databases.list", signal: controller.signal });
+  await Promise.race([sent, pending]); controller.abort(); await assert.rejects(pending, { code: "connector_cancelled" });
+  // The provider's 50 ms timeout signal aborts once the request is out, with the TimeoutError AbortSignal.timeout gives.
+  const providerTimeout = holdProviderTimeout(t, 50);
+  sent = started(); const timing = f.service.invoke({ ...args, operation: "databases.list" });
+  await Promise.race([sent, timing]); providerTimeout.fire();
+  await assert.rejects(timing, { code: "connector_provider_timeout" }); providerTimeout.assertCreated();
   await f.service.disconnect(args); assert.equal((await f.service.status(args)).status, "disconnected"); assert.equal(f.requests.length, 4);
 });
 

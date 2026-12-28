@@ -141,4 +141,5 @@ a JSKIT app. The rules it applies are already in [Typed features](typed-features
 - Staging and production settings: start the server with `APP_ENV=staging`, `NODE_ENV=production` and the
   test database, and check that it stops without `AUTH_LOCAL_SESSION_SECRET`,
   that registering asks for the setup code, and the response headers.
-- Run `npm audit` and `npm run verify`.
+- Run `npm audit` and the focused tests of the changed files. `npm run verify`,
+  the whole run, runs once, at the end, only with the person's OK.

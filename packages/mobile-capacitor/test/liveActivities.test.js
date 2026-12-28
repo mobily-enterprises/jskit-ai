@@ -30,7 +30,8 @@ test("after the page reloads, list answers every activity the app has running, p
     { id: "activity-1", state: "active", data: { chat: 7 } },
     { id: "activity-2", state: "active", data: { chat: 8 } }
   ]);
-  assert.ok(listed.every((activity) => typeof activity.startedAt === "number" && activity.pushToken === ""));
+  assert.deepEqual(listed.map(({ startedAt, pushToken }) => [startedAt, pushToken]), [[1_700_000_000_002, ""], [1_700_000_000_003, ""]],
+    "each started when ActivityKit says, with no push token yet");
   assert.deepEqual(await after.pushTokens(), [], "neither has a push token yet");
 
   for (const { id } of listed) await after.end(id);

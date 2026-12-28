@@ -45,8 +45,8 @@ const bookingResource = defineTableResource({
   }
 });
 
-async function database(t, suffix) {
-  const knex = await ownMysqlDatabase(t, suffix);
+async function database(t) {
+  const knex = await ownMysqlDatabase(t);
   await knex.schema.createTable("seats", (table) => {
     table.increments("id");
     table.integer("workspace_id").nullable();
@@ -76,8 +76,8 @@ async function database(t, suffix) {
  * the holder's commit) and then reads the seat's bookings. With `readFirst` the reader makes a plain read before the
  * holder commits. Answers the reader's bookings before (readFirst only) and after its lock.
  */
-async function readAfterLock(t, suffix, { readFirst }) {
-  const { seats, bookings } = await database(t, suffix);
+async function readAfterLock(t, { readFirst }) {
+  const { seats, bookings } = await database(t);
   const [seatId] = await seats.createMany([{ code: "A1" }], { ...WORKSPACE, returning: "ids" });
   const guestsOf = (tx) => bookings.queryAll({ filters: { seatIds: [seatId] }, fields: ["guest"] }, tx);
   let commit;
@@ -113,15 +113,15 @@ async function readAfterLock(t, suffix, { readFirst }) {
 }
 
 test("a transaction that locks first reads, after its lock, the rows the lock's previous holder committed", async (t) => {
-  assert.deepEqual(await readAfterLock(t, "da_lr_lock", { readFirst: false }), { before: null, after: ["first"] });
+  assert.deepEqual(await readAfterLock(t, { readFirst: false }), { before: null, after: ["first"] });
 });
 
 test("a transaction that made a plain read before its lock still reads that read's snapshot after the lock", async (t) => {
-  assert.deepEqual(await readAfterLock(t, "da_lr_read", { readFirst: true }), { before: [], after: [] });
+  assert.deepEqual(await readAfterLock(t, { readFirst: true }), { before: [], after: [] });
 });
 
 test("a lock's include reads the records committed after the transaction's snapshot, which a plain read after the lock misses", async (t) => {
-  const { seats, tickets, bookings } = await database(t, "da_lr_include");
+  const { seats, tickets, bookings } = await database(t);
   const [seatId] = await seats.createMany([{ code: "A1" }], { ...WORKSPACE, returning: "ids" });
   let commit;
   const committing = new Promise((resolve) => {
@@ -160,7 +160,7 @@ test("a lock's include reads the records committed after the transaction's snaps
 });
 
 test("a lock's hidden fields are read as the lock reads its rows, so a row committed after the transaction's snapshot is answered with them", async (t) => {
-  const { knex, seats, bookings } = await database(t, "da_lr_hidden");
+  const { knex, seats, bookings } = await database(t);
   const [seatId] = await seats.createMany([{ code: "A1" }], { ...WORKSPACE, returning: "ids" });
   const [keptId] = await bookings.createMany([{ seatId, guest: "kept" }], { ...WORKSPACE, returning: "ids" });
   await knex("bookings").where({ id: keptId }).update({ pass_code: "old" });
@@ -201,7 +201,7 @@ test("a lock's hidden fields are read as the lock reads its rows, so a row commi
 
 // Its own timeout, about twice its longest (jskit test gives a test 10 s): 6.1 s in three green Verify runs (9 Dec 2026).
 test("lock, lockMany and lockWhere with lockMode share let another transaction share-lock the row, and hold its writes and exclusive locks", { timeout: 15_000 }, async (t) => {
-  const { seats, bookings } = await database(t, "da_lr_share");
+  const { seats, bookings } = await database(t);
   const [seatId] = await seats.createMany([{ code: "A1" }], { ...WORKSPACE, returning: "ids" });
   const bookingId = await bookings.create({ seatId, guest: "first" }, { ...WORKSPACE, returning: "id" });
   // What another transaction does while the row is held shared: it gives up after 1 s (ER_LOCK_WAIT_TIMEOUT) when it
@@ -238,7 +238,7 @@ test("lock, lockMany and lockWhere with lockMode share let another transaction s
 
 // Its own timeout, about twice its longest (jskit test gives a test 10 s): 6.1 s in three green Verify runs (9 Dec 2026).
 test("aggregate with lockMode share holds what its totals read until commit: a delete and an insert the totals would count wait, and so does a write or exclusive lock of a column they read", { timeout: 15_000 }, async (t) => {
-  const { seats, bookings } = await database(t, "da_lr_aggregate");
+  const { seats, bookings } = await database(t);
   const [seatId] = await seats.createMany([{ code: "A1" }], { ...WORKSPACE, returning: "ids" });
   const [first] = await bookings.createMany([{ seatId, guest: "first" }, { seatId, guest: "second" }], { ...WORKSPACE, returning: "ids" });
   const [theirs] = await bookings.createMany([{ seatId, guest: "theirs" }], { ...OTHER_WORKSPACE, returning: "ids" });

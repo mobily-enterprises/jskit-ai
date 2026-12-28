@@ -54,13 +54,13 @@ test("profile and password changes, with the current password checked", async ()
 });
 
 test("sessions are listed, can be ended one by one, or everywhere", async () => {
+  // An account of the test's own, so the sessions listed are exactly the two it opens.
   const first = createBrowser();
+  await createAccount(first, hub.url, { email: "sessions@example.test", password: PASSWORD });
   const second = createBrowser();
-  for (const browser of [first, second]) {
-    await browser.api(`${hub.url}/hub/api/sign-in`, { body: { email: "ada@example.test", password: "a newer passphrase" } });
-  }
+  await second.api(`${hub.url}/hub/api/sign-in`, { body: { email: "sessions@example.test", password: PASSWORD } });
   const { body } = await get(first, "/hub/api/account");
-  assert.ok(body.sessions.length >= 2);
+  assert.equal(body.sessions.length, 2);
   assert.equal(body.sessions.filter((session) => session.current).length, 1);
   const other = body.sessions.find((session) => !session.current);
   await first.api(`${hub.url}/hub/api/account/sessions/${other.id}`, { method: "DELETE" });

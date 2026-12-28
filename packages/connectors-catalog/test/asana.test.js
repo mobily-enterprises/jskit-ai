@@ -5,6 +5,7 @@ import { createConnectionService } from "../../connectors-core/src/server/index.
 import { createFileConnectionStore, createCredentialProtection } from "../../connectors-core/src/server/fileStorage.js";
 import { asanaProvider } from "../src/server/asana.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { refusedFor } from "./support/refusals.js";
 
 test("Asana creates a private project, explicitly shares it, tracks tasks and preserves sparse changes", async t => {
   const directory = await makeTestDirectory("asana-repair-");
@@ -60,29 +61,30 @@ test("Asana creates a private project, explicitly shares it, tracks tasks and pr
     assert.deepEqual(await invoke(operation, { gid: "900" }), state.response);
   }
   const beforeInvalid = requests.length;
-  for (const [operation, input] of [
-    ["projects.create", { name: "Launch", workspace: "123" }],
-    ["projects.update", { gid: "456" }], ["tasks.get", { gid: "../secrets" }],
-    ["tasks.update", { gid: "900", start_on: "2026-09-12" }],
-    ["tasks.update", { gid: "900", due_on: "2026-02-30" }],
-    ["projects.update", { gid: "456", start_on: "2026-12-31", due_on: "2026-12-31" }],
-    ["tasks.update", { gid: "900", projects: ["456"] }],
-    ["projectMembers.add", { project: "456", member: "789", access_level: "owner" }]
-  ]) await assert.rejects(invoke(operation, input));
+  for (const [operation, input, fields, message] of [
+    ["projects.create", { name: "Launch", workspace: "123" }, ["privacy_setting"]],
+    ["projects.update", { gid: "456" }, []], ["tasks.get", { gid: "../secrets" }, ["gid"]],
+    ["tasks.update", { gid: "900", start_on: "2026-09-12" }, [], "Include due_on when setting or clearing start_on."],
+    ["tasks.update", { gid: "900", due_on: "2026-02-30" }, ["due_on"]],
+    ["projects.update", { gid: "456", start_on: "2026-12-31", due_on: "2026-12-31" }, [],
+      "The start date must precede the project due date, or be no later than the task due date."],
+    ["tasks.update", { gid: "900", projects: ["456"] }, ["projects"]],
+    ["projectMembers.add", { project: "456", member: "789", access_level: "owner" }, ["access_level"]]
+  ]) await assert.rejects(invoke(operation, input), refusedFor(fields, message));
   state.deny = true;
-  await assert.rejects(invoke("tasks.update", { gid: "900", completed: true }));
+  await assert.rejects(invoke("tasks.update", { gid: "900", completed: true }), { message: "forbidden" });
   state.deny = false;
-  await assert.rejects(service.invoke({ ...identity, context: { ...identity.context, applicationId: "other" }, operation: "workspaces.list" }));
+  await assert.rejects(service.invoke({ ...identity, context: { ...identity.context, applicationId: "other" }, operation: "workspaces.list" }), { code: "connector_reconnect_required" });
   assert.equal(requests.length, beforeInvalid);
   state.response = { data: {} };
   await assert.rejects(invoke("tasks.get", { gid: "900" }), { code: "connector_response_invalid" });
-  for (const status of [400, 403, 404, 429]) {
+  for (const [status, code] of [[400, "connector_provider_failed"], [403, "connector_permission_denied"], [404, "connector_resource_not_found"], [429, "connector_rate_limited"]]) {
     state.status = status; state.response = { errors: [{ message: state.key }] };
-    await assert.rejects(invoke("tasks.get", { gid: "900" }), e => !JSON.stringify(e).includes(state.key));
+    await assert.rejects(invoke("tasks.get", { gid: "900" }), e => e.code === code && !JSON.stringify(e).includes(state.key));
   }
   state.status = 200; state.fail = true;
   const beforeUncertain = requests.length;
-  await assert.rejects(invoke("tasks.create", { name: "Publish", workspace: "123" }));
+  await assert.rejects(invoke("tasks.create", { name: "Publish", workspace: "123" }), { code: "connector_provider_failed" });
   assert.equal(requests.length, beforeUncertain + 1);
   state.fail = false; state.response = { data: [] }; state.key = "rotated-fixture";
   await invoke("workspaces.list", {});
@@ -93,6 +95,6 @@ test("Asana creates a private project, explicitly shares it, tracks tasks and pr
   await service.connectApiKey(identity);
   await service.disconnect(identity);
   const afterDisconnect = requests.length;
-  await assert.rejects(invoke("tasks.list", { project: "456" }));
+  await assert.rejects(invoke("tasks.list", { project: "456" }), { code: "connector_reconnect_required" });
   assert.equal(requests.length, afterDisconnect);
 });

@@ -48,12 +48,17 @@ function createCapturingMailer() {
  * Starts a real hub on a loopback port with an in-memory database. `restart`
  * builds a fresh hub process on the same database and address.
  */
-async function startHub({ env = {}, knex = null, port = null, now, googleEndpoints, fetchImpl, appRoot, catalogs } = {}) {
+async function startHub({ env = {}, knex = null, port = null, now, googleEndpoints, fetchImpl, appRoot, catalogs, logger = silentLogger } = {}) {
   const database = knex || (await createDatabase());
   const listenPort = port || (await freePort());
   const mailer = createCapturingMailer();
   const issuerUrl = `http://127.0.0.1:${listenPort}`;
   const app = Fastify({ logger: false, forceCloseConnections: true });
+  // Every answer closes its connection, so no client holds a kept-alive socket to a hub that stops: a restarted hub on
+  // the same port then takes every request at once, without waiting for clients to notice the old hub's closed sockets.
+  app.addHook("onRequest", async (_request, reply) => {
+    reply.raw.setHeader("connection", "close");
+  });
   let issuer;
   try {
     issuer = await createOidcIssuer({
@@ -66,7 +71,7 @@ async function startHub({ env = {}, knex = null, port = null, now, googleEndpoin
         OIDC_HUB_OWNER_EMAIL: OWNER_EMAIL,
         ...env
       },
-      logger: silentLogger,
+      logger,
       mailer,
       now,
       appRoot,
@@ -97,11 +102,7 @@ async function startHub({ env = {}, knex = null, port = null, now, googleEndpoin
     },
     async restart() {
       await this.stop({ keepDatabase: true });
-      // A hub on the same port takes the old one's clients: they must first notice its closed keep-alive sockets, which
-      // their connection pool shows no sign of.
-      // jskit-test: fixed-wait - the window in which the clients notice the stopped hub's closed keep-alive sockets
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      return startHub({ env, knex: database, port: listenPort, now, googleEndpoints, fetchImpl, appRoot, catalogs });
+      return startHub({ env, knex: database, port: listenPort, now, googleEndpoints, fetchImpl, appRoot, catalogs, logger });
     }
   };
 }

@@ -48,11 +48,12 @@ function signedBundle(key, { version, minNativeVersion = "1.0", maxNativeVersion
 
 /**
  * LiveUpdatesFeature over its migration, on SQLite in memory or the run's database, with storage in memory, a bundle
- * key, and an authorize that lets user "ops" manage bundles (none with `authorize: null`).
+ * key, and an authorize that lets user "ops" manage bundles (none with `authorize: null`). `env` adds to or replaces
+ * the runtime environment, MOBILE_BUNDLE_PUBLIC_KEY included.
  * @param {import("node:test").TestContext} t
- * @param {{ authorize?: Function | null }} [options]
+ * @param {{ authorize?: Function | null, env?: Record<string, string> }} [options]
  */
-async function startLiveUpdates(t, { authorize = (actor) => actor?.id === "ops" } = {}) {
+async function startLiveUpdates(t, { authorize = (actor) => actor?.id === "ops", env = {} } = {}) {
   const knex = await createPackageTestKnex(t, { environment: process.env });
   await MIGRATION.up(knex);
   const key = bundleKey();
@@ -63,7 +64,7 @@ async function startLiveUpdates(t, { authorize = (actor) => actor?.id === "ops" 
     features: [LiveUpdatesFeature],
     requires: { liveUpdates: "mobile-live-updates.core" },
     inputs: {
-      "runtime.env": { MOBILE_BUNDLE_PUBLIC_KEY: key.publicKey },
+      "runtime.env": { MOBILE_BUNDLE_PUBLIC_KEY: key.publicKey, ...env },
       "runtime.http": { router: { register: (method, path, options, handler) => routes.push({ method, path, options, handler }) } },
       "runtime.storage": storage,
       ...(authorize ? { "mobile-live-updates.authorize": authorize } : {})

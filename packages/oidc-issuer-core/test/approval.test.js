@@ -138,3 +138,20 @@ test("blocking an origin with 30 registrations takes the same few statements as 
   assert.equal((await hub.knex("oidc_issuer_clients").whereIn("client_id", ids).where({ status: "blocked" })).length, 30);
   assert.equal((await hub.knex("oidc_issuer_models").where({ kind: "Client" }).whereIn("id", ids)).length, 0);
 });
+
+test("an admin action the hub does not have answers 404 unknown_action and changes nothing", async () => {
+  const { body: client } = await registerApp(hub.url, { origin: "https://unknown-action.example.test", name: "Unknown" });
+  const ada = await hub.knex("oidc_issuer_accounts").where({ email: "ada@example.test" }).first();
+  for (const path of [`/hub/api/admin/apps/${client.client_id}/promote`, `/hub/api/admin/people/${ada.id}/delete`]) {
+    const response = await owner.api(`${hub.url}${path}`, { body: {} });
+    assert.equal(response.status, 404, path);
+    assert.deepEqual(await response.json(), {
+      error: "unknown_action",
+      message: "That action does not exist.",
+      messageCode: "accounts.admin.unknownAction",
+      messageParams: {}
+    }, path);
+  }
+  assert.equal(await statusOf(client.client_id), "pending");
+  assert.equal(Boolean((await hub.knex("oidc_issuer_accounts").where({ id: ada.id }).first()).disabled), false);
+});

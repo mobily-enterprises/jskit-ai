@@ -196,14 +196,36 @@ test("DatabaseProvider adds a database health check that runs a trivial query", 
   });
 });
 
-test("DatabaseProvider starts without health checks", async () => {
+test("DatabaseProvider starts without health checks and runs no query of its own", async () => {
   await withAppRootKnexStub(async () => {
+    let database;
     const runtime = createCapabilityRuntime({
       inputs: { "runtime.env": { DB_NAME: "appdb", DB_USER: "appuser" } },
-      providers: [driverProvider(), DatabaseProvider]
+      providers: [driverProvider(), DatabaseProvider, databaseConsumer((value) => { database = value; })]
     });
     await runtime.start();
+    assert.deepEqual(Object.keys(database).sort(), ["driver", "knex"]);
+    assert.equal(database.knex.__config.connection.host, "localhost");
+    assert.deepEqual(database.knex.rawQueries, []);
     await runtime.shutdown();
+    assert.equal(database.knex.destroyCalls, 1);
+  });
+});
+
+test("DatabaseProvider refuses a driver that names no dialect JSKIT supports", async () => {
+  await withAppRootKnexStub(async () => {
+    for (const dialectId of ["", "   "]) {
+      const runtime = createCapabilityRuntime({
+        inputs: { "runtime.env": { DB_NAME: "appdb", DB_USER: "appuser" } },
+        providers: [driverProvider(dialectId), DatabaseProvider]
+      });
+      await assert.rejects(runtime.start(), /The installed database driver did not expose a valid dialect id\./u);
+    }
+    const unsupported = createCapabilityRuntime({
+      inputs: { "runtime.env": { DB_NAME: "appdb", DB_USER: "appuser" } },
+      providers: [driverProvider("sqlite3"), DatabaseProvider]
+    });
+    await assert.rejects(unsupported.start(), /Unsupported DB_CLIENT "sqlite3"\. Use one of: mysql2, pg\./u);
   });
 });
 

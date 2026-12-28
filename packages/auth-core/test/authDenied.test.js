@@ -48,6 +48,10 @@ test("resolveAuthDeniedLoginMessage maps default denial reasons to post-login me
     "Sign-in succeeded, but this account has been blocked from accessing this application."
   );
   assert.equal(resolveAuthDeniedLoginMessage(null), "");
+  // A built-in reason answers its coded sign-in text, so a client renders it from messageCode.
+  for (const code of Object.values(AUTH_DENIED_CODES)) {
+    assert.equal(resolveAuthDeniedLoginText({ code }), AUTH_DENIED_LOGIN_TEXTS[code], code);
+  }
 });
 
 test("an app's own denial reason without a message gets the coded fallback", () => {

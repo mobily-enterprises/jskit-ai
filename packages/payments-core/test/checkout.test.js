@@ -72,14 +72,28 @@ test('checkout authorizes before provider access, persists intent, deduplicates 
     await assert.rejects(service.reconcilePending({ actor: 'tenant-a', subjectId: 'tenant-a', inspectProvider: async () => ({}) }), { code: 'payment_reconciliation_required' });
     await service.reconcilePending({ actor: 'tenant-a', subjectId: 'tenant-a', inspectProvider: async () => ({ result: { id: 'cs_recovered', url: 'https://checkout.stripe.com/recovered' } }) });
     assert.equal((await service.checkout({ ...input, requestId: 'request-2' })).id, 'cs_recovered');
+    // Provider evidence that the lost request created nothing clears it, and the same request may be sent again.
+    await assert.rejects(service.checkout({ ...input, requestId: 'request-4' }), { code: 'payment_operation_uncertain' });
+    assert.equal(creates, 4);
+    let inspected = null;
+    assert.deepEqual(await service.reconcilePending({ actor: 'tenant-a', subjectId: 'tenant-a', inspectProvider: async (pending) => {
+      inspected = pending;
+      return { confirmedNotCreated: true };
+    } }), { pending: false, retryAllowed: true });
+    assert.deepEqual([inspected.action, inspected.requestId, inspected.planId], ['checkout', 'request-4', 'pro']);
+    assert.equal((await store.inspect({ ...scope, subjectId: 'tenant-a' })).pendingPaymentOperation, undefined);
+    assert.deepEqual(await service.reconcilePending({ actor: 'tenant-a', subjectId: 'tenant-a', inspectProvider: async () => assert.fail('nothing is pending') }), { pending: false });
+    fails = false;
+    assert.equal((await service.checkout({ ...input, requestId: 'request-4' })).id, 'cs_a', 'the retry asks the provider again');
+    assert.equal(creates, 5);
     await store.withAccount({ ...scope, subjectId: 'tenant-a' }, async (tx) => {
       tx.state.subscriptions.sub_a = { id: 'sub_a', status: 'past_due', planId: 'pro', periodEnd: 0 };
     });
     await assert.rejects(service.checkout({ ...input, requestId: 'request-3' }), { code: 'payment_subscription_exists' });
     // A lost response can still be recovered using its original intent identity.
     assert.equal((await service.checkout(input)).id, 'cs_a');
-    assert.equal(creates, 3);
-  } finally { await migration.down(db); await db.destroy(); }
+    assert.equal(creates, 5);
+  } finally { await db.destroy(); }
 });
 
 test('Stripe reconciliation loads current subscription and validates invoice account, quantity and price', async () => {
@@ -225,7 +239,7 @@ test('signed subscription lifecycle updates app access without crossing subjects
       await assert.rejects(payments.requireFeature(subject, 'export'), { code: 'payment_feature_required' });
       await assert.rejects(deliver('event_unbound', 'customer_unbound'), { code: 'payment_customer_unbound' });
     }
-  } finally { await migration.down(db); await db.destroy(); }
+  } finally { await db.destroy(); }
 });
 
 test('only production takes real payments: staging, development and test refuse live checkout and billing before any provider write', async () => {
@@ -265,4 +279,78 @@ test('a plain-http return URL is taken on any loopback address, and refused on a
   assert.throws(() => createPaymentCheckoutService({ ...options, returnUrl: 'http://127.attacker.example/billing' }), {
     name: 'TypeError', message: 'Configure an HTTPS application return/checkout URL (HTTP is allowed only for local development).'
   });
+});
+
+test('Paddle publishes a product only with a tax category, and sends it with the product', async () => {
+  const created = [];
+  const client = { products: { create: async (input) => { created.push(input); return { id: 'pro_a', name: input.name }; } } };
+  const untaxed = createPaddlePaymentAdapter({ client, webhookSecret: secret, environment: 'sandbox', priceBindings: {} });
+  await assert.rejects(untaxed.createProduct({ name: 'Pro', requestId: 'r1' }), {
+    name: 'PaymentError', code: 'payment_configuration_invalid', statusCode: 422,
+    message: "Set the application's Paddle product tax category before publishing.", messageCode: 'payments.configuration.taxCategoryUnpublishable'
+  });
+  assert.deepEqual(created, [], 'nothing reaches Paddle');
+  const taxed = createPaddlePaymentAdapter({ client, webhookSecret: secret, environment: 'sandbox', priceBindings: {}, taxCategory: 'saas' });
+  assert.deepEqual(await taxed.createProduct({ name: 'Pro', requestId: 'r2' }), { id: 'pro_a', name: 'Pro' });
+  assert.deepEqual(created, [{ name: 'Pro', taxCategory: 'saas' }]);
+});
+
+test('a subscription on a retired price resolves to the plan its historical binding names; an unknown price is refused', async () => {
+  const subscription = { id: 'sub_a', customer: 'cus_a', livemode: false, status: 'active', items: { has_more: false, data: [{ quantity: 1, price: { id: 'price_2024' }, current_period_end: 20000 }] } };
+  const client = { accounts: { retrieve: async () => ({ id: 'acct_a' }) }, balance: { retrieve: async () => ({ livemode: false }) }, subscriptions: { retrieve: async () => subscription } };
+  const options = { appEnv: 'test', client, webhookSecret: secret, environment: 'sandbox', providerAccountId: 'acct_a', priceBindings: { pro: 'price_2026' } };
+  const event = { type: 'customer.subscription.updated', data: { object: { id: 'sub_a' } } };
+  const stripe = createStripePaymentAdapter({ ...options, historicalPriceBindings: { price_2024: 'pro' } });
+  assert.deepEqual((await stripe.loadEvent(event)).subscription, { id: 'sub_a', status: 'active', planId: 'pro', periodEnd: 20000000 });
+  await assert.rejects(createStripePaymentAdapter(options).loadEvent(event), { code: 'payment_provider_result_invalid', messageCode: 'payments.provider.checkAccount' });
+
+  const paddleSubscription = { id: 'sub_a', customerId: 'ctm_a', status: 'active', items: [{ quantity: 1, price: { id: 'pri_2024' } }], currentBillingPeriod: { endsAt: '2030-01-01T00:00:00Z' } };
+  const paddleOptions = { client: { subscriptions: { get: async () => paddleSubscription } }, webhookSecret: secret, environment: 'sandbox', priceBindings: { pro: 'pri_2026' } };
+  const paddleEvent = { eventType: 'subscription.updated', data: { id: 'sub_a' } };
+  assert.equal((await createPaddlePaymentAdapter({ ...paddleOptions, historicalPriceBindings: { pri_2024: 'pro' } }).loadEvent(paddleEvent)).subscription.planId, 'pro');
+  await assert.rejects(createPaddlePaymentAdapter(paddleOptions).loadEvent(paddleEvent), { code: 'payment_provider_result_invalid', messageCode: 'payments.provider.checkAccount' });
+});
+
+test('the Stripe adapter refuses a price, a Checkout session or a top-up session of a shape it does not take', async () => {
+  const price = { id: 'price_a', product: 'prod_a', unit_amount: 1200, currency: 'usd', recurring: { interval: 'month', interval_count: 1 }, billing_scheme: 'per_unit', active: true };
+  let session = {};
+  const client = {
+    accounts: { retrieve: async () => ({ id: 'acct_a' }) }, balance: { retrieve: async () => ({ livemode: false }) },
+    prices: { retrieve: async () => structuredClone(price) },
+    checkout: { sessions: { create: async () => structuredClone(session), retrieve: async () => structuredClone(session) } }
+  };
+  const adapter = createStripePaymentAdapter({ appEnv: 'test', client, webhookSecret: secret, environment: 'sandbox', providerAccountId: 'acct_a', priceBindings: { pro: 'price_a' } });
+  const checkAccount = { code: 'payment_provider_result_invalid', statusCode: 502, messageCode: 'payments.provider.checkAccount' };
+  const topUpSession = { code: 'payment_provider_result_invalid', statusCode: 502, messageCode: 'payments.provider.topUpSession', message: "Check the Stripe account and the top-up's Checkout session." };
+
+  assert.deepEqual(await adapter.readPrice('price_a'), { id: 'price_a', productId: 'prod_a', amount: 1200, currency: 'USD', interval: 'month', active: true });
+  price.recurring.interval_count = 3;
+  await assert.rejects(adapter.readPrice('price_a'), checkAccount, 'a price billed every three months');
+  price.recurring.interval_count = 1;
+  price.billing_scheme = 'tiered';
+  await assert.rejects(adapter.readPrice('price_a'), checkAccount, 'a tiered price');
+
+  session = { id: 'cs_a' };
+  await assert.rejects(adapter.createCheckout({ customerId: 'cus_a', planId: 'pro', returnUrl: 'https://app.example/billing', requestId: 'r1' }), checkAccount, 'a Checkout session without a page');
+  session = { id: 'cs_a', url: 'https://checkout.stripe.com/a' };
+  assert.deepEqual(await adapter.createCheckout({ customerId: 'cus_a', planId: 'pro', returnUrl: 'https://app.example/billing', requestId: 'r1' }), session);
+
+  const topUp = { topUpId: 'a'.repeat(64), amount: 500, currency: 'USD', name: 'Credits', description: null, email: null, returnUrl: 'https://app.example/credits', requestId: 'r2' };
+  session = { id: 'cs_b' };
+  await assert.rejects(adapter.createTopUpCheckout(topUp), topUpSession, 'a top-up session without a page');
+
+  const paid = { object: 'checkout.session', id: 'cs_b', mode: 'payment', livemode: false, status: 'complete', payment_status: 'paid',
+    client_reference_id: 'a'.repeat(64), amount_total: 500, currency: 'usd', payment_intent: { id: 'pi_a' } };
+  session = paid;
+  assert.deepEqual(await adapter.retrieveTopUpCheckout('cs_b'), { topUpId: 'a'.repeat(64), sessionId: 'cs_b', outcome: 'paid', amount: 500, currency: 'USD', paymentIntentId: 'pi_a' });
+  for (const [change, why] of [
+    [{ mode: 'subscription' }, 'a subscription session'],
+    [{ livemode: true }, 'a live session on a sandbox merchant'],
+    [{ status: 'open', payment_status: 'paid' }, 'a status Stripe gives no top-up'],
+    [{ object: 'payment_intent' }, 'another object'],
+    [{ id: 7 }, 'a session without an id']
+  ]) {
+    session = { ...paid, ...change };
+    await assert.rejects(adapter.retrieveTopUpCheckout('cs_b'), topUpSession, why);
+  }
 });

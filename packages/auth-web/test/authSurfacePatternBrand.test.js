@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-// The auth-surface pattern shows the app's identity on its sign-in, reset and sign-out screens: each page renders the
+// The auth-surface pattern shows the app's identity on its sign-in, reset, email change and sign-out screens: each page renders the
 // app's view wrapper, and the wrapper fills the default view's brand slot with AppBrand.vue, the app's name.
 const EXAMPLE = new URL("../patterns/auth-surface/example/src/", import.meta.url);
 const SCREENS = Object.freeze([
   { page: "login", view: "LoginView" },
   { page: "reset-password", view: "ResetPasswordView" },
-  { page: "signout", view: "SignOutView" }
+  { page: "signout", view: "SignOutView" },
+  { page: "email-change", view: "EmailChangeView" }
 ]);
 const read = (relative) => readFile(new URL(relative, EXAMPLE), "utf8");
 

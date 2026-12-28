@@ -114,6 +114,15 @@ test("defineCrudListFilters uses fixed presence semantics with optional label ov
   ]);
 });
 
+test("defineCrudListFilters refuses presence options without both present and missing", () => {
+  for (const options of [[{ value: "present", label: "Assigned" }], [{ value: "missing", label: "Unassigned" }, { value: "unknown", label: "Unknown" }]]) {
+    assert.throws(() => defineCrudListFilters({ locationAssignment: { type: "presence", label: "Storage", options } }), {
+      name: "TypeError",
+      message: 'Presence filter options must contain both "present" and "missing" values.'
+    }, JSON.stringify(options));
+  }
+});
+
 test("defineCrudListFilters normalizes declarative defaults without changing the empty state", () => {
   const filters = defineCrudListFilters({
     status: {

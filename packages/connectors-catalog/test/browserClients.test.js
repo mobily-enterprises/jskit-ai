@@ -100,7 +100,7 @@ test("a signal aborted before mounting stops it before Google's SDK loads a libr
   const maps = createMapsSdk();
   controller.abort();
 
-  await assert.rejects(mountGoogleMap({ element: createMapElement(), maps, center, signal: controller.signal }));
+  await assert.rejects(mountGoogleMap({ element: createMapElement(), maps, center, signal: controller.signal }), { name: "AbortError" });
   assert.deepEqual(maps.imported, []);
 });
 

@@ -4,6 +4,9 @@ import { createSchema } from "json-rest-schema";
 import { createActionCatalogue } from "@jskit-ai/kernel/server/actions";
 import { readTextPart } from "@jskit-ai/assistant-core/server";
 import { createServiceToolCatalog } from "../src/server/lib/serviceToolCatalog.js";
+import { createInbox as createExampleInbox } from "../patterns/model-sized-results/example/packages/inbox/src/server/inbox.js";
+import { createInboxActions } from "../patterns/model-sized-results/example/packages/inbox/src/server/inboxActions.js";
+import { cutLongTextFields, normalizeLongTextDeclarations } from "../src/server/lib/longTextFields.js";
 
 const KIB = 1024;
 const context = Object.freeze({ actor: { id: "operator" }, surface: "app", permissions: ["mail.read"] });
@@ -153,4 +156,64 @@ test("a wrong long-text declaration stops the catalogue, naming the action and t
       refusal.test(error.message), JSON.stringify(Object.keys(longText)));
     else assert.doesNotThrow(resolve, "any automation query can read on");
   }
+});
+
+test("the model-sized-results pattern's example inbox, copied as it is, gives the 900 KB thread whole in first parts", async () => {
+  const emails = mailbox();
+  // The example's messages repository, over the same stored emails.
+  const message = ({ id, bodyText }) => ({ id, fromName: `Agent ${id}`, receivedAt: `2026-03-${String(Number(id) % 28 + 1).padStart(2, "0")}T08:00:00.000Z`, bodyText });
+  const messages = {
+    readThread: async (threadId) => ({ id: threadId, subject: "MV Ocean port call", messages: [...emails.values()].map(message) }),
+    readMessage: async (messageId) => message(emails.get(messageId))
+  };
+  const actions = createActionCatalogue();
+  actions.register({ contributorId: "inbox.example", domain: "inbox", actions: createInboxActions({ inbox: createExampleInbox({ messages }) }) });
+  const exampleContext = Object.freeze({ actor: { id: "operator" }, surface: "app", permissions: ["inbox.read"] });
+  const catalog = createServiceToolCatalog(actions, { maxToolResultBytes: 128 * KIB });
+  const toolSet = catalog.resolveToolSet(exampleContext);
+  const call = async (name, input) => {
+    const outcome = await catalog.executeToolCall({ toolName: name, argumentsText: JSON.stringify(input), context: exampleContext, toolSet });
+    assert.equal(outcome.ok, true, JSON.stringify(outcome.error));
+    return outcome.result;
+  };
+
+  const thread = await call("inbox_threads_read", { threadId: "thread-9" });
+  assert.equal(thread.toolResultPart, undefined, "the thread is not cut as a whole");
+  assert.ok(Buffer.byteLength(JSON.stringify(thread)) <= 128 * KIB);
+  assert.deepEqual(Object.keys(thread), ["id", "subject", "messages"]);
+  assert.deepEqual(thread.messages.map(email => email.id), [...emails.keys()]);
+  for (const email of thread.messages) {
+    const stored = emails.get(email.id).bodyText;
+    assert.equal(email.fromName, `Agent ${email.id}`);
+    if (stored.length <= EMAIL_TEXT_PART) {
+      assert.equal(email.bodyText, stored, "a short text comes whole");
+      assert.equal(Object.hasOwn(email, "bodyTextRest"), false);
+      continue;
+    }
+    assert.deepEqual(email.bodyTextRest, { characters: stored.length - email.bodyText.length, actionId: "inbox.messages.read_text",
+      input: { messageId: email.id, offset: email.bodyText.length } });
+    assert.equal(await readOnFrom(call, email), stored, `email ${email.id} reads on to its whole text`);
+  }
+  assert.match(toolSet.tools.find(tool => tool.name === "inbox_threads_read").description,
+    /^Read one inbox conversation: its subject and each email's sender, date and text\. Long text in messages\[\]\.bodyText \(then bodyTextRest\)/u);
+});
+
+test("a long text whose record already has its Rest field, or whose input function returns no object, is refused by name", () => {
+  const declare = input => normalizeLongTextDeclarations("inbox.messages.read",
+    { "messages[].bodyText": { partLength: 10, readAction: "inbox.messages.read_text", input } }, () => true);
+  const byId = declare(email => ({ messageId: email.id }));
+  const email = { id: "7", bodyText: "Berth seven is confirmed for Friday." };
+  assert.deepEqual(cutLongTextFields({ messages: [email] }, byId), { messages: [{ id: "7", bodyText: "Berth seve",
+    bodyTextRest: { characters: 26, actionId: "inbox.messages.read_text", input: { messageId: "7", offset: 10 } } }] });
+  assert.throws(() => cutLongTextFields({ messages: [{ ...email, bodyTextRest: "the application's own field" }] }, byId), {
+    name: "TypeError",
+    message: "A long-text field's record already has a bodyTextRest field, which its first part needs (messages[].bodyText)."
+  });
+  for (const answer of [() => "7", () => null, () => undefined]) {
+    assert.throws(() => cutLongTextFields({ messages: [email] }, declare(answer)), {
+      name: "TypeError", message: "The long-text input for messages[].bodyText must return the read action's input object."
+    });
+  }
+  const short = { messages: [{ id: "8", bodyText: "Thanks.", bodyTextRest: "kept" }] };
+  assert.equal(cutLongTextFields(short, declare(() => "8")), short, "a text within its part is never cut, so neither check runs");
 });

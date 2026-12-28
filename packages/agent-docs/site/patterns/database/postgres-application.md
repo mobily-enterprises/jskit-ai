@@ -73,8 +73,11 @@ database.
 
 `example/.github/workflows/verify.yml` is a normal app-owned CI workflow with
 exactly one database service: `postgres` (`postgres:17`, `POSTGRES_*`
-variables, port `5432`, a `pg_isready` health check). Copy it whole from this
-pattern and adapt it as source rather than generating it from package metadata.
+variables, port `5432`, a `pg_isready` health check). Its job sets
+`TEST_DB_NAME` (`app_test_test`, not `DB_NAME`); `POSTGRES_USER` is the
+image's superuser, so the `app_test` account may create `TEST_DB_NAME` and its
+copies. Copy it whole from this pattern and adapt it as source rather than
+generating it from package metadata.
 Do not combine it with the MySQL pattern's workflow: a PostgreSQL application's
 workflow has no `mariadb` service, `MARIADB_*` variables, port `3306`, or
 `healthcheck.sh` option.
@@ -98,6 +101,10 @@ it as `seed` to `prepareDatabaseFromApp()`.
 - Confirm `.github/workflows/verify.yml` parses as YAML and declares only the
   `postgres` service. GitHub reports an unparseable workflow only as a failed
   run with "no jobs were run".
+- After the first green CI runs, set the `verify` job's `timeout-minutes` to
+  about twice its measured time, so a hang fails instead of running to
+  GitHub's 360-minute default. The workflow ships without one, because no
+  value fits every application.
 
 ## Avoid
 

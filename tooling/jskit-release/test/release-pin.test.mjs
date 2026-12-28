@@ -44,16 +44,12 @@ test("a root package and its file: dependency release together in dependency ord
   assert.deepEqual(publications.map(call => path.basename(call.args[1])), ["tool-stack-1.0.1.tgz", "tool-compiler-1.0.1.tgz"]);
 });
 
-test("a version file that disagrees with its package stops publication", async t => {
+test("a version file that disagrees with its package fails the release state check every release runs", async t => {
   const f = await publicationFixture(t, "file-linked");
   const [compiler] = f.packages;
   await writeFile(path.join(f.repo, "plugin.json"), '{"version":"0.9.0"}\n');
   compiler.packageJson.jskitRelease = { versionFiles: ["plugin.json"] };
   await writeFile(path.join(compiler.dir, "package.json"), JSON.stringify(compiler.packageJson) + "\n");
-  await f.publishedAll();
-  await writeFile(path.join(f.repo, "plugin.json"), '{"version":"0.9.0"}\n');
-  const directory = await mkdtemp(path.join(f.directory, "validate-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
   await assert.rejects(validateReleaseState(await discoverReleasePackages(f.repo), f.repo),
     /plugin\.json has version 0\.9\.0; expected 1\.0\.0/u);
 });
@@ -203,7 +199,8 @@ test("pin --branch refuses a checkout of another branch, and a pin without it st
     assert.equal((await f.calls()).filter(call => call.args[0] === "install").length, 0);
     assert.equal(git("status", "--porcelain").toString(), "");
   };
-  await refused([], /Publish requires the main branch/u);
+  // A pin is refused as a pin, never as a publish.
+  await refused([], /^jskit-release failed: pin requires the main branch\.$/mu);
   git("switch", "main");
   await refused(["--branch", "public"], /pin --branch public requires the public branch/u);
   await refused(["--branch", "accounts"], /pin --branch accounts requires the accounts branch/u);
@@ -363,17 +360,19 @@ test("a failing afterPin command fails the pin before its commit, showing its ou
   assert.equal(git("rev-parse", "HEAD").toString(), head);
   assert.equal(git("ls-remote", "origin", "refs/heads/main").toString().split("\t")[0] + "\n", head, "nothing pushed");
 
+  // A malformed afterPin is refused before any change, so one consumer takes each in turn.
+  const installs = (await f.calls()).filter(call => call.args[0] === "install").length;
   for (const afterPin of ["genesis skills sync", [], ["genesis", 3], ["genesis", " "], null]) {
-    const g = await publicationFixture(t, "jskit");
-    const other = await consumerRepository(g);
-    await declareAfterPin(other.consumer, other.git, afterPin);
+    await declareAfterPin(consumer, git, afterPin);
+    const declared = git("rev-parse", "HEAD").toString();
     for (const args of [[], ["--dry-run"], ["--no-commit"]]) {
-      const refused = g.run(["pin", "--from", g.repo, ...args], {}, other.consumer);
+      const refused = f.run(["pin", "--from", f.repo, ...args], {}, consumer);
       assert.notEqual(refused.status, 0, `${JSON.stringify(afterPin)} ${args}: ${refused.stdout}`);
       assert.match(refused.stderr, /package\.json jskitRelease\.afterPin must be a command and its arguments, a non-empty array of non-empty strings run without a shell/u);
     }
-    assert.equal((await g.calls()).filter(call => call.args[0] === "install").length, 0, "nothing installed");
-    assert.equal(other.git("status", "--porcelain").toString(), "", "nothing changed");
+    assert.equal((await f.calls()).filter(call => call.args[0] === "install").length, installs, "nothing installed");
+    assert.equal(git("status", "--porcelain").toString(), "", "nothing changed");
+    assert.equal(git("rev-parse", "HEAD").toString(), declared, "nothing committed");
   }
 });
 
@@ -621,4 +620,36 @@ test("pin refuses a catalog app's JSKIT package the released catalog does not li
   assert.match(refused.stderr, /missing from the coordinated catalog: @jskit-ai\/not-released/u);
   assert.equal((await f.calls()).filter(call => call.args[0] === "install").length, 0, "nothing installed");
   assert.equal(git("status", "--porcelain").toString(), "", "nothing changed");
+});
+
+test("pin refuses a catalog writer with no planProjectUpdate, one whose plan names no manifests, and an uninstalled catalog, committing nothing", async t => {
+  const f = await publicationFixture(t, "jskit");
+  await f.addPackage("@jskit-ai/jskit-catalog", { files: ["catalog", "scripts"] });
+  f.regenerate();
+  const { consumer, git } = await catalogApp(f);
+  const writer = path.join(f.repo, "tooling/jskit-catalog/scripts/project-packages.mjs");
+  const original = await readFile(writer, "utf8");
+  const head = git("rev-parse", "HEAD").toString();
+  const refused = async (args, refusal, installs) => {
+    const result = f.run(["pin", "--from", f.repo, ...args], {}, consumer);
+    assert.notEqual(result.status, 0, result.stdout);
+    assert.match(result.stderr, refusal);
+    assert.equal((await f.calls()).filter(call => call.args[0] === "install").length, installs);
+    assert.equal(git("rev-parse", "HEAD").toString(), head, "nothing committed");
+    assert.equal(git("ls-remote", "origin", "refs/heads/main").toString().split("\t")[0] + "\n", head, "nothing pushed");
+  };
+
+  await writeFile(writer, "export const appManifests = () => [];\n");
+  await refused(["--no-commit"], new RegExp(`${writer.replaceAll(/[.*+?^${}()|[\]\\/]/gu, "\\$&")} has no planProjectUpdate, the writer of an ` +
+    "app's JSKIT versions that jskit update runs, so the pin moved nothing\\.", "u"), 0);
+  assert.equal(git("status", "--porcelain").toString(), "", "nothing changed");
+
+  await writeFile(writer, "export async function planProjectUpdate() { return { updates: [] }; }\n");
+  await refused(["--no-commit"], /project-packages\.mjs's planProjectUpdate names no app modules \(manifests\), the set jskit update and jskit check read, so the pin moved nothing: pin from a JSKIT checkout whose catalog writer names them\./u, 0);
+  assert.equal(git("status", "--porcelain").toString(), "", "nothing changed");
+
+  await writeFile(writer, original);
+  await rm(path.join(consumer, "node_modules/@jskit-ai/jskit-catalog"));
+  await refused([], new RegExp(`@jskit-ai/jskit-catalog is not installed in ${(await realpath(consumer)).replaceAll(/[.*+?^${}()|[\]\\/]/gu, "\\$&")} ` +
+    "\\(.*\\), so the pin was not committed\\.", "u"), 1);
 });

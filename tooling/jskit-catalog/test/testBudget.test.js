@@ -16,6 +16,7 @@ import { planTestRuns, runnerInvocation, withTimeReporter } from "../scripts/tes
 import { checkTestTimes, FILE_TIMES, fileStop, writeFileStops } from "../scripts/testing/time-report.mjs";
 import { checkTestRuns, formatTestRunsReport } from "../scripts/testing/runs.mjs";
 import { useTestAppEnvironment } from "../scripts/testing/environment.mjs";
+import { testEnvironment } from "./support/environment.js";
 
 const execFileAsync = promisify(execFile);
 const CLI_PATH = fileURLToPath(new URL("../scripts/jskit.mjs", import.meta.url));
@@ -256,8 +257,7 @@ test("jskit test runs test files in parallel within V64_TEST_CONCURRENCY, then t
     "test/shared.test.js": ALONE_CHECK
   }, async (root) => {
     // Without the outer runner's NODE_TEST_CONTEXT, the inner runs report on stdout instead of to this runner.
-    const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
-    delete env.NODE_TEST_CONTEXT;
+    const env = testEnvironment({ V64_TEST_CONCURRENCY: "2" });
     const { stdout, stderr } = await execFileAsync(process.execPath, [CLI_PATH, "test"], { cwd: root, env });
     assert.match(stderr, /^jskit test: 2 test file\(s\) at a time \(V64_TEST_CONCURRENCY\)\.$/mu);
     assert.match(stderr, /^jskit test: test\/shared\.test\.js runs alone: it rewrites the shared fixture directory$/mu);
@@ -293,8 +293,7 @@ test("jskit test starts the files whose last run took longest first, a file with
     ...Object.fromEntries(Object.entries(takes).map(([file, ms]) => [file, TAKES(path.basename(file, ".test.js"), ms)])),
     [FILE_TIMES]: recorded
   }, async (root) => {
-    const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
-    delete env.NODE_TEST_CONTEXT;
+    const env = testEnvironment({ V64_TEST_CONCURRENCY: "2" });
     await execFileAsync(process.execPath, [CLI_PATH, "test"], { cwd: root, env, timeout: 60_000 });
     const log = (await readFile(path.join(root, "runs.log"), "utf8")).trim().split("\n").map((line) => line.split(" "));
     const times = (kind) => log.filter(([event]) => event === kind).map(([, name, at]) => ({ name, at: Number(at) }));
@@ -330,10 +329,8 @@ test("jskit test --list prints the files a run would take and their count, runs 
     "test/b.test.js": `${ALONE_LINE}\n${MARKS("b")}`,
     "tests/server/c.integration.test.js": MARKS("c")
   }, async (root) => {
-    const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
-    delete env.NODE_TEST_CONTEXT;
-    // No database settings at all: --databases with --list prepares nothing.
-    for (const name of ["DB_CLIENT", "DB_HOST", "DB_NAME", "TEST_DB_NAME", "DATABASE_URL"]) delete env[name];
+    // No database settings at all (testEnvironment passes none on): --databases with --list prepares nothing.
+    const env = testEnvironment({ V64_TEST_CONCURRENCY: "2" });
     const list = async (...args) => (await execFileAsync(process.execPath, [CLI_PATH, "test", ...args], { cwd: root, env })).stdout;
     assert.equal(await list("--list"),
       "test/a.test.js\ntest/b.test.js\ntests/server/c.integration.test.js\nTotal: 3 files\n");
@@ -371,8 +368,7 @@ test("given no files, jskit test leaves out what sits under a support/ or fixtur
   }, async (root) => {
     assert.deepEqual(planTestRuns([], { cwd: root, concurrency: 2 }).paths, ["scripts/test-tool.mjs", "src/test/feature.test.js",
       "test/a.test.js", "test/helper.js", "test/support/check.test.js", "test/support/test-data.js", "test/unit/b.js"]);
-    const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
-    delete env.NODE_TEST_CONTEXT;
+    const env = testEnvironment({ V64_TEST_CONCURRENCY: "2" });
     const outcome = await execFileAsync(process.execPath, [CLI_PATH, "test"], { cwd: root, env, timeout: 60_000 })
       .then((result) => ({ ...result, code: 0 }), (error) => error);
     const said = `stdout:\n${outcome.stdout}\nstderr:\n${outcome.stderr}`;
@@ -413,8 +409,7 @@ test("jskit test leaves named Vitest and Playwright files to their runners, list
   }, async (root) => {
     const named = ["tests/server/a.test.js", "tests/client/b.vitest.js", "tests/e2e/c.spec.ts", "tests/e2e/d.test.js", "tests/server/e.test.js"];
     assert.deepEqual(planTestRuns(named, { cwd: root, concurrency: 2 }).paths, ["tests/e2e/d.test.js", "tests/server/a.test.js", "tests/server/e.test.js"]);
-    const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
-    delete env.NODE_TEST_CONTEXT;
+    const env = testEnvironment({ V64_TEST_CONCURRENCY: "2" });
     const listed = await execFileAsync(process.execPath, [CLI_PATH, "test", "--list", ...named], { cwd: root, env, timeout: 60_000 });
     assert.equal(listed.stdout, "tests/e2e/d.test.js\ntests/server/a.test.js\ntests/server/e.test.js\nTotal: 3 files\n");
     assert.throws(() => planTestRuns(["tests/client/b.vitest.js", "tests/e2e/c.spec.ts"], { cwd: root, concurrency: 2 }),
@@ -436,8 +431,7 @@ test("jskit test lists a named file only when it is one of its own test files, n
     const named = ["package.json", "tests/client/applyNowText.vitest.js", "tests/client/helper.js", "tests/server/a.test.js",
       "tests/server/d.integration.js"];
     assert.deepEqual(planTestRuns(named, { cwd: root, concurrency: 2 }).paths, ["tests/server/a.test.js", "tests/server/d.integration.js"]);
-    const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
-    delete env.NODE_TEST_CONTEXT;
+    const env = testEnvironment({ V64_TEST_CONCURRENCY: "2" });
     const listed = await execFileAsync(process.execPath, [CLI_PATH, "test", "--list", ...named], { cwd: root, env, timeout: 60_000 });
     assert.equal(listed.stdout, "tests/server/a.test.js\ntests/server/d.integration.js\nTotal: 2 files\n");
     assert.throws(() => planTestRuns(["tests/client/applyNowText.vitest.js", "package.json"], { cwd: root, concurrency: 2 }),
@@ -486,8 +480,7 @@ export async function testDatabaseRun({ appRoot, count }) {
 };
 
 test("given no files, jskit test fails a run that takes none, naming the folder, before it prepares a test database", async () => {
-  const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
-  delete env.NODE_TEST_CONTEXT;
+  const env = testEnvironment({ V64_TEST_CONCURRENCY: "2" });
   const run = (root, args) => execFileAsync(process.execPath, [CLI_PATH, "test", ...args], { cwd: root, env, timeout: 60_000 })
     .then((result) => ({ ...result, code: 0 }), (error) => error);
   const helper = (name) => `export const ${name} = 1;\n`;
@@ -593,8 +586,7 @@ test("${name} sees the global setup and the node options", () => {
     "tests/helpers/globalSetup.mjs": "import { appendFileSync } from \"node:fs\";\nexport async function globalSetup() {\n" +
       "  appendFileSync(\"setup.log\", \"setup\\n\");\n  process.env.FROM_GLOBAL_SETUP = \"set once\";\n}\n"
   }, async (root) => {
-    const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
-    delete env.NODE_TEST_CONTEXT;
+    const env = testEnvironment({ V64_TEST_CONCURRENCY: "2" });
     const run = async (...args) => {
       await writeFile(path.join(root, "setup.log"), "");
       const { stdout } = await execFileAsync(process.execPath, [CLI_PATH, "test", "--test-global-setup=tests/helpers/globalSetup.mjs",
@@ -643,8 +635,7 @@ test("jskit test records each file's time and fails a run whose file went past t
     "test/one.test.js": "import test from \"node:test\";\ntest(\"one\", () => {});\n",
     "test/two.test.js": "import test from \"node:test\";\ntest(\"two\", () => {});\n"
   }, async (root) => {
-    const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
-    delete env.NODE_TEST_CONTEXT;
+    const env = testEnvironment({ V64_TEST_CONCURRENCY: "2" });
     const { stdout, stderr } = await execFileAsync(process.execPath, [CLI_PATH, "test", "--test-reporter", "dot"], { cwd: root, env });
     assert.doesNotMatch(stdout, /jskit test:/u);
     assert.match(stderr, /^jskit test: 2 test file\(s\) in [\d.]+ s \(bound 45\.0 min\); the slowest, time \/ bound:$/mu);
@@ -728,8 +719,7 @@ test("jskit test stops a file that never finishes, fails it by name and still ru
     "test/skips.test.js": "import test from \"node:test\";\ntest(\"needs a database\", { skip: \"no database\" }, () => {});\n",
     "test-time-bounds.json": { files: { "test/hang.test.js": 500 } }
   }, async (root) => {
-    const env = { ...process.env, V64_TEST_CONCURRENCY: "3" };
-    delete env.NODE_TEST_CONTEXT;
+    const env = testEnvironment({ V64_TEST_CONCURRENCY: "3" });
     // Without the stop, the hanging file would hold the command until this timeout killed it.
     const failure = await execFileAsync(process.execPath, [CLI_PATH, "test"], { cwd: root, env, timeout: 60_000 })
       .then(() => null, (error) => error);
@@ -767,8 +757,7 @@ test("jskit test stops a file still running past the linger bound after its last
     // 1.5 s after its last test; each lingering file's own bound would stop it as a hang only at 10 s.
     "test-time-bounds.json": { lingerMs: 1500, files: Object.fromEntries(lingering.map((file) => [file, 5000])) }
   }, async (root) => {
-    const env = { ...process.env, V64_TEST_CONCURRENCY: "3" };
-    delete env.NODE_TEST_CONTEXT;
+    const env = testEnvironment({ V64_TEST_CONCURRENCY: "3" });
     const failure = await execFileAsync(process.execPath, [CLI_PATH, "test"], { cwd: root, env, timeout: 60_000 })
       .then(() => null, (error) => error);
     assert.equal(failure?.signal, null);
@@ -809,8 +798,7 @@ test("jskit test fails a file still busy past the linger bound after its last te
       "after(() => setImmediate(busy));\n",
     "test-time-bounds.json": { lingerMs: 1000, graceMs: 10_000 }
   }, async (root) => {
-    const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
-    delete env.NODE_TEST_CONTEXT;
+    const env = testEnvironment({ V64_TEST_CONCURRENCY: "2" });
     const outcome = await execFileAsync(process.execPath, [CLI_PATH, "test"], { cwd: root, env, timeout: 60_000 })
       .then((result) => ({ ...result, code: 0 }), (error) => error);
     const said = `stdout:\n${outcome.stdout}\nstderr:\n${outcome.stderr}`;
@@ -844,8 +832,7 @@ test("jskit test stops from outside a file whose process never yields past its s
     "test/quick.test.js": "import test from \"node:test\";\ntest(\"quick\", () => {});\n",
     "test-time-bounds.json": { lingerMs: 1000, files: { "test/spins.test.js": 2000, "test/microtasks.test.js": 2000 } }
   }, async (root) => {
-    const env = { ...process.env, V64_TEST_CONCURRENCY: "4" };
-    delete env.NODE_TEST_CONTEXT;
+    const env = testEnvironment({ V64_TEST_CONCURRENCY: "4" });
     const started = performance.now();
     const outcome = await execFileAsync(process.execPath, [CLI_PATH, "test"], { cwd: root, env, timeout: 60_000 })
       .then((result) => ({ ...result, code: 0 }), (error) => error);
@@ -884,8 +871,7 @@ test("jskit test stops from outside the processes a stopped file started, so a c
       "test(\"waits on a command\", () => {\n  spawnSync(\"sh\", [\"-c\", \"echo $$ > blocked.pid; exec sleep 30\"], { stdio: [\"ignore\", \"inherit\", \"inherit\"] });\n});\n",
     "test-time-bounds.json": { files: { "test/blocked.test.js": 1000 } }
   }, async (root) => {
-    const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
-    delete env.NODE_TEST_CONTEXT;
+    const env = testEnvironment({ V64_TEST_CONCURRENCY: "2" });
     const started = performance.now();
     const outcome = await execFileAsync(process.execPath, [CLI_PATH, "test"], { cwd: root, env, timeout: 60_000 })
       .then((result) => ({ ...result, code: 0 }), (error) => error);
@@ -909,8 +895,7 @@ test("a file's own stop ends the processes it started too, so one that shares it
     // Its own stop comes first: the stop from outside would come only 10 s past the bound.
     "test-time-bounds.json": { lingerMs: 1000, graceMs: 10_000 }
   }, async (root) => {
-    const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
-    delete env.NODE_TEST_CONTEXT;
+    const env = testEnvironment({ V64_TEST_CONCURRENCY: "2" });
     const started = performance.now();
     const outcome = await execFileAsync(process.execPath, [CLI_PATH, "test"], { cwd: root, env, timeout: 60_000 })
       .then((result) => ({ ...result, code: 0 }), (error) => error);
@@ -932,10 +917,9 @@ test("jskit test stops from outside a file whose exit listener never ends, its l
       `process.on("exit", () => {\n  ${SPIN}  while (Date.now() < until);\n});\n`,
     "test-time-bounds.json": { lingerMs: 1000 }
   }, async (root) => {
-    const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
-    delete env.NODE_TEST_CONTEXT;
-    // Coverage an outer run asks for would leave its exit to finish.
-    delete env.NODE_V8_COVERAGE;
+    // No coverage an outer run asks for (testEnvironment passes no NODE_V8_COVERAGE on), which would leave its exit to
+    // finish.
+    const env = testEnvironment({ V64_TEST_CONCURRENCY: "2" });
     const started = performance.now();
     const outcome = await execFileAsync(process.execPath, [CLI_PATH, "test"], { cwd: root, env, timeout: 60_000 })
       .then((result) => ({ ...result, code: 0 }), (error) => error);
@@ -958,8 +942,7 @@ test("jskit test leaves a file writing coverage to finish its exit past the ling
       "process.on(\"exit\", () => {\n  const until = Date.now() + 4000;\n  while (Date.now() < until);\n});\n",
     "test-time-bounds.json": { lingerMs: 1000 }
   }, async (root) => {
-    const env = { ...process.env, V64_TEST_CONCURRENCY: "2", NODE_V8_COVERAGE: path.join(root, "coverage") };
-    delete env.NODE_TEST_CONTEXT;
+    const env = testEnvironment({ V64_TEST_CONCURRENCY: "2", NODE_V8_COVERAGE: path.join(root, "coverage") });
     const outcome = await execFileAsync(process.execPath, [CLI_PATH, "test"], { cwd: root, env, timeout: 60_000 })
       .then((result) => ({ ...result, code: 0 }), (error) => error);
     const said = `stdout:\n${outcome.stdout}\nstderr:\n${outcome.stderr}`;
@@ -980,8 +963,7 @@ test("a file's own hang stop ends the processes it started too, so one that shar
     // Its own stop comes first: the stop from outside would come only 10 s past it.
     "test-time-bounds.json": { graceMs: 10_000, files: { "test/hangs-serving.test.js": 1000 } }
   }, async (root) => {
-    const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
-    delete env.NODE_TEST_CONTEXT;
+    const env = testEnvironment({ V64_TEST_CONCURRENCY: "2" });
     const started = performance.now();
     const outcome = await execFileAsync(process.execPath, [CLI_PATH, "test"], { cwd: root, env, timeout: 60_000 })
       .then((result) => ({ ...result, code: 0 }), (error) => error);
@@ -1006,8 +988,7 @@ test("jskit test stops from outside a file whose after hook blocks past its ling
     // Their own bounds would stop them as hangs only at 10 s.
     "test-time-bounds.json": { lingerMs: 1000, files: { "test/hook-blocks.test.js": 5000, "test/hook-blocks-later.test.js": 5000 } }
   }, async (root) => {
-    const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
-    delete env.NODE_TEST_CONTEXT;
+    const env = testEnvironment({ V64_TEST_CONCURRENCY: "2" });
     const started = performance.now();
     const outcome = await execFileAsync(process.execPath, [CLI_PATH, "test"], { cwd: root, env, timeout: 60_000 })
       .then((result) => ({ ...result, code: 0 }), (error) => error);
@@ -1040,8 +1021,7 @@ test("jskit test runs a file whose stop record it cannot write with its own stop
     "tmp/.keep": ""
   }, async (root) => {
     const tmp = path.join(root, "tmp");
-    const env = { ...process.env, V64_TEST_CONCURRENCY: "2", TMPDIR: tmp };
-    delete env.NODE_TEST_CONTEXT;
+    const env = testEnvironment({ V64_TEST_CONCURRENCY: "2", TMPDIR: tmp });
     const outcome = await execFileAsync(process.execPath, [CLI_PATH, "test"], { cwd: root, env, timeout: 60_000 })
       .then((result) => ({ ...result, code: 0 }), (error) => error);
     // A run whose file never gave the records back leaves them for this test to remove.
@@ -1066,8 +1046,7 @@ test("jskit test starts the linger bound once a file's after hooks end, and stop
     // The hung file's own bound would stop it as a hang only at a minute.
     "test-time-bounds.json": { lingerMs: 2000, files: { "test/hung-teardown.test.js": 30_000 } }
   }, async (root) => {
-    const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
-    delete env.NODE_TEST_CONTEXT;
+    const env = testEnvironment({ V64_TEST_CONCURRENCY: "2" });
     const outcome = await execFileAsync(process.execPath, [CLI_PATH, "test"], { cwd: root, env, timeout: 60_000 })
       .then((result) => ({ ...result, code: 0 }), (error) => error);
     const said = `stdout:\n${outcome.stdout}\nstderr:\n${outcome.stderr}`;
@@ -1089,8 +1068,7 @@ test("jskit test starts the linger bound once a file's after hooks end, and stop
 
 test("jskit test --databases takes the application's knexfile.js and its installed database runtime", async () => {
   await withProject({ "test/a.test.js": "" }, async (root) => {
-    const env = { ...process.env };
-    delete env.NODE_TEST_CONTEXT;
+    const env = testEnvironment();
     const missingKnexfile = await execFileAsync(process.execPath, [CLI_PATH, "test", "--databases"], { cwd: root, env })
       .then(() => null, (error) => error);
     assert.equal(missingKnexfile?.code, 1);
@@ -1227,8 +1205,7 @@ test("jskit test gives every test file LOG_LEVEL=warn unless the shell names a l
     "test/level.test.js": "import assert from \"node:assert/strict\";\nimport test from \"node:test\";\n" +
       "test(\"logs at the level asked\", () => assert.equal(process.env.LOG_LEVEL, process.env.EXPECTED_LOG_LEVEL));\n"
   }, async (root) => {
-    const env = { ...process.env, V64_TEST_CONCURRENCY: "1" };
-    for (const variable of ["NODE_TEST_CONTEXT", "LOG_LEVEL"]) delete env[variable];
+    const env = testEnvironment({ V64_TEST_CONCURRENCY: "1" });
     for (const [LOG_LEVEL, EXPECTED_LOG_LEVEL] of [[undefined, "warn"], ["debug", "debug"]]) {
       const { stdout } = await execFileAsync(process.execPath, [CLI_PATH, "test"], { cwd: root, env: { ...env, LOG_LEVEL, EXPECTED_LOG_LEVEL } });
       assert.match(stdout, /pass 1\b/u, String(LOG_LEVEL));
@@ -1261,8 +1238,7 @@ test("jskit test runs every test file with APP_ENV=test, and refuses where APP_E
     "test/environment.test.js": "import assert from \"node:assert/strict\";\nimport test from \"node:test\";\n" +
       "test(\"runs as APP_ENV=test\", () => assert.equal(process.env.APP_ENV, \"test\"));\n"
   }, async (root) => {
-    const env = { ...process.env, V64_TEST_CONCURRENCY: "1" };
-    delete env.NODE_TEST_CONTEXT;
+    const env = testEnvironment({ V64_TEST_CONCURRENCY: "1" });
     for (const APP_ENV of [undefined, "development", "test"]) {
       const { stdout } = await execFileAsync(process.execPath, [CLI_PATH, "test"], { cwd: root, env: { ...env, APP_ENV } });
       assert.match(stdout, /pass 1\b/u, String(APP_ENV));
@@ -1277,8 +1253,8 @@ test("jskit test runs every test file with APP_ENV=test, and refuses where APP_E
   });
 });
 
-// Its own timeout: the slow file is stopped within a second or two of the signal; 60 s leaves room for a loaded host.
-test("jskit test ends at a SIGTERM: no later run starts, it exits 143 and records no file times", { timeout: 60_000 }, async () => {
+// 0.8 s on a 2-CPU test machine (26 Dec 2026), within jskit test's 10 s test timeout.
+test("jskit test ends at a SIGTERM: no later run starts, it exits 143 and records no file times", async () => {
   await withProject({
     "test/slow.test.js": "import { writeFileSync } from \"node:fs\";\nimport test from \"node:test\";\n" +
       "test(\"waits to be stopped\", async () => {\n  writeFileSync(\"slow.started\", \"\");\n" +
@@ -1286,8 +1262,7 @@ test("jskit test ends at a SIGTERM: no later run starts, it exits 143 and record
     "test/shared.test.js": `${ALONE_LINE}\nimport { writeFileSync } from "node:fs";\nimport test from "node:test";\n` +
       "test(\"runs after the others\", () => writeFileSync(\"alone.ran\", \"\"));\n"
   }, async (root) => {
-    const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
-    delete env.NODE_TEST_CONTEXT;
+    const env = testEnvironment({ V64_TEST_CONCURRENCY: "2" });
     const child = spawn(process.execPath, [CLI_PATH, "test"], { cwd: root, env, stdio: "ignore" });
     const exited = new Promise((resolve) => child.once("exit", (code, signal) => resolve({ code, signal })));
     const deadline = Date.now() + 30_000;

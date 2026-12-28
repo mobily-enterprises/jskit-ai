@@ -71,7 +71,6 @@ async function expectJudged(page, where, violations) {
 }
 
 test("axe judges every text on a shell page: unreadable text fails, and no closed menu or state layer covers a label", options, async ({ browser, vite }) => {
-  test.setTimeout(120_000);
 
   // A phone with the app bar's own items: ShellLayout mounts its overflow menu for them (closed, as all three fit);
   // text buttons, a card and the FAB.

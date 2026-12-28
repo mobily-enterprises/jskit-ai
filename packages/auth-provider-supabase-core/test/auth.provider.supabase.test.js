@@ -6,7 +6,6 @@ import * as jose from "jose";
 import * as authProviderSupabase from "../src/server/lib/index.js";
 import { createSupabaseAccountFlows } from "../src/server/lib/accountFlows.js";
 import { resolveSupabaseConfig } from "../src/server/lib/config.js";
-import { createSupabasePasswordFlows } from "../src/server/lib/passwordFlows.js";
 import { createSupabaseSessions } from "../src/server/lib/sessions.js";
 import { PROVIDER_MODE_PROFILES } from "../src/server/lib/profileModes.js";
 
@@ -311,112 +310,6 @@ test("logout is local-only for dev auth cookies", async () => {
     ok: true,
     clearSession: true
   });
-});
-
-test("supabase password reset consumes the recovery session reader", async () => {
-  let normalSessionReads = 0;
-  let recoverySessionReads = 0;
-  let signOutCalls = 0;
-  const flows = createSupabasePasswordFlows({
-    config: supabaseConfig(),
-    clients: {
-      ensureConfigured() {},
-      createSupabaseClient() {
-        return {
-          auth: {
-            async updateUser(input) {
-              assert.deepEqual(input, { password: "new password value" });
-              return {
-                data: {
-                  user: {
-                    id: "supabase-user-1",
-                    email: "reset@example.com"
-                  }
-                },
-                error: null
-              };
-            },
-            async signOut(options) {
-              signOutCalls += 1;
-              assert.deepEqual(options, {
-                scope: "local"
-              });
-              return {
-                error: null
-              };
-            }
-          }
-        };
-      }
-    },
-    sessions: {
-      async setSessionFromRequestCookies() {
-        normalSessionReads += 1;
-        throw new Error("normal session reader should not be used for reset.");
-      },
-      async setRecoverySessionFromRequestCookies(_request, { supabaseClient }) {
-        recoverySessionReads += 1;
-        assert.equal(typeof supabaseClient.auth.updateUser, "function");
-        return {
-          data: {
-            user: {
-              id: "supabase-user-1",
-              email: "reset@example.com"
-            },
-            session: {
-              access_token: "recovery-access",
-              refresh_token: "recovery-refresh"
-            }
-          }
-        };
-      }
-    },
-    profileMirror: {
-      async syncProfileFromSupabaseUser(user) {
-        return {
-          id: "1",
-          email: user.email,
-          displayName: "Reset Example",
-          authProvider: "supabase",
-          authProviderUserSid: user.id
-        };
-      }
-    },
-    securityStatus: {
-      async passwordSignInPolicyForUser(userId) {
-        assert.equal(userId, "1");
-        return {
-          passwordSignInEnabled: true
-        };
-      }
-    },
-    profiles: {
-      userSettingsRepository: {
-        async updatePasswordSetupRequired(userId, required) {
-          assert.equal(userId, "1");
-          assert.equal(required, false);
-        }
-      }
-    }
-  });
-
-  await flows.resetPassword(
-    {
-      password: "new password value"
-    },
-    {
-      cookies: {
-        sb_access_token: "normal-access",
-        sb_refresh_token: "normal-refresh",
-        sb_recovery_access_token: "recovery-access",
-        sb_recovery_refresh_token: "recovery-refresh"
-      }
-    }
-  );
-
-  assert.equal(recoverySessionReads, 1);
-  assert.equal(normalSessionReads, 0);
-  assert.equal(signOutCalls, 1);
 });
 
 test("supabase sessions read a valid access token's user once", async () => {

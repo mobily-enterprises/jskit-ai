@@ -185,3 +185,50 @@ test("declared replacement client retains the surface, exact choice and abort si
   assert.deepEqual(calls[0].options.headers, { "x-jskit-surface": "app" });
   assert.equal(calls[0].options.signal, controller.signal);
 });
+
+test("a stream's error event rejects the chat with the event's code, words and status, after every event is passed on", async () => {
+  const streamed = (events) => createAssistantApi({
+    resolveBasePath: () => "/api/assistant",
+    request: async () => ({}),
+    async requestStream(_url, _options, handlers) {
+      for (const event of events) handlers.onEvent(event);
+    }
+  });
+  const coded = { type: "error", code: "assistant_provider_unavailable", message: "Codex is not available.", status: 503,
+    params: { provider: "codex" }, messageCode: "assistant.codex.unavailable", messageParams: { provider: "Codex" } };
+  const seen = [];
+  const rejection = await streamed([coded, { type: "error", code: "second" }, { type: "done" }])
+    .streamChat({ input: "Hello" }, { onEvent: event => seen.push(event.type) }).catch(error => error);
+  assert.deepEqual(seen, ["error", "error", "done"], "every event still reaches the caller");
+  assert.equal(rejection.message, "Codex is not available.");
+  assert.deepEqual([rejection.code, rejection.status, rejection.params, rejection.messageCode, rejection.messageParams],
+    ["assistant_provider_unavailable", 503, { provider: "codex" }, "assistant.codex.unavailable", { provider: "Codex" }],
+    "the first error event is the one the chat rejects with");
+  assert.deepEqual(rejection.event, coded);
+
+  const bare = await streamed([{ type: "error" }]).streamChat({}).catch(error => error);
+  assert.deepEqual([bare.message, bare.code, bare.status, bare.params, bare.messageCode, bare.messageParams],
+    ["Assistant request failed.", "assistant_stream_error", 500, {}, "assistant.api.requestFailed", {}],
+    "an error event without words says the request failed, in the active language");
+  const worded = await streamed([{ type: "error", message: "The model refused.", params: "not params" }]).streamChat({}).catch(error => error);
+  assert.deepEqual([worded.message, worded.params, Object.hasOwn(worded, "messageCode")], ["The model refused.", {}, false],
+    "a server's own words are shown as sent");
+
+  const kept = [];
+  assert.equal(await streamed([coded]).streamChat({}, { rejectOnErrorEvent: false, onEvent: event => kept.push(event) }), undefined,
+    "a caller that handles error events itself gets them without a rejection");
+  assert.deepEqual(kept, [coded]);
+});
+
+test("cancelling one delivery posts to that message's own cancel path", async () => {
+  const calls = [];
+  const api = createAssistantApi({
+    resolveBasePath: () => "/api/assistant/app",
+    resolveSurfaceId: () => "App",
+    request: async (url, options) => { calls.push({ url, options }); return { status: "cancelled" }; }
+  });
+  const controller = new AbortController();
+  assert.deepEqual(await api.cancelConversationDelivery("chat:one", " message/1 ", { signal: controller.signal }), { status: "cancelled" });
+  assert.deepEqual(calls, [{ url: "/api/assistant/app/conversations/chat%3Aone/deliveries/message%2F1/cancel",
+    options: { method: "POST", signal: controller.signal, headers: { "x-jskit-surface": "app" } } }]);
+});

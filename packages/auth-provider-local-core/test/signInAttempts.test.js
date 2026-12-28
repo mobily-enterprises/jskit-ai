@@ -62,3 +62,12 @@ test("sign-in attempt settings are checked at startup", () => {
   assert.throws(() => resolve({ AUTH_LOCAL_SIGN_IN_ATTEMPTS_WINDOW_SECONDS: "86401" }),
     /AUTH_LOCAL_SIGN_IN_ATTEMPTS_WINDOW_SECONDS must be at most 86400/u);
 });
+
+test("a local auth service given no rate limits to count sign-in attempts in is refused when it is made", async (t) => {
+  const storeDir = await fs.mkdtemp(path.join(os.tmpdir(), "jskit-auth-attempts-"));
+  t.after(() => fs.rm(storeDir, { recursive: true, force: true }));
+  assert.throws(() => createLocalAuthService({ ...localServiceOptions(), backend: createLocalFileBackend({ storeDir }), rateLimits: undefined }), {
+    name: "TypeError",
+    message: "createLocalAccounts() takes rateLimits, the runtime.http.rate-limits each email address's sign-in attempts count in."
+  });
+});

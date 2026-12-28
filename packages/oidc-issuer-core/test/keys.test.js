@@ -3,7 +3,7 @@ import { after, before, test } from "node:test";
 import { createAccount, createBrowser, redeemCode, registerApp, signInThroughHub, verifyIdToken } from "./support/browser.js";
 import { systemClock } from "../src/server/clock.js";
 import { createSigningKeyStore } from "../src/server/signingKeys.js";
-import { OWNER_EMAIL, createDatabase, startHub } from "./support/hub.js";
+import { OWNER_EMAIL, createDatabase, silentLogger, startHub } from "./support/hub.js";
 
 const PASSWORD = "correct horse battery staple";
 let hub;
@@ -42,8 +42,11 @@ test("16. an old token verifies while its key is retiring and fails after retire
 
   const rotated = await hub.owner.api(`${hub.url}/hub/api/admin/keys/rotate`, { body: {} });
   assert.equal(rotated.status, 200);
-  const { kid: newKid } = await rotated.json();
+  const { kid: newKid, keys } = await rotated.json();
   assert.notEqual(newKid, oldKid);
+  // The admin keys page's summary: both keys were made at the same clock reading here, so it is read by kid.
+  const summary = Object.fromEntries(keys.map((key) => [key.kid, [key.state, key.retireAfter === null ? null : new Date(key.retireAfter).getTime()]]));
+  assert.deepEqual(summary, { [newKid]: ["active", null], [oldKid]: ["retiring", clock + 2 * 3600 * 1000] }, "the old key retires two hours after the rotation");
 
   const newToken = await idToken();
   assert.equal(JSON.parse(Buffer.from(newToken.split(".")[0], "base64url")).kid, newKid, "the new key signs");
@@ -54,6 +57,8 @@ test("16. an old token verifies while its key is retiring and fails after retire
   const jwks = await (await fetch(`${hub.url}/oidc/jwks`)).json();
   assert.deepEqual(jwks.keys.map((key) => key.kid), [newKid]);
   await assert.rejects(() => verifyIdToken(hub.url, client, oldToken));
+  const apps = await (await hub.owner.request(`${hub.url}/hub/api/admin/apps`)).json();
+  assert.deepEqual(apps.keys.map((key) => [key.kid, key.state]), [[newKid, "active"]], "a retired key leaves the summary");
 });
 
 test("only the owner can rotate the signing key", async () => {
@@ -73,5 +78,23 @@ test("a hub started with a different secret stops with a sentence naming OIDC_HU
     );
   } finally {
     await database.destroy();
+  }
+});
+
+test("a protocol request whose signing-key read fails answers 503 temporarily_unavailable and logs the error", async () => {
+  const errors = [];
+  const own = await startHub({ logger: { ...silentLogger, error: (fields, message) => errors.push({ fields, message }) } });
+  try {
+    await own.knex.schema.renameTable("oidc_issuer_signing_keys", "oidc_issuer_signing_keys_away");
+    const response = await fetch(`${own.url}/oidc/jwks`);
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get("content-type"), "application/json");
+    assert.deepEqual(await response.json(), { error: "temporarily_unavailable", error_description: "The accounts hub cannot sign right now." });
+    assert.deepEqual(errors.map(({ message }) => message), ["The accounts hub could not read its signing keys."]);
+    assert.match(errors[0].fields.err.message, /oidc_issuer_signing_keys/u);
+    await own.knex.schema.renameTable("oidc_issuer_signing_keys_away", "oidc_issuer_signing_keys");
+    assert.equal((await fetch(`${own.url}/oidc/jwks`)).status, 200, "the next request after the keys are readable again signs");
+  } finally {
+    await own.stop();
   }
 });

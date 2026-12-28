@@ -177,6 +177,35 @@ test("default invitation email uses the configured label with HTML escaping and 
   assert.match(renderDefaultWorkspaceInviteEmail(input).text, /as worker/u);
 });
 
+test("default invitation email escapes every HTML character of the workspace, inviter and link, and leaves the text unescaped", () => {
+  const i18n = createWorkspacesServerI18n();
+  const message = renderDefaultWorkspaceInviteEmail({
+    email: "reader@example.test",
+    inviteUrl: '/invite/abc?x="1"&y=2',
+    workspace: { name: '<b>"A&B"</b>', slug: "acme" },
+    inviter: { displayName: "O'Neil" },
+    roleSid: "member",
+    expiresAt: "soon",
+    locale: "en",
+    t: (key, params) => i18n.t("en", key, params)
+  });
+  assert.deepEqual(message, {
+    subject: 'You\'re invited to <b>"A&B"</b>',
+    text: [
+      'O\'Neil invited you to join <b>"A&B"</b> as member.',
+      "This invitation expires at soon.",
+      "Open this link to accept the invitation:",
+      '/invite/abc?x="1"&y=2'
+    ].join("\n\n"),
+    html: [
+      "<p>O&#39;Neil invited you to join &lt;b&gt;&quot;A&amp;B&quot;&lt;/b&gt; as member.</p>",
+      "<p>This invitation expires at soon.</p>",
+      '<p><a href="/invite/abc?x=&quot;1&quot;&amp;y=2">Accept invitation</a></p>',
+      "<p>/invite/abc?x=&quot;1&quot;&amp;y=2</p>"
+    ].join("\n")
+  });
+});
+
 test("default invitation email writes the expiry as a date in the recipient's locale and time zone", () => {
   const i18n = createWorkspacesServerI18n();
   const message = renderDefaultWorkspaceInviteEmail({

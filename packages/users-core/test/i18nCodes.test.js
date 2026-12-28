@@ -110,7 +110,7 @@ test("a password change says whether the provider signed the person's other sess
   });
   const body = { currentPassword: "old-password", newPassword: "new-password", confirmPassword: "new-password" };
   assert.equal((await serviceWith({ session: null, otherSessionsSignedOut: true }).changePassword({}, body)).response.value.otherSessionsSignedOut, true);
-  assert.equal((await serviceWith({ session: null }).changePassword({}, body)).response.value.otherSessionsSignedOut, false);
+  // A provider that says nothing answers false: the success message's test above asserts it.
 });
 
 test("the address confirmation link's success message is coded", async () => {

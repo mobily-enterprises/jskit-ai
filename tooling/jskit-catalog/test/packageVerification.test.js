@@ -7,6 +7,7 @@ import {
   validateApiSummarySurfaces,
   validateCapabilityClosure,
   validateMigrations,
+  validatePackage,
   validateProviderList,
   validateRemovedProps,
   validateSingletonPeerDependencies
@@ -108,6 +109,12 @@ test("migration verification imports every migration and requires reversible ent
     assert.equal(owners.get("example_initial.cjs"), "@jskit-ai/example");
     assert.equal(owners.get("example_users_foreign_key.cjs"), "@jskit-ai/example");
 
+    // Two packages may not ship the same migration filename: the application's migration directory is one folder.
+    const other = packageRecord(packageRoot, { name: "@jskit-ai/other", migrationDirectories: ["migrations"] });
+    await assert.rejects(validateMigrations(other, owners), {
+      message: "Migration filename example_initial.cjs is owned by both @jskit-ai/example and @jskit-ai/other."
+    });
+
     await writeFile(
       path.join(migrationsRoot, "invalid_followup.cjs"),
       "exports.up = async function up() {};\n",
@@ -117,6 +124,32 @@ test("migration verification imports every migration and requires reversible ent
       validateMigrations(record, new Map()),
       /invalid_followup\.cjs must export up\(\) and down\(\)/u
     );
+  });
+});
+
+test("package verification refuses a name, version, kind or jskit field the catalog does not take, and a local dependency at another version", async () => {
+  await withTempPackage(async (packageRoot) => {
+    const manifestPath = path.join(packageRoot, "package.json");
+    const verify = (packageJson) => validatePackage({
+      packageRoot,
+      manifestPath,
+      packageJson: { name: "@jskit-ai/example", version: "0.1.0", ...packageJson, jskit: { kind: "runtime", ...packageJson.jskit } }
+    }, new Map([["@jskit-ai/kernel", "0.4.2"]]), new Map());
+
+    assert.deepEqual(await verify({ dependencies: { "@jskit-ai/kernel": "0.4.2", vue: "^3.5.0" } }), { patterns: [], serverProviderCount: 0 });
+    for (const [packageJson, message] of [
+      [{ name: "@acme/example" }, `${manifestPath} requires an @jskit-ai name and exact version-0 semver.`],
+      [{ version: "1.0.0" }, `${manifestPath} requires an @jskit-ai name and exact version-0 semver.`],
+      [{ version: "^0.1.0" }, `${manifestPath} requires an @jskit-ai name and exact version-0 semver.`],
+      [{ jskit: { kind: "generator" } }, "@jskit-ai/example#jskit.kind must be runtime; generator packages do not exist."],
+      [{ jskit: { scaffold: {} } }, "@jskit-ai/example#jskit contains unsupported field scaffold."],
+      [{ jskit: { options: {} } }, "@jskit-ai/example#jskit contains unsupported field options."],
+      [{ dependencies: { "@jskit-ai/kernel": "0.4.1" } }, "@jskit-ai/example#dependencies.@jskit-ai/kernel is 0.4.1; expected 0.4.2."],
+      [{ peerDependencies: { "@jskit-ai/kernel": "^0.4.2" } }, "@jskit-ai/example#peerDependencies.@jskit-ai/kernel is ^0.4.2; expected 0.4.2."],
+      [{ optionalDependencies: { "@jskit-ai/kernel": "0.5.0" } }, "@jskit-ai/example#optionalDependencies.@jskit-ai/kernel is 0.5.0; expected 0.4.2."]
+    ]) {
+      await assert.rejects(verify(packageJson), { message }, JSON.stringify(packageJson));
+    }
   });
 });
 

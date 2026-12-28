@@ -3,16 +3,9 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
-import knex from "knex";
 import { createSchema } from "json-rest-schema";
 import { createActionCatalogue } from "@jskit-ai/kernel/server/actions";
 import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
-import transcriptsMigration from "../migrations/assistant_transcripts_initial.cjs";
-import withdrawnDraftColumnMigration from "../migrations/assistant_transcripts_withdrawn_draft_column.cjs";
-import summaryMigration from "../migrations/assistant_transcripts_summary.cjs";
-import claimsMigration from "../migrations/assistant_turn_requests.cjs";
-import leasesMigration from "../migrations/assistant_turn_leases.cjs";
 import { createSqlConversationStorage } from "../src/server/sqlConversationStorage.js";
 import { createAssistantConversationRuntime } from "../src/server/createAssistantRuntime.js";
 import { createTranscriptService } from "../src/server/services/transcriptService.js";
@@ -23,6 +16,7 @@ import { NO_TURN_GUARD, createTurnAdmission } from "../src/server/support/turnGu
 import { mapAssistantConversationTurns, mapTranscriptEntriesToAssistantState } from "../src/client/support/assistantRuntimeState.js";
 import { createScriptedModel } from "./support/scriptedModel.js";
 import { createTestAssistantStore } from "./support/assistantStore.js";
+import { answer, assistantDatabase, callsTool, eventually } from "./support/chatStreamServer.js";
 
 // Two people in one conversation of a surface whose workspace shares them: each message is its writer's, the second
 // person's message waits for the first one's answer and never stops it, each turn runs as its own sender, anyone in the
@@ -35,36 +29,10 @@ const CARL = { id: "3", displayName: "Carl Lund" };
 // A member of another workspace, who may know a conversation's id.
 const DANA = { id: "4", displayName: "Dana Reyes", workspace: { id: "8", slug: "elsewhere" } };
 
-async function* answer(text) {
-  yield { choices: [{ delta: { content: text }, finish_reason: "stop" }] };
-}
-
-async function* callsTool(name, input) {
-  yield { choices: [{ delta: { tool_calls: [{ index: 0, id: `call-${name}`, function: { name, arguments: JSON.stringify(input) } }] } }] };
-  yield { choices: [{ delta: {}, finish_reason: "tool_calls" }] };
-}
-
-async function eventually(check, message) {
-  const deadline = Date.now() + 3000;
-  while (Date.now() < deadline) {
-    if (await check()) return;
-    await delay(5);
-  }
-  assert.fail(message);
-}
-
 async function fixture(t, { shared = true, publish, whileAnswering } = {}) {
   const directory = await mkdtemp(path.join(tmpdir(), "assistant-shared-"));
-  const db = knex({ client: "better-sqlite3", connection: { filename: path.join(directory, "assistant.sqlite") },
-    useNullAsDefault: true, pool: { min: 1, max: 1 } });
+  const db = await assistantDatabase({ userIds: [1, 2], filename: path.join(directory, "assistant.sqlite") });
   const store = await createTestAssistantStore(db);
-  await db.schema.createTable("users", table => table.bigInteger("id").primary());
-  await db("users").insert([{ id: 1 }, { id: 2 }]);
-  await transcriptsMigration.up(db);
-  await withdrawnDraftColumnMigration.up(db);
-  await summaryMigration.up(db);
-  await claimsMigration.up(db);
-  await leasesMigration.up(db);
   const appConfig = {
     surfaceDefinitions: { assistant: { enabled: true, requiresWorkspace: true } },
     assistantSurfaces: { assistant: { settingsSurfaceId: "assistant", configScope: "workspace" } },
@@ -309,8 +277,8 @@ test("a private conversation announces nothing, and a notice that fails never fa
   assert.equal(result.status, "completed");
 });
 
-// A held answer that is never interrupted would wait for the turn's time limit: fail at once instead.
-test("by default a message sent while an answer is written stops it, naming its sender, and is answered with the stopped question in view", { timeout: 15_000 }, async t => {
+// A held answer that is never interrupted would wait for the turn's time limit: the test's own limit fails it first.
+test("by default a message sent while an answer is written stops it, naming its sender, and is answered with the stopped question in view", async t => {
   const f = await fixture(t);
   const paulsTurn = heldAnswer("Port Hedland next week: ...");
   f.steps.push(paulsTurn.step, () => answer("Esperance next week: sunny."));
@@ -333,8 +301,8 @@ test("by default a message sent while an answer is written stops it, naming its 
   assert.deepEqual(f.clientsResolvedFor.slice(-2), ["2", "2"], "The interrupting answer runs as its own sender");
 });
 
-// A held answer that is never interrupted would wait for the turn's time limit: fail at once instead.
-test("by default a person's own follow-up interrupts their running answer on a private surface", { timeout: 15_000 }, async t => {
+// A held answer that is never interrupted would wait for the turn's time limit: the test's own limit fails it first.
+test("by default a person's own follow-up interrupts their running answer on a private surface", async t => {
   const f = await fixture(t, { shared: false });
   const first = heldAnswer("Port Hedland next week: ...");
   f.steps.push(first.step, () => answer("Port Hedland next week, in detail: ..."));
@@ -347,7 +315,7 @@ test("by default a person's own follow-up interrupts their running answer on a p
   assert.equal((await detail.ended).status, "completed");
 });
 
-test("the saved conversation names who stopped an answer, by Stop or by a new message, for everyone who reads it later", { timeout: 15_000 }, async t => {
+test("the saved conversation names who stopped an answer, by Stop or by a new message, for everyone who reads it later", async t => {
   const f = await fixture(t);
   const avasTurn = heldAnswer("Never finished.");
   f.steps.push(avasTurn.step);
@@ -370,7 +338,7 @@ test("the saved conversation names who stopped an answer, by Stop or by a new me
   ]);
 });
 
-test("a message waiting for an interrupted answer to end is never dropped: it is answered, and the next one reads it", { timeout: 15_000 }, async t => {
+test("a message waiting for an interrupted answer to end is never dropped: it is answered, and the next one reads it", async t => {
   const f = await fixture(t);
   const tool = f.toolCatalog.resolveToolSet({ actor: AVA, surface: "assistant" }).tools.find(entry => entry.actionId === "notes.write").name;
   f.toolGate.hold = Promise.withResolvers();
@@ -393,7 +361,7 @@ test("a message waiting for an interrupted answer to end is never dropped: it is
     "Mark's answer reads Jessie's message");
 });
 
-test("a member of another workspace who knows a conversation's id can neither stop, interrupt, continue nor read it", { timeout: 15_000 }, async t => {
+test("a member of another workspace who knows a conversation's id can neither stop, interrupt, continue nor read it", async t => {
   const f = await fixture(t);
   const avasTurn = heldAnswer("Members only.");
   f.steps.push(avasTurn.step);

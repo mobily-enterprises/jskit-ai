@@ -7,6 +7,7 @@ import { createFileConnectionStore, createCredentialProtection } from "../../con
 import { parseIntegrationConfiguration } from "../../connectors-core/src/shared/configuration.js";
 import { geminiEnterpriseProvider } from "../src/server/gemini-enterprise.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { configurationRefusedFor, refusedFor } from "./support/refusals.js";
 
 const scope = "https://www.googleapis.com/auth/cloud-platform";
 const context = { applicationId: "app-one", subjectId: "owner-one" };
@@ -53,6 +54,7 @@ async function fixture(t, { location = "global", accountMode = "shared" } = {}) 
       assert.equal(init.credentials, "omit"); assert.equal(url.search, "");
       if (init.method === "POST") assert.ok(headers.get("content-type").includes("application/json")); else assert.equal(init.method, "GET");
       if (state.hang) return new Promise((_, reject) => {
+        state.requestStarted?.();
         const timer = setTimeout(() => reject(new Error("Missing abort")), 1000);
         const abort = () => { clearTimeout(timer); reject(init.signal.reason); };
         if (init.signal.aborted) abort(); else init.signal.addEventListener("abort", abort, { once: true });
@@ -108,9 +110,11 @@ test("Gemini Enterprise rejects caller target and identity overrides, invalid pa
   for (const input of [{}, { query: "" }, { query: "x".repeat(4097) }, { query: "x", pageSize: 0 }, { query: "x", pageSize: 26 },
     { query: "x", pageSize: 1.5 }, { query: "x", pageToken: "" }, { query: "x", pageToken: "a".repeat(16001) },
     { query: "x", projectId: "other-project" }, { query: "x", userInfo: { userId: "someone" } }, { query: "x", servingConfig: "other" }]) {
-    await assert.rejects(f.service.invoke({ ...args, operation: "search", input }));
+    // Each case is refused for the one field it changes from a valid { query: "x" }.
+    const fields = Object.keys(input).length > 1 ? Object.keys(input).filter((field) => field !== "query") : ["query"];
+    await assert.rejects(f.service.invoke({ ...args, operation: "search", input }), refusedFor(fields));
   }
-  await assert.rejects(f.service.invoke({ ...args, operation: "engine.get", input: { engineId: "other" } }));
+  await assert.rejects(f.service.invoke({ ...args, operation: "engine.get", input: { engineId: "other" } }), refusedFor(["engineId"]));
   const denied = createConnectionService({ appEnv: "test", ...f.options, authorize: async () => { throw new Error("Denied by host"); } });
   await assert.rejects(denied.invoke({ ...args, operation: "engine.get" }), /Denied by host/u);
   assert.equal(f.requests.length, count);
@@ -174,7 +178,9 @@ test("Gemini Enterprise sanitizes API failures, aborts pending requests and disc
     await assert.rejects(f.service.invoke({ ...args, operation: "search", input: { query: "query" } }), (error) => error.code === code && !error.message.includes("private"));
   }
   f.state.hang = true; const controller = new AbortController();
-  const pending = f.service.invoke({ ...args, operation: "engine.get", signal: controller.signal }); setTimeout(() => controller.abort(), 10);
+  const started = Promise.withResolvers(); f.state.requestStarted = started.resolve;
+  const pending = f.service.invoke({ ...args, operation: "engine.get", signal: controller.signal });
+  await Promise.race([started.promise, pending]); controller.abort();
   await assert.rejects(pending, { code: "connector_cancelled" });
   await assert.rejects(f.service.invoke({ ...args, operation: "engine.get" }), { code: "connector_provider_timeout" });
   f.state.hang = false; f.state.status = 401;
@@ -199,7 +205,7 @@ test("Gemini Enterprise guide and CLI share identifier, location, permission and
     assert.throws(() => parse(invalid), (error) => Boolean(error.fieldErrors[`registrations.google-search.${key}`]));
   }
   const unsupported = structuredClone(config); unsupported.integrations["enterprise-search"].accountMode = "per-user";
-  assert.throws(() => parse(unsupported));
+  assert.throws(() => parse(unsupported), configurationRefusedFor(["integrations.enterprise-search.accountMode"]));
 });
 
 
@@ -214,5 +220,6 @@ test("Gemini Enterprise returns source snippets and cited provider summaries onl
   assert.deepEqual(JSON.parse(f.requests.at(-1).init.body).contentSearchSpec.summarySpec, { summaryResultCount: 3, includeCitations: true, ignoreAdversarialQuery: true, ignoreNonSummarySeekingQuery: true, ignoreLowRelevantContent: true });
   f.state.value = { attributionToken: "none", summary: { summarySkippedReasons: ["NO_RELEVANT_CONTENT"] } };
   assert.deepEqual((await f.service.invoke({ ...args, operation: "search", input: { query: "unavailable", contentSearchSpec } })).summary.summarySkippedReasons, ["NO_RELEVANT_CONTENT"]);
-  await assert.rejects(f.service.invoke({ ...args, operation: "search", input: { query: "q", contentSearchSpec: { summarySpec: { summaryResultCount: 11 } } } }));
+  await assert.rejects(f.service.invoke({ ...args, operation: "search", input: { query: "q", contentSearchSpec: { summarySpec: { summaryResultCount: 11 } } } }),
+    refusedFor(["contentSearchSpec.summarySpec.summaryResultCount"]));
 });

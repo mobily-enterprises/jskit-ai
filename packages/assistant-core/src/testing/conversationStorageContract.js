@@ -10,6 +10,29 @@ async function turnFactsAndReads(transaction) {
 }
 
 /**
+ * A runtime write or read that names a turn the conversation does not have, or a summary without text, is refused, and
+ * the refused write changes nothing.
+ */
+async function verifyRuntimeRefusals(storage, scope, { turnId, summary }) {
+  const snapshot = () => storage.read(scope, async transaction => ({ ids: await transaction.listTurnIds(),
+    turn: await transaction.readTurn(turnId), summary: await transaction.readSummary() }));
+  const before = await snapshot();
+  await assert.rejects(storage.write(scope, transaction => transaction.updateTurnMetadata("999999", { product: { lost: true } })),
+    /does not exist/, "updateTurnMetadata refuses a turn that does not exist.");
+  await assert.rejects(storage.read(scope, transaction => transaction.readTurnsAfter("999999")),
+    /does not exist/, "readTurnsAfter refuses a turn that does not exist.");
+  await assert.rejects(storage.write(scope, transaction => transaction.writeSummary({ text: "A summary of no turn", throughTurnId: "999999" })),
+    /does not exist/, "writeSummary refuses a turn that does not exist.");
+  for (const text of ["", "   ", undefined]) {
+    await assert.rejects(storage.write(scope, transaction => transaction.writeSummary({ text, throughTurnId: turnId })),
+      /summary requires text/, "writeSummary refuses a summary without text.");
+  }
+  const after = await snapshot();
+  assert.deepEqual(after, before, "A refused runtime write changes nothing.");
+  assert.deepEqual(after.summary, summary);
+}
+
+/**
  * When the storage keeps revisions (readRevision and readChangesAfter): each write that changes a turn takes
  * the next one, its stamps are saved with the turn and read back, and nothing else moves the revision.
  */
@@ -20,6 +43,9 @@ async function verifyRevisions(storage, scope) {
   const read = turnId => storage.read(scope, async transaction => ({ revision: await transaction.readRevision(),
     turn: await transaction.readTurn(turnId) }));
   const changes = (after) => storage.read(scope, transaction => transaction.readChangesAfter(after));
+  for (const after of [-2, 1.5, "3", null]) {
+    await assert.rejects(changes(after), /revision is a whole number from -1/, `readChangesAfter refuses ${JSON.stringify(after)}.`);
+  }
   const start = await storage.read(scope, transaction => transaction.readRevision());
   const question = { role: "user", messageId: "revision-question", text: "A question", at: "2026-01-01T00:00:10.000Z" };
   const turnId = await storage.write(scope, async transaction => {
@@ -189,6 +215,7 @@ export async function verifyConversationStorageContract(storage, { runtime = fal
     }), /contract-rollback/);
     assert.deepEqual(await storage.read(scope, transaction => transaction.readSummary()), summary,
       "Failed runtime writes must preserve the summary.");
+    await verifyRuntimeRefusals(storage, scope, { turnId: first.turnId, summary });
     await verifyRevisions(storage, scope);
     await verifyTurnLeases(storage, scope, other);
     // An answer keeps the withdrawn draft it replaced, and an answer that replaces it later carries only its own (in the

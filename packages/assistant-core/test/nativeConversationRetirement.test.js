@@ -241,3 +241,28 @@ test("configured Claude retirement preserves saved, native and terminal gates be
   for (const target of f.targets) await assert.rejects(stat(target), { code: "ENOENT" });
   for (const file of f.protectedFiles) assert.equal(await readFile(file, "utf8"), "preserved native bytes");
 });
+
+// Claude names a long working directory's project by its first 200 characters and a hash its native and Node builds
+// compute differently, so the same prefix twice may be two directories or one conversation in both.
+test("Claude refuses to list or retire a long-path conversation two native project directories claim, and deletes nothing", async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "vibe64-native-ambiguous-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const configRoot = path.join(root, "claude");
+  const workdir = path.join(root, "workspaces", "a".repeat(120), "b".repeat(120));
+  const id = "12345678-1234-4234-8234-123456789abc";
+  const prefix = workdir.replace(/[^a-zA-Z0-9]/gu, "-").slice(0, 200);
+  const histories = [path.join(configRoot, "projects", `${prefix}-native1`, `${id}.jsonl`), path.join(configRoot, "projects", `${prefix}-node2`, `${id}.jsonl`)];
+  for (const history of histories) {
+    await mkdir(path.dirname(history), { recursive: true });
+    await writeFile(history, "preserved native bytes");
+  }
+  const binding = { engineId: "claude", conversationId: id, workdir };
+  await assert.rejects(listClaudeConversationStorage({ configRoot, binding }), { message: "Claude project inventory is ambiguous or exceeds its limit." });
+  await assert.rejects(retireClaudeConversationHistory({ configRoot, binding, requireIdle: async () => {}, beforeDelete: proof }),
+    { message: "Claude conversation occurs in more than one native project directory." });
+  for (const history of histories) assert.equal(await readFile(history, "utf8"), "preserved native bytes");
+
+  await rm(path.dirname(histories[1]), { recursive: true });
+  assert.deepEqual((await listClaudeConversationStorage({ configRoot, binding })).map((row) => row.conversationId), [id],
+    "one directory with the prefix is the conversation's own");
+});

@@ -7,6 +7,7 @@ import process from "node:process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { Hct, argbFromHex } from "@material/material-color-utilities";
+import { md3 } from "vuetify/blueprints";
 import { materialThemes, createMaterialVuetifyOptions } from "../src/client/index.js";
 import { materialSymbols, vuetifyAliasNames } from "../src/client/symbols.js";
 import { buildSymbolsSource } from "../scripts/generate-symbols.mjs";
@@ -230,6 +231,27 @@ test("a stored input a start reuses becomes the newest, so the app's own theme s
   assert.equal(JSON.parse(storage.getItem(item)).inputs.length, 4);
 });
 
+test("a page remembers the colours of its last sixteen inputs: a seventeenth pushes out the oldest, which it then reads again", async (t) => {
+  const seeds = Array.from({ length: 17 }, (_, index) => `#${(0x102030 + index * 0x050403).toString(16)}`);
+  // An earlier start stored the two oldest inputs; marked where they are stored, a page that shows the mark read them.
+  const earlier = browserStorage();
+  const before = await browserStart(t, earlier);
+  before.materialThemes(seeds[1]);
+  before.materialThemes(seeds[0]);
+  const [[item, stored]] = earlier.items;
+  const marked = JSON.parse(stored);
+  for (const entry of marked.inputs) entry.light.primary = "#010203";
+  const storage = browserStorage();
+  const page = await browserStart(t, storage);
+  const computed = seeds.map((seed) => page.materialThemes(seed).light.colors.primary);
+  storage.setItem(item, JSON.stringify(marked));
+  assert.notEqual(computed[1], "#010203");
+  assert.equal(page.materialThemes(seeds[1]).light.colors.primary, computed[1],
+    "the sixteenth newest input is still remembered: the page did not read storage for it");
+  assert.equal(page.materialThemes(seeds[0]).light.colors.primary, "#010203",
+    "the oldest of seventeen inputs was forgotten: the page read it again");
+});
+
 test("colours stored under another revision, or that are not a scheme's, are computed again", async (t) => {
   const computed = materialThemes(...VIBE64_INPUT);
   const tampered = (change) => {
@@ -356,7 +378,7 @@ test("the Vuetify options follow the system scheme on the md3 blueprint with Mat
   });
   assert.equal(options.theme.defaultTheme, "system");
   assert.deepEqual(Object.keys(options.theme.themes), ["light", "dark"]);
-  assert.ok(options.blueprint.defaults.VBtn);
+  assert.equal(options.blueprint, md3);
   assert.equal(options.icons.defaultSet, "svg");
   assert.equal(options.icons.aliases.arrowBack, materialSymbols.arrowBack);
   assert.equal(options.icons.aliases.myLeaf, "svg:M1 1h22v22H1z");
@@ -385,6 +407,10 @@ test("the Vuetify options follow the system scheme on the md3 blueprint with Mat
     assert.deepEqual(options.defaults[field], { color: "primary", itemColor: "on-surface", variant: "outlined" }, field);
   }
   assert.throws(() => createMaterialVuetifyOptions({ icons: { "my-leaf": "M0 0" } }), /camelCase/u);
+  // A glyph already given as Vuetify's svg: alias is kept as it is; a name without its path data is refused.
+  assert.equal(createMaterialVuetifyOptions({ icons: { myLeaf: " svg:M1 1h22v22H1z " } }).icons.aliases.myLeaf, "svg:M1 1h22v22H1z");
+  assert.throws(() => createMaterialVuetifyOptions({ icons: { myLeaf: "  " } }), /Theme icon "myLeaf" needs a camelCase name and the icon's 24x24 SVG path data/u);
+  assert.throws(() => createMaterialVuetifyOptions({ icons: { myLeaf: null } }), /Theme icon "myLeaf"/u);
 });
 
 test("every icon alias is a Material Symbols path and replaces every Vuetify alias", async () => {
@@ -423,20 +449,7 @@ test("material.css holds the exact-size rules without Sass or !important", async
   assert.match(css, /\.v-btn \+ \.v-btn:not\(\.v-btn--stacked\)::before \{\s*inset-inline-start: 0;\s*\}/u);
   assert.match(css, /\.v-btn--icon:not\(\.v-fab \.v-btn\) \{\s*min-height: 32px;\s*min-width: 32px;\s*\}/u);
   assert.match(css, /\.v-btn:not\(\.v-btn--stacked\) \{[^}]*contain: layout;/u);
-  // Every switch, checkbox and radio gets the touch target too: its own input reaches 48px, centred on its box, and
-  // in a group stops at its own box on the side of the control before it (touchTargets.browser.test.js measures it).
-  assert.match(
-    css,
-    /\.v-selection-control__input > input \{\s*block-size: max\(100%, 48px\);\s*inline-size: max\(100%, 48px\);\s*inset-block-start: min\(0px, calc\(50% - 24px\)\);\s*inset-inline-start: min\(0px, calc\(50% - 24px\)\);\s*margin: 0;\s*\}/u
-  );
-  assert.match(
-    css,
-    /\.v-selection-control-group:not\(\.v-selection-control-group--inline\) > \.v-selection-control \+ \.v-selection-control \.v-selection-control__input > input \{\s*block-size: max\(100%, calc\(50% \+ 24px\)\);\s*inset-block-start: 0;\s*\}/u
-  );
-  assert.match(
-    css,
-    /\.v-selection-control-group--inline > \.v-selection-control \+ \.v-selection-control \.v-selection-control__input > input \{\s*inline-size: max\(100%, calc\(50% \+ 24px\)\);\s*inset-inline-start: 0;\s*\}/u
-  );
+  // Every switch, checkbox and radio's touch target is measured where it is drawn, in touchTargets.browser.test.js.
   // FABs keep their own sizes: the common and icon button sizes leave them out.
   assert.match(css, /\.v-btn--size-default:not\(\.v-btn--stacked, \.v-btn--icon, \.v-fab \.v-btn\) \{[^}]*--v-btn-height: 40px;/u);
   assert.match(css, /\.v-btn--icon\.v-btn--size-default:not\(\.v-fab \.v-btn\) \{[^}]*--v-btn-height: 28px;/u);
@@ -575,20 +588,11 @@ test("material.css draws segmented buttons, filter chips, fixed tabs and dialog 
     css,
     /\.v-field:not\(\.v-field--focused, \.v-field--error\) \.v-label\.v-field-label \{\s*color: rgb\(var\(--v-theme-on-surface-variant\)\);\s*opacity: 1;/u
   );
-  // Its character counter is with its supporting text; an invalid field's counter is error, as its messages are
-  // (accessibility.browser.test.js measures them).
+  // So are a valid field's messages, beside its character counter. The counter, valid and invalid, a radio group's own
+  // label and a selection control's description are measured where they are drawn, in accessibility.browser.test.js.
   assert.match(
     css,
     /\.v-input:not\(\.v-input--error, \.v-input--disabled\) > \.v-input__details :is\(\.v-messages, \.v-counter\) \{\s*color: rgb\(var\(--v-theme-on-surface-variant\)\);\s*opacity: 1;/u
-  );
-  assert.match(
-    css,
-    /\.v-input--error:not\(\.v-input--disabled\) > \.v-input__details \.v-counter \{\s*color: rgb\(var\(--v-theme-error\)\);\s*opacity: 1;/u
-  );
-  // So are a radio group's own label and a selection control's description.
-  assert.match(
-    css,
-    /\.v-radio-group:not\(\.v-input--disabled\) > \.v-input__control > \.v-label,\s*\.v-selection-control:not\(\.v-selection-control--disabled\) \.v-selection-control__description \{\s*color: rgb\(var\(--v-theme-on-surface-variant\)\);\s*opacity: 1;/u
   );
   // So is an inactive, uncoloured list item's subtitle; every enabled item's subtitle, an active one's included, is
   // at full strength in the item's own colour.
@@ -597,13 +601,7 @@ test("material.css draws segmented buttons, filter chips, fixed tabs and dialog 
     /\.v-list-item:not\(\.v-list-item--active, \.v-list-item--disabled, \[class\*=" text-"\]\) \.v-list-item-subtitle \{\s*color: rgb\(var\(--v-theme-on-surface-variant\)\);\s*\}/u
   );
   assert.match(css, /\.v-list-item:not\(\.v-list-item--disabled\) \.v-list-item-subtitle \{\s*opacity: 1;\s*\}/u);
-  // And a card's subtitle: on-surface-variant on a surface card or one without a colour, unless the card has a text
-  // colour of its own.
-  assert.match(css, /\n {2}\.v-card-subtitle \{\s*opacity: 1;\s*\}/u);
-  assert.match(
-    css,
-    /\.v-card:not\(\[class\*="bg-"\], \[class\*=" text-"\]\) \.v-card-subtitle,\s*\.v-card\[class\*="bg-surface"\]:not\(\[class\*=" text-"\]\) \.v-card-subtitle \{\s*color: rgb\(var\(--v-theme-on-surface-variant\)\);\s*\}/u
-  );
+  // A card's subtitle, on every kind of card, is measured where it is drawn, in accessibility.browser.test.js.
   // An overlay (a tooltip, a closed eager menu) is hidden whole while its content is.
   assert.match(css, /\.v-overlay:has\(> \.v-overlay__content\[style\*="display: none"\]\) \{\s*display: none;\s*\}/u);
   // A disabled container button is on-surface 12% and 38%, unlayered over its colour class.

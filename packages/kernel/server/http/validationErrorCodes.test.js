@@ -265,24 +265,26 @@ test("every error class leaving the API has a code and params", async (t) => {
   t.after(() => app.close());
   registerApiErrorHandler(app);
   const errors = {
-    app: () => new AppError(409, "Busy.", { code: "x.busy", params: { n: 1 } }),
-    uncodedApp: () => new AppError(400, "Bad."),
-    validation: () => Object.assign(new Error("Schema validation failed."), { statusCode: 422, fieldErrors: { a: "Bad." } }),
-    plain4xx: () => Object.assign(new Error("Nope."), { statusCode: 404 }),
-    plain5xx: () => Object.assign(new Error("secret"), { code: "ECONNRESET" }),
-    unknown: () => new Error("secret")
+    app: [() => new AppError(409, "Busy.", { code: "x.busy", params: { n: 1 } }), { status: 409, code: "x.busy", params: { n: 1 } }],
+    uncodedApp: [() => new AppError(400, "Bad."), { status: 400, code: "APP_ERROR", params: {} }],
+    validation: [
+      () => Object.assign(new Error("Schema validation failed."), { statusCode: 422, fieldErrors: { a: "Bad." } }),
+      { status: 422, code: "validation_failed", params: {} }
+    ],
+    plain4xx: [() => Object.assign(new Error("Nope."), { statusCode: 404 }), { status: 404, code: "request_failed", params: {} }],
+    plain5xx: [() => Object.assign(new Error("secret"), { code: "ECONNRESET" }), { status: 500, code: "ECONNRESET", params: {} }],
+    unknown: [() => new Error("secret"), { status: 500, code: "internal_server_error", params: {} }]
   };
-  for (const [name, create] of Object.entries(errors)) {
+  for (const [name, [create]] of Object.entries(errors)) {
     app.get(`/${name}`, async () => {
       throw create();
     });
   }
 
-  for (const name of Object.keys(errors)) {
-    const body = (await app.inject({ method: "GET", url: `/${name}` })).json();
-    assert.equal(typeof body.code, "string", name);
-    assert.ok(body.code, name);
-    assert.equal(typeof body.params, "object", name);
+  for (const [name, [, expected]] of Object.entries(errors)) {
+    const response = await app.inject({ method: "GET", url: `/${name}` });
+    const { code, params } = response.json();
+    assert.deepEqual({ status: response.statusCode, code, params }, expected, name);
   }
 
   const hidden = (await app.inject({ method: "GET", url: "/plain5xx" })).json();

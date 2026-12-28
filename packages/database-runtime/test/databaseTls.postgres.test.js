@@ -2,15 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createDatabase } from "../src/server/database.js";
 import { OTHER_CA, TEST_CA, startTlsOnlyDatabaseProxy } from "./support/tlsOnlyDatabaseProxy.js";
+import { skipUnlessDialect } from "../src/server/testDatabases.js";
 
 // The runtime's TLS settings against a PostgreSQL database that accepts TLS connections only: the run's server behind
-// a TLS-only proxy (tlsOnlyDatabaseProxy.js). Runs beside the PostgreSQL test database: DB_NAME set to TEST_DB_NAME
+// a TLS-only proxy (tlsOnlyDatabaseProxy.js). Runs on the PostgreSQL test database TEST_DB_NAME
 // (and the usual DB_HOST, DB_PORT, DB_USER and DB_PASSWORD), DB_CLIENT unset or pg. Before JSKIT read them,
 // DATABASE_URL's TLS parameters were dropped and every one of these connected without TLS.
 const TEST_DB_NAME = process.env.TEST_DB_NAME?.trim();
-const ON_TEST_DATABASE = Boolean(TEST_DB_NAME) && process.env.DB_NAME === TEST_DB_NAME;
-const POSTGRES_CLIENT = !process.env.DB_CLIENT || process.env.DB_CLIENT === "pg";
-const SKIP = ON_TEST_DATABASE && POSTGRES_CLIENT ? false : "not on a PostgreSQL test database (DB_NAME=$TEST_DB_NAME)";
+// Skipped only on a run of another DB_CLIENT; a PostgreSQL run without TEST_DB_NAME fails (TestDatabaseMissingError).
+const SKIP = skipUnlessDialect("pg", process.env);
 
 test("the runtime's PostgreSQL connections follow DATABASE_URL's TLS settings against a TLS-only database", {
   skip: SKIP

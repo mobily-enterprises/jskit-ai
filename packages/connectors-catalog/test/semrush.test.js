@@ -7,6 +7,7 @@ import { createFileConnectionStore, createCredentialProtection } from "../../con
 import { parseIntegrationConfiguration } from "../../connectors-core/src/shared/configuration.js";
 import { semrushProvider } from "../src/server/semrush.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { holdProviderTimeout } from "./support/timeouts.js";
 
 const context = { applicationId: "seo-app", subjectId: "marketing-team" };
 const input = { context, integrationId: "seo" };
@@ -198,15 +199,14 @@ test("Semrush interruption and timeout leave the stored connection usable withou
   controller.abort();
   await assert.rejects(pending, { code: "connector_cancelled" });
   // The provider's 20 ms timeout signal aborts when the test says, with the TimeoutError AbortSignal.timeout gives.
-  const timeouts = [], timer = new AbortController(), timeout = AbortSignal.timeout;
-  t.mock.method(AbortSignal, "timeout", (duration) => { timeouts.push(duration); return duration === 20 ? timer.signal : timeout(duration); });
+  const providerTimeout = holdProviderTimeout(t, 20);
   const timeoutService = createConnectionService({ appEnv: "test", ...options, providers: [{ ...semrushProvider, requestTimeoutMs: 20 }] });
   state.sent = Promise.withResolvers();
   const timing = timeoutService.invoke({ ...input, operation: "projects.list" });
   await Promise.race([state.sent.promise, timing]);
-  timer.abort(new DOMException("The operation timed out.", "TimeoutError"));
+  providerTimeout.fire();
   await assert.rejects(timing, { code: "connector_provider_timeout" });
-  assert.ok(timeouts.includes(20), `timeouts created: ${timeouts}`);
+  providerTimeout.assertCreated();
   assert.equal(requests.length, 3);
   assert.equal((await service.status(input)).status, "connected");
   state.wait = false;
@@ -219,9 +219,9 @@ test("Semrush creates and renames projects without replaying uncertain writes", 
   const before = requests.length;
   for (const fields of [{ domain: "https://example.test", project_name: "Website" },
     { domain: "example.test", project_name: "Bad/name" }, { domain: "example.test", project_name: "" }]) {
-    await assert.rejects(service.invoke({ ...input, operation: "projects.create", input: fields }));
+    await assert.rejects(service.invoke({ ...input, operation: "projects.create", input: fields }), { code: "connector_input_invalid" });
   }
-  await assert.rejects(service.invoke({ ...input, operation: "projects.update", input: { projectId: project.project_id } }));
+  await assert.rejects(service.invoke({ ...input, operation: "projects.update", input: { projectId: project.project_id } }), { code: "connector_input_invalid" });
   assert.equal(requests.length, before);
   const denied = createConnectionService({ appEnv: "test", ...options, authorize: async (owner, request) => request.operation === "projects.create" ? null : owner });
   const resolutions = state.resolutions;
@@ -258,7 +258,7 @@ test("Semrush deletion validates the exact project and never retries an uncertai
   await assert.rejects(denied.invoke(deletion), { code: "connector_access_denied" });
   assert.equal(state.resolutions, resolutions);
   for (const projectId of [0, -1, "not-an-id", Number.MAX_SAFE_INTEGER + 1]) {
-    await assert.rejects(service.invoke({ ...deletion, input: { projectId } }));
+    await assert.rejects(service.invoke({ ...deletion, input: { projectId } }), { code: "connector_input_invalid" });
   }
   assert.equal(requests.length, before);
   state.response = { meta, data: { project_id: project.project_id } };
@@ -296,7 +296,7 @@ test("Semrush keyword metrics preserve numeric strings and reject mismatched rep
   assert.equal(url.searchParams.has("key"), false);
   const before = requests.length;
   for (const fields of [{ month: "2011-12" }, { month: "9999-01" }, { month: "2024-13" }, { country: "USA" }, { keyword: "" }]) {
-    await assert.rejects(service.invoke({ ...report, input: { ...report.input, ...fields } }));
+    await assert.rejects(service.invoke({ ...report, input: { ...report.input, ...fields } }), { code: "connector_input_invalid" });
   }
   assert.equal(requests.length, before);
   const original = state.response;
@@ -343,7 +343,7 @@ test("Semrush backlink reports use bounded explicit pages and never fetch target
     }
     const count = requests.length;
     for (const fields of [{ limit: 1001 }, { offset: -1 }, { scope: "ALL" }, { format: "csv" }, { url: "" }]) {
-      await assert.rejects(service.invoke({ ...call, input: { ...call.input, ...fields } }));
+      await assert.rejects(service.invoke({ ...call, input: { ...call.input, ...fields } }), { code: "connector_input_invalid" });
     }
     assert.equal(requests.length, count);
   }
@@ -438,7 +438,7 @@ test("Semrush keyword detail pages translate offsets and decode quoted organic/p
       csv = header + row;
       const count = requests.length;
       for (const fields of [{ limit: 0 }, { offset: 3_999_999 }, { limit: 1001 }, { display_date: "20240199" }]) {
-        await assert.rejects(service.invoke({ ...call, input: { ...call.input, ...fields } }));
+        await assert.rejects(service.invoke({ ...call, input: { ...call.input, ...fields } }), { code: "connector_input_invalid" });
       }
       assert.equal(requests.length, count);
     }
@@ -484,7 +484,7 @@ test("Semrush tracking discovers campaigns and reads dated organic/paid position
     await assert.rejects(service.invoke(call), { code: "connector_response_invalid" });
     const before = requests.length;
     for (const fields of [{ campaignId: "../../other" }, { date_begin: "20250101" }, { display_limit: 0 }]) {
-      await assert.rejects(service.invoke({ ...call, input: { ...call.input, ...fields } }));
+      await assert.rejects(service.invoke({ ...call, input: { ...call.input, ...fields } }), { code: "connector_input_invalid" });
     }
     assert.equal(requests.length, before);
   }

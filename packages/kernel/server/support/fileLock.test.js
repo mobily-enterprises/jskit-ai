@@ -5,6 +5,7 @@ import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { testEnvironment } from "../../../../tooling/test-support/testEnvironment.mjs";
 import { tryAcquireExclusiveFileLock } from "./fileLock.js";
 
 async function lockPathFor(t) {
@@ -47,6 +48,7 @@ test("an acquisition runs one short process, and none runs while its lock is hel
 test("a lock held by flock(1) on the same path, as maintenance scripts take it, keeps an acquisition out", async (t) => {
   const lockPath = await lockPathFor(t);
   const holder = childProcess.spawn("/usr/bin/flock", ["--exclusive", lockPath, "/bin/sh", "-c", "echo held; exec cat"], {
+    env: { PATH: process.env.PATH },
     stdio: ["pipe", "pipe", "inherit"]
   });
   assert.equal(await lineFrom(holder), "held");
@@ -67,7 +69,7 @@ test("a lock ends with the process holding it, however that process ends", async
     const release = await tryAcquireExclusiveFileLock(process.env.LOCK_PATH);
     process.stdout.write(release ? "held\\n" : "busy\\n");
     process.stdin.resume();
-  `], { env: { ...process.env, LOCK_PATH: lockPath }, stdio: ["pipe", "pipe", "inherit"] });
+  `], { env: testEnvironment({ LOCK_PATH: lockPath }), stdio: ["pipe", "pipe", "inherit"] });
   t.after(() => holder.kill("SIGKILL"));
   assert.equal(await lineFrom(holder), "held");
 

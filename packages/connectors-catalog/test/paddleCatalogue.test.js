@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createProductsWithPrices } from "../patterns/paddle-catalogue/example/create-products.js";
+import { fieldErrorsFor } from "./support/refusals.js";
 
 const item = () => ({ product: { name: "Example", tax_category: "saas" }, price: {
   description: "One-time purchase", unit_price: { amount: "1200", currency_code: "USD" }
@@ -14,7 +15,7 @@ test("Paddle batch validates all items before writing and preserves a failed pri
     return { data: { id: `pro_${"a".repeat(26)}` } };
   } };
   const options = { runtime, context: { subjectId: "admin", applicationId: "app" }, integrationId: "merchant" };
-  await assert.rejects(createProductsWithPrices({ ...options, items: [item(), { ...item(), price: { description: "invalid" } }] }));
+  await assert.rejects(createProductsWithPrices({ ...options, items: [item(), { ...item(), price: { description: "invalid" } }] }), fieldErrorsFor(["unit_price"]));
   assert.equal(calls.length, 0);
   const result = await createProductsWithPrices({ ...options, items: [item(), item()] });
   assert.equal(calls.length, 2);

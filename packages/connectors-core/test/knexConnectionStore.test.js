@@ -18,5 +18,11 @@ test("credential protection binds ciphertext to its record and supports key rota
   await assert.rejects(current.open(parts.join("."), "account-1"), { code: "connector_credentials_unavailable" });
   const rotated = await current.seal(value, "account-1");
   await assert.rejects(old.open(rotated, "account-1"), { code: "connector_credentials_unavailable" });
-  assert.throws(() => createCredentialProtection({ keys: { short: randomBytes(16) }, activeKeyId: "short" }));
+});
+
+test("credential protection refuses a key that is not 32 bytes and an active key ID it does not hold", () => {
+  const refusal = { name: "TypeError", message: "Credential protection requires named 32-byte keys and an active key ID." };
+  assert.throws(() => createCredentialProtection({ keys: { short: randomBytes(16) }, activeKeyId: "short" }), refusal);
+  assert.throws(() => createCredentialProtection({ keys: { current: randomBytes(32), short: randomBytes(31) }, activeKeyId: "current" }), refusal);
+  assert.throws(() => createCredentialProtection({ keys: { current: randomBytes(32) }, activeKeyId: "missing" }), refusal);
 });

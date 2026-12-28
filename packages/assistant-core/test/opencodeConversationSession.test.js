@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -10,6 +10,8 @@ import { createOpenCodeConversationDriver } from "../src/server/conversation/pro
 import { createActionCatalogue } from "@jskit-ai/kernel/server/actions";
 import { createSchema } from "json-rest-schema";
 import { measuredConversationStorage, sendCostAt, withoutSize } from "./fixtures/longConversation.js";
+import { testEnvironment } from "../../../tooling/test-support/testEnvironment.mjs";
+import { createAiConnectionResolver } from "../../connectors-catalog/src/server/ai.js";
 
 const configuration = { systemPrompt: "Fresh instructions", integrationId: "assistant" };
 const input = { messageId: "first", text: "Hello" };
@@ -83,6 +85,7 @@ async function fixture(t, options = {}) {
   const command = path.join(directory, "opencode.mjs");
   const trace = path.join(directory, "trace.jsonl");
   const partialSeen = path.join(directory, "partial-seen");
+  const nativeBusy = path.join(directory, "native-busy");
   await writeFile(command, `#!${process.execPath}
     import { createServer } from "node:http";
     import { appendFileSync, readFileSync, writeFileSync, existsSync } from "node:fs";
@@ -117,6 +120,8 @@ async function fixture(t, options = {}) {
       }
       if (req.url.startsWith("/auth/")) return reply(true);
       if (req.url === "/path") return reply({ directory: req.headers["x-opencode-directory"] });
+      // A catalogue that no longer offers the configured model.
+      if (req.url === "/provider" && ${Boolean(options.modelMissing)}) return reply({ all: Object.keys(configuration.provider).map(id => ({ id, models: {} })) });
       if (req.url === "/provider") return reply({ all: Object.entries(configuration.provider).map(([id, provider]) => ({
         id, models: Object.fromEntries(Object.entries({ ...(provider.models || { "test-model": {} }), ...${JSON.stringify(options.modelDefinitions || {})} }).map(([id, model]) => [id, { ...model, id, variants: { low: {}, high: {} } }]))
       })) });
@@ -124,13 +129,20 @@ async function fixture(t, options = {}) {
         if (!body.model?.id || body.location?.directory !== process.cwd()) return reply({ message: "Invalid native session parameters" }, 422);
         session = { id: "ses_" + randomUUID().replaceAll("-", ""), messages: [] }; sessions.set(session.id, session); save(); return reply({ data: { id: session.id } });
       }
-      if (req.url.startsWith("/api/session/")) return session ? reply({ data: { id: session.id } }) : reply({ message: "Missing session" }, 404);
+      if (req.url.startsWith("/api/session/")) {
+        if (!session) return reply({ message: "Missing session" }, 404);
+        // A native store that answers a saved conversation with another one.
+        const answered = ${Boolean(options.sessionAnswersAnother)} && req.method === "GET" && pieces.length === 4 ? "ses_another" : session.id;
+        return reply({ data: { id: answered } });
+      }
       if (pieces[1] === "session" && pieces.length === 3 && pieces[2].startsWith("ses_")) {
         if (!session) return reply({ message: "Missing session" }, 404);
         if (req.method === "PATCH") { session.permission = body.permission; save(); }
         return reply({ id: session.id, permission: session.permission || [] });
       }
-      if (req.url === "/session/status") return reply(Object.fromEntries([...busy].map(id => [id, { type: "busy" }])));
+      // Once the test marks it, every saved native conversation is still working, as after another client's prompt.
+      const working = existsSync(${JSON.stringify(nativeBusy)}) ? [...busy, ...sessions.keys()] : [...busy];
+      if (req.url === "/session/status") return reply(Object.fromEntries(working.map(id => [id, { type: "busy" }])));
       if (req.url.endsWith("/abort")) { busy.delete(session.id); return reply(true); }
       if (req.url === "/event") {
         if (${Boolean(options.eventWait)}) return;
@@ -139,9 +151,15 @@ async function fixture(t, options = {}) {
       }
       if (req.url.includes("/message")) {
         if (${Boolean(options.historyUnavailable)}) return reply({ message: "Native history unavailable" }, 503);
-        // A held answer completes at the first read after the test saw its partial streamed, or after 10 s, so a
-        // partial that never streams fails the test instead of hanging it.
+        // An answer is partial in the first read of it and completes as that read is answered. A held answer
+        // completes at the first read after the test saw its partial streamed, or after 10 s, so a partial that never
+        // streams fails the test instead of hanging it.
         const held = heldAnswers.get(session.id);
+        if (held?.atNextRead) {
+          reply(session.messages);
+          heldAnswers.delete(session.id); held.complete();
+          return;
+        }
         if (held && (existsSync(${JSON.stringify(partialSeen)}) || Date.now() - held.since > 10_000)) {
           heldAnswers.delete(session.id); held.complete();
         }
@@ -151,6 +169,11 @@ async function fixture(t, options = {}) {
         const text = body.parts[0].text;
         if (text === "rejected") return reply({ message: "Native request rejected" }, 422);
         if (!${Boolean(options.unobservedInput)}) session.messages.push(row("user", body.messageID, body.parts));
+        // An input native history records as created before everything else in the conversation.
+        if (text === ${JSON.stringify(options.earliestInput || null)}) {
+          session.messages.at(-1).info.time.created = 0;
+          save(); reply(null, 204); return;
+        }
         save();
         // A steer's first output can exist before OpenCode's acknowledgement reaches the bridge.
         const acknowledgeAfterOutput = ${Boolean(options.steerOutputBeforeAcknowledgement)} && busy.has(session.id);
@@ -238,20 +261,21 @@ async function fixture(t, options = {}) {
           answer.info.finish = "stop"; answer.info.time.completed = Date.now(); save();
           busy.delete(session.id);
         };
-        if (${Boolean(options.holdPartialAnswer)}) heldAnswers.set(session.id, { complete, since: Date.now() });
-        else setTimeout(complete, 100);
+        heldAnswers.set(session.id, { complete, since: Date.now(), atNextRead: ${!options.holdPartialAnswer} });
         return;
       }
       reply({ message: "Unexpected route" }, 404);
     });
     log({ configuration, isolated: process.env.OPENCODE_DISABLE_PROJECT_CONFIG,
-      inheritedSecret: process.env.UNRELATED_SECRET || null });
+      inheritedSecret: process.env.UNRELATED_SECRET || null, environment: { ...process.env } });
     // Like OpenCode 1.18.31's \`serve\`, it listens where --port says (0: a port the system gives it) and names the port.
     server.listen(Number(process.argv[process.argv.indexOf("--port") + 1]), "127.0.0.1",
       () => console.log("opencode server listening on http://127.0.0.1:" + server.address().port));
   `, { mode: 0o700 });
   const storage = options.storage || createFileConversationStorage({ directory: path.join(directory, "storage") });
   let key = "test-key";
+  // A test-only environment, never the shell's; the planted secret is one OpenCode must not inherit.
+  const hostEnvironment = testEnvironment({ HOME: directory, UNRELATED_SECRET: "must-not-inherit" });
   const runtimes = [];
   t.after(async () => {
     try { for (const runtime of runtimes) await runtime.close(); }
@@ -262,7 +286,7 @@ async function fixture(t, options = {}) {
       onDeliveryTiming: options.onDeliveryTiming,
       connections: { resolve: options.resolve || (async () => ({ providerId: "test", model: "test-model", sdkPackage: "@ai-sdk/openai-compatible",
         modelLimits: { context: 32000, output: 4000 }, apiKey: key })) },
-      host: { workdir: directory, env: { ...process.env, UNRELATED_SECRET: "must-not-inherit" },
+      host: { workdir: directory, env: hostEnvironment,
         commands: { opencode: command }, execution: options.execution, nativeTools: options.nativeTools, commandWrapper: options.commandWrapper, opencode: options.opencode },
       limits: { ...nativeChecks, ...options.limits } });
     runtimes.push(value);
@@ -274,12 +298,20 @@ async function fixture(t, options = {}) {
     driverOptions: {
       connections: { resolve: options.resolve || (async () => ({ providerId: "test", model: "test-model", sdkPackage: "@ai-sdk/openai-compatible",
         modelLimits: { context: 32000, output: 4000 }, apiKey: key })) },
-      host: { workdir: directory, env: { ...process.env, UNRELATED_SECRET: "must-not-inherit" },
+      host: { workdir: directory, env: hostEnvironment,
         commands: { opencode: command }, execution: options.execution, nativeTools: options.nativeTools, commandWrapper: options.commandWrapper, opencode: options.opencode },
       limits: { ...nativeChecks, ...options.limits }
     },
     binding: () => storage.read("conversation", async tx => (await tx.readMetadata()).runtime.binding),
     releasePartialAnswer: () => writeFile(partialSeen, ""),
+    markNativeBusy: () => writeFile(nativeBusy, ""),
+    async writeBinding(change) {
+      await storage.write("conversation", async tx => {
+        const metadata = await tx.readMetadata();
+        metadata.runtime.binding = change(metadata.runtime.binding);
+        await tx.writeMetadata(metadata);
+      });
+    },
     async trace() { return (await readFile(trace, "utf8")).trim().split("\n").map(line => JSON.parse(line)); } };
 }
 
@@ -377,6 +409,10 @@ test("OpenCode admits once, streams and saves native reasoning through the commo
   assert.equal(trace.find(item => item.url === "/api/session").body.model.id, "test-model");
   assert.equal(trace.find(item => item.url?.endsWith("/prompt_async")).body.model.modelID, "test-model");
   assert.equal(trace[0].inheritedSecret, null);
+  // Of the application's environment, OpenCode keeps only the locale, time zone, PATH, proxy and certificate settings.
+  const passedOn = /^(PATH|LANG|LC_\w+|TZ|HTTPS?_PROXY|https?_proxy|NO_PROXY|no_proxy|SSL_CERT_FILE|SSL_CERT_DIR|NODE_EXTRA_CA_CERTS)$/u;
+  assert.deepEqual(Object.entries(testEnvironment({ HOME: f.directory, UNRELATED_SECRET: "must-not-inherit" }))
+    .filter(([name, value]) => !passedOn.test(name) && trace[0].environment[name] === value).map(([name]) => name), []);
   assert.deepEqual(trace[0].configuration.agent[trace.find(item => item.url?.endsWith("/prompt_async")).body.agent].permission, { "*": "ask",
     assistant_action_search: "deny", assistant_action_contract: "deny", assistant_action_execute: "deny", doom_loop: "deny" });
   assert.match(trace[0].configuration.plugin[0], /openCodePlugin\.js$/u);
@@ -415,9 +451,14 @@ test("independent common conversations share one OpenCode server and keep separa
 });
 
 test("OpenCode reports the same work and retry phases as the other drivers", async t => {
-  const f = await fixture(t);
+  // The answer stays partial until the runtime has reported work resuming after the retry.
+  const f = await fixture(t, { holdPartialAnswer: true });
   const phases = [];
-  await f.conversation.subscribe(event => { if (event.type === "phase") phases.push(event.phase); });
+  await f.conversation.subscribe(event => {
+    if (event.type !== "phase") return;
+    phases.push(event.phase);
+    if (phases.at(-2) === "retrying" && event.phase === "working") void f.releasePartialAnswer();
+  });
   await f.conversation.send({ messageId: "phases", text: "phases" });
   assert.equal((await f.conversation.wait()).phase, "");
   assert.deepEqual(phases, ["preparing", "working", "retrying", "working", ""]);
@@ -781,6 +822,25 @@ test("a bound OpenCode message its host proves never arrived is not sent and no 
   }
 });
 
+test("a bound OpenCode conversation whose host offers no selection operation refuses select and configure, and a replacement needs a briefing", async t => {
+  const f = await boundMainFixture(t, "unknown");
+  const { segmentId } = await f.conversation.read();
+  assert.equal(segmentId, "opencode:ses_bound_main");
+  const selectionRequired = { statusCode: 409, code: "conversation_host_selection_required",
+    message: "This host requires its authorized assistant selection operation.", messageCode: "assistant.conversation.hostSelectionRequired" };
+  await assert.rejects(f.conversation.select({ operationId: "select", expectedSegmentId: segmentId, engine: "opencode",
+    configuration: { model: "another" } }), selectionRequired, "select");
+  await assert.rejects(f.conversation.configure({ model: "another" }), selectionRequired, "configure");
+  for (const briefing of [undefined, "", "   "]) {
+    await assert.rejects(f.conversation.replace({ operationId: "replace", expectedSegmentId: segmentId, reason: "renewal",
+      ...(briefing === undefined ? {} : { briefing }) }), { statusCode: 400, code: "conversation_replacement_briefing_required",
+      message: "Native replacement requires a continuity briefing.", messageCode: "assistant.conversation.replacementBriefingRequired" },
+    JSON.stringify(briefing));
+  }
+  assert.equal((await f.conversation.read()).segmentId, segmentId, "nothing was replaced");
+  assert.deepEqual(f.dispatched, []);
+});
+
 // A host-bound OpenCode Main through the common runtime. The host's prepared
 // inspection projects the native observation to `admission`; the stand-in native
 // owner keeps the shared runtime's prepared-message seam, finds the prompt absent
@@ -905,10 +965,11 @@ test("cancel interrupts OpenCode startup instead of waiting for the native healt
   const sending = f.conversation.send(input);
   sending.catch(() => {});
   await startupBegun(f, sending);
-  const started = Date.now();
   await f.conversation.cancel();
-  await assert.rejects(sending);
-  assert.ok(Date.now() - started < 1500);
+  // The send ends as the cancel stops the starting server, not with the 30 s native health deadline's
+  // assistant_opencode_start_timeout (which this test could not outlast).
+  await assert.rejects(sending, { code: "assistant_opencode_start_failed", messageCode: "assistant.conversation.stoppedOnClose",
+    message: "Stopped when the application shut down." });
   assert.equal((await f.binding()).executionId, "");
 });
 
@@ -1130,6 +1191,11 @@ test("OpenCode explicit selection recovers an older mismatched configuration wit
   assert.match(prompts[1].body.parts[0].text, /Hello/);
 });
 
+// A re-sent message whose delivery is still unknown in the retained predecessor is refused, never sent again.
+const retainedDeliveryRefusal = { status: 409, code: "conversation_delivery_uncertain",
+  messageCode: "assistant.conversation.retainedDeliveryUncertain",
+  message: "This message has uncertain delivery in a retained conversation. Select that engine and check its receipt before submitting it again." };
+
 test("OpenCode provider selection retains an uncertain predecessor without resending its authored ID", async t => {
   const f = await fixture(t, { unobservedInput: true, limits: lostAdmission, resolve: async ({ integrationId }) => ({
     providerId: integrationId, model: "test-model", sdkPackage: "@ai-sdk/openai-compatible",
@@ -1144,8 +1210,7 @@ test("OpenCode provider selection retains an uncertain predecessor without resen
   const saved = await f.storage.read("conversation", tx => tx.readMetadata());
   assert.deepEqual(saved.runtime.predecessors.at(-1).request, metadata.runtime.request);
   assert.deepEqual(await f.conversation.inspectDelivery({ messageId: "unknown-old-id" }), { status: "unknown", messageId: "unknown-old-id" });
-  await assert.rejects(f.conversation.send({ messageId: "unknown-old-id", text: "lost" }),
-    /pending.*another|another.*pending|another native|uncertain/i);
+  await assert.rejects(f.conversation.send({ messageId: "unknown-old-id", text: "lost" }), retainedDeliveryRefusal);
   assert.equal((await f.trace()).filter(row => row.url?.endsWith("/prompt_async")).length, 1);
 });
 
@@ -1162,8 +1227,7 @@ test("OpenCode fresh native selection retains an uncertain predecessor without r
   assert.deepEqual(saved.runtime.predecessors.at(-1).request, metadata.runtime.request);
   assert.notEqual(saved.runtime.binding.directory, metadata.runtime.binding.directory);
   assert.equal(saved.runtime.binding.sessionId, "");
-  await assert.rejects(f.conversation.send({ messageId: "unknown-old-id", text: "lost" }),
-    /pending.*another|another.*pending|another native|uncertain/i);
+  await assert.rejects(f.conversation.send({ messageId: "unknown-old-id", text: "lost" }), retainedDeliveryRefusal);
   assert.equal((await f.trace()).filter(row => row.url?.endsWith("/prompt_async")).length, 1);
 });
 
@@ -1198,63 +1262,70 @@ test("returning to OpenCode restores only a retained binding with the selected i
   assert.equal((await f.trace()).filter(row => row.url?.endsWith("/prompt_async")).length, 2);
 });
 
-for (const maxFinalReplyCharacters of [13, 12]) {
-  test("Opencode recovered reply enforces configured final limit of " + maxFinalReplyCharacters, async t => {
-    const limits = { maxFinalReplyCharacters: 13 };
-    const f = await fixture(t, { limits });
-    await f.conversation.send(input);
-    assert.equal((await f.conversation.wait()).conversationLog[0].assistant.text, "Answer: Hello");
-    await f.first.close();
-    await f.storage.write("conversation", async tx => {
-      const turn = await tx.readTurn("000001");
-      await tx.updateTurnMetadata(turn.turnId, { runtime: { ...turn.metadata.runtime, status: "running" } });
-      await tx.replaceAssistant(turn.turnId, { ...turn.assistant, text: "" });
-    });
+// Every recovery variant starts from the same answered first turn: one OpenCode server answers it once, its saved
+// conversation is kept, and each variant edits a fresh copy of it and reopens it on a runtime of its own.
+test("Opencode recovery of an answered turn enforces the final reply limit it reopens with", async t => {
+  const limits = { maxFinalReplyCharacters: 13 };
+  const f = await fixture(t, { limits });
+  await f.conversation.send(input);
+  assert.equal((await f.conversation.wait()).conversationLog[0].assistant.text, "Answer: Hello");
+  await f.first.close();
+  const storageDirectory = path.join(f.directory, "storage");
+  const answered = path.join(f.directory, "answered-storage");
+  await cp(storageDirectory, answered, { recursive: true });
+  /** Reopens the answered conversation, edited by `edit`, with `maxFinalReplyCharacters`; its runtime closes after. */
+  async function reopen(t, maxFinalReplyCharacters, edit) {
+    await rm(storageDirectory, { recursive: true, force: true });
+    await cp(answered, storageDirectory, { recursive: true });
+    await f.storage.write("conversation", async tx => edit(tx, await tx.readTurn("000001")));
     limits.maxFinalReplyCharacters = maxFinalReplyCharacters;
-    const reopened = await f.runtime().open({ id: "conversation" });
-    const receipt = await reopened.inspectDelivery({ messageId: input.messageId });
-    assert.equal(receipt.status, "accepted", "A reply rejection must retain the proven user admission");
-    assert.equal(receipt.recovered, true);
-    const state = await reopened.read();
-    const turn = state.conversationLog[0];
-    assert.equal(turn.user.text, input.text);
-    assert.equal(turn.metadata.runtime.status, maxFinalReplyCharacters === 13 ? "interrupted" : "failed");
-    assert.equal(turn.assistant?.text, maxFinalReplyCharacters === 13 ? "Answer: Hello" : "");
-    if (maxFinalReplyCharacters === 12) assert.match(state.error, /final reply limit/);
-    assert.equal((await f.trace()).filter(row => row.url?.endsWith("/prompt_async")).length, 1, "Recovery cannot repeat inference");
-  });
-}
+    const runtime = f.runtime();
+    t.after(() => runtime.close());
+    return runtime.open({ id: "conversation" });
+  }
 
-for (const savedStatus of ["cancelled", "failed", "unknown-tool", "interrupted"]) {
-  test("Opencode oversized recovery preserves " + savedStatus + " evidence", async t => {
-    const limits = { maxFinalReplyCharacters: 13 };
-    const f = await fixture(t, { limits });
-    await f.conversation.send(input);
-    assert.equal((await f.conversation.wait()).conversationLog[0].assistant.text, "Answer: Hello");
-    await f.first.close();
-    await f.storage.write("conversation", async tx => {
-      const turn = await tx.readTurn("000001");
-      await tx.replaceAssistant(turn.turnId, { ...turn.assistant, text: "" });
-      await tx.updateTurnMetadata(turn.turnId, { runtime: { ...turn.metadata.runtime,
-        status: savedStatus === "unknown-tool" ? "interrupted" : savedStatus,
-        error: savedStatus === "unknown-tool" ? "" : "Exact prior " + savedStatus + " cause." },
-        ...(savedStatus === "unknown-tool" ? { applicationTools: [{ id: "unresolved-tool", status: "unknown" }] } : {}) });
+  for (const maxFinalReplyCharacters of [13, 12]) {
+    await t.test("a recovered reply enforces the configured final limit of " + maxFinalReplyCharacters, async t => {
+      const reopened = await reopen(t, maxFinalReplyCharacters, async (tx, turn) => {
+        await tx.updateTurnMetadata(turn.turnId, { runtime: { ...turn.metadata.runtime, status: "running" } });
+        await tx.replaceAssistant(turn.turnId, { ...turn.assistant, text: "" });
+      });
+      const receipt = await reopened.inspectDelivery({ messageId: input.messageId });
+      assert.equal(receipt.status, "accepted", "A reply rejection must retain the proven user admission");
+      assert.equal(receipt.recovered, true);
+      const state = await reopened.read();
+      const turn = state.conversationLog[0];
+      assert.equal(turn.user.text, input.text);
+      assert.equal(turn.metadata.runtime.status, maxFinalReplyCharacters === 13 ? "interrupted" : "failed");
+      assert.equal(turn.assistant?.text, maxFinalReplyCharacters === 13 ? "Answer: Hello" : "");
+      if (maxFinalReplyCharacters === 12) assert.match(state.error, /final reply limit/);
+      assert.equal((await f.trace()).filter(row => row.url?.endsWith("/prompt_async")).length, 1, "Recovery cannot repeat inference");
     });
-    limits.maxFinalReplyCharacters = 11;
-    const reopened = await f.runtime().open({ id: "conversation" });
-    const receipt = await reopened.inspectDelivery({ messageId: input.messageId });
-    assert.equal(receipt.status, "accepted");
-    const state = await reopened.read();
-    assert.equal(state.conversationLog[0].metadata.runtime.status, ["unknown-tool", "interrupted"].includes(savedStatus) ? "failed" : savedStatus);
-    assert.notEqual(state.conversationLog[0].assistant?.text, "Answer: Hello");
-    if (savedStatus === "unknown-tool") {
-      assert.match(state.error, /application tool has no verified result.*Inspect its target/);
-      assert.deepEqual(state.conversationLog[0].metadata.applicationTools, [{ id: "unresolved-tool", status: "unknown" }]);
-    } else if (savedStatus === "interrupted") assert.match(state.error, /final reply limit/);
-    else assert.equal(state.error, "Exact prior " + savedStatus + " cause.");
-    assert.equal((await f.trace()).filter(row => row.url?.endsWith("/prompt_async")).length, 1);
-  });
-}
+  }
+
+  for (const savedStatus of ["cancelled", "failed", "unknown-tool", "interrupted"]) {
+    await t.test("an oversized recovery preserves " + savedStatus + " evidence", async t => {
+      const reopened = await reopen(t, 11, async (tx, turn) => {
+        await tx.replaceAssistant(turn.turnId, { ...turn.assistant, text: "" });
+        await tx.updateTurnMetadata(turn.turnId, { runtime: { ...turn.metadata.runtime,
+          status: savedStatus === "unknown-tool" ? "interrupted" : savedStatus,
+          error: savedStatus === "unknown-tool" ? "" : "Exact prior " + savedStatus + " cause." },
+          ...(savedStatus === "unknown-tool" ? { applicationTools: [{ id: "unresolved-tool", status: "unknown" }] } : {}) });
+      });
+      const receipt = await reopened.inspectDelivery({ messageId: input.messageId });
+      assert.equal(receipt.status, "accepted");
+      const state = await reopened.read();
+      assert.equal(state.conversationLog[0].metadata.runtime.status, ["unknown-tool", "interrupted"].includes(savedStatus) ? "failed" : savedStatus);
+      assert.notEqual(state.conversationLog[0].assistant?.text, "Answer: Hello");
+      if (savedStatus === "unknown-tool") {
+        assert.match(state.error, /application tool has no verified result.*Inspect its target/);
+        assert.deepEqual(state.conversationLog[0].metadata.applicationTools, [{ id: "unresolved-tool", status: "unknown" }]);
+      } else if (savedStatus === "interrupted") assert.match(state.error, /final reply limit/);
+      else assert.equal(state.error, "Exact prior " + savedStatus + " cause.");
+      assert.equal((await f.trace()).filter(row => row.url?.endsWith("/prompt_async")).length, 1);
+    });
+  }
+});
 
 
 // Opt-in bound host uses the same native server, registry and Send/monitor owner.
@@ -1975,6 +2046,70 @@ test("completed OpenCode prepared reply preserves native receipt and publishes o
   } finally { await f.close(); }
 });
 
+test("a completed OpenCode response refuses a malformed receipt or reply target, a used or changed target and another operation", async t => {
+  const value = { kind: "reply", text: "Verified OpenCode reply.", toolName: "", arguments: "" };
+  const f = await completedOpenCodeFixture(t, { assistantResponses: [{ text: JSON.stringify(value) }] });
+  try {
+    const transcript = createConversationTranscript({ storage: f.storage });
+    const plain = await transcript.writeConversationUserMessage("conversation", { messageId: "plain-request", text: "A product request" });
+    const other = await transcript.writeConversationUserMessage("conversation", { messageId: "other-request", text: "Another request" });
+    const answered = await transcript.writeConversationUserMessage("conversation", { messageId: "answered-request", text: "Already answered" });
+    await transcript.writeConversationAssistantMessage("conversation", { messageId: "answered-reply", text: "An earlier answer" });
+    const receipt = await f.conversation.wake({ messageId: "internal-reply", text: "Give a reply" },
+      { excludedMessageIds: ["plain-request", "other-request", "answered-request"] });
+    const state = await f.conversation.wait();
+    assert.equal(state.status, "ready", state.error);
+    const signal = f.controller.signal;
+    const malformed = { name: "TypeError", message: "Completed responses require their exact receipt and the application worker signal." };
+    await assert.rejects(f.conversation.prepareCompletedResponse(receipt, {}), malformed);
+    await assert.rejects(f.conversation.prepareCompletedResponse({ ...receipt, messageId: "" }, { signal }), malformed);
+    await assert.rejects(f.conversation.prepareCompletedResponse({ ...receipt, turnId: 7 }, { signal }), malformed);
+    await assert.rejects(f.conversation.prepareCompletedResponse({ ...receipt, messageId: "m".repeat(247) }, { signal }),
+      { name: "TypeError", message: "The completed response call identity exceeds its limit." });
+    const prepared = await f.prepare(receipt);
+    for (const input of [null, [plain.turnId], { turnId: plain.turnId, text: "Another text" }, { turnId: "" }, { turnId: ` ${plain.turnId}` },
+      { turnId: "t".repeat(129) }]) {
+      await assert.rejects(prepared.publishReply(input), { name: "TypeError", message: "Reply publication requires only its exact existing plain turn id." },
+        JSON.stringify(input));
+    }
+    const noTarget = { status: 409, code: "conversation_completed_reply_no_target", messageCode: "assistant.conversation.completedReplyNoTarget",
+      message: "The completed reply has no current plain authored target." };
+    await assert.rejects(prepared.publishReply({ turnId: receipt.turnId }), noTarget, "the completed response's own turn");
+    await assert.rejects(prepared.publishReply({ turnId: "999999" }), noTarget, "a turn that does not exist");
+    await assert.rejects(prepared.publishReply({ turnId: answered.turnId }), { status: 409, code: "conversation_reply_target_used",
+      messageCode: "assistant.conversation.replyTargetUsed", message: "This plain reply target already has unassociated content or consumption." });
+    assert.equal((await prepared.publishReply({ turnId: plain.turnId })).assistant.text, "Verified OpenCode reply.");
+    await assert.rejects(prepared.publishReply({ turnId: other.turnId }), { status: 409, code: "conversation_published_reply_changed",
+      messageCode: "assistant.conversation.publishedReplyChanged", message: "The published reply target or text changed." });
+    assert.equal((await f.storage.read("conversation", tx => tx.readTurn(other.turnId))).assistant ?? null, null, "The other target stays unanswered");
+    // A saved application operation of another response owns this one.
+    const saved = await f.storage.read("conversation", tx => tx.readTurn(receipt.turnId));
+    await f.storage.write("conversation", tx => tx.updateTurnMetadata(receipt.turnId, {
+      applicationTools: [{ id: "another-response:operation", status: "complete" }] }));
+    await assert.rejects(f.prepare(receipt), { status: 409, code: "conversation_response_other_operation",
+      messageCode: "assistant.conversation.responseOtherOperation", message: "This response already belongs to a different application operation." });
+    assert.equal(saved.metadata.runtime.publishedReplyTurnId, plain.turnId);
+    assert.equal(f.effects(), 0);
+  } finally { await f.close(); }
+});
+
+test("a prepared completed OpenCode response waits while a native response runs, and retires when its native conversation is replaced", async t => {
+  const f = await completedOpenCodeFixture(t);
+  try {
+    const receipt = await f.complete();
+    const prepared = await f.prepare(receipt);
+    await f.conversation.send({ messageId: "waiting", text: "wait" });
+    await assert.rejects(executeCompletedOpenCode(prepared), { status: 409, code: "conversation_busy",
+      messageCode: "assistant.conversation.waitForNativeResponse", message: "Wait for the native response to finish." });
+    await f.conversation.cancel();
+    await f.conversation.replace({ operationId: "renewal", expectedSegmentId: (await f.conversation.read()).segmentId,
+      reason: "renewal", briefing: "Continue from the saved history." });
+    await assert.rejects(executeCompletedOpenCode(prepared), { status: 409, code: "conversation_response_owner_changed",
+      messageCode: "assistant.conversation.responseOwnerChanged", message: "The completed response owner changed." });
+    assert.equal(f.effects(), 0, "neither refusal ran the action");
+  } finally { await f.close(); }
+});
+
 test("completed OpenCode prepared reply rechecks the original fresh account before publication", async t => {
   const value = { kind: "reply", text: "Verified OpenCode reply.", toolName: "", arguments: "" };
   const f = await completedOpenCodeFixture(t, { assistantResponses: [{ text: JSON.stringify(value) }] });
@@ -2255,4 +2390,163 @@ test("opted bound OpenCode retains supplied control through delayed monitor publ
   assert.equal(main.receipts[0].turn.messages[0].text, "tools");
   assert.equal(f.owner.turns.get(main.key).active, false);
   assert.equal(f.owner.turns.get(main.key).state, "completed");
+});
+
+test("an OpenCode conversation saved for another working directory or state directory is refused at open", async t => {
+  const root = await mkdtemp(path.join(tmpdir(), "opencode-other-directory-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const storage = createMemoryConversationStorage();
+  const connections = createAiConnectionResolver({ authorize: actor => actor, configuration: { schemaVersion: 1, registrations: {}, integrations: {
+    assistant: { provider: "ai", accountMode: "shared", scopes: [], authentication: { method: "none" }, settings: { model: "opencode/mimo-v2.5-free" } }
+  } } });
+  // An inert binding: opening never starts OpenCode.
+  const execution = { start() { assert.fail("Opening must not start OpenCode."); }, stop() { assert.fail("An inert binding has no process to stop."); } };
+  const open = async host => {
+    const runtime = createConversationRuntime({ engine: "opencode", storage, connections, authorize: () => true, host: { execution, ...host } });
+    try { return await runtime.open({ id: "conversation", configuration }); }
+    finally { await runtime.close(); }
+  };
+  const first = await mkdtemp(path.join(root, "first-"));
+  const second = await mkdtemp(path.join(root, "second-"));
+  await open({ workdir: first });
+  const saved = await storage.read("conversation", transaction => transaction.readMetadata());
+  const refusal = { messageCode: "assistant.opencode.otherWorkingDirectory",
+    message: "This OpenCode conversation belongs to another working directory or native state directory. Restore its original host configuration." };
+  await assert.rejects(open({ workdir: second }), refusal, "another working directory");
+  await assert.rejects(open({ workdir: first, stateDirectory: path.join(root, "other-state") }), refusal, "another state directory");
+  assert.deepEqual(await storage.read("conversation", transaction => transaction.readMetadata()), saved, "The saved binding is kept");
+  await open({ workdir: first });
+});
+
+/** Sends a first turn, closes its runtime, changes the saved binding and opens the conversation in a new runtime. */
+async function reopenedWithBinding(f, change) {
+  await f.conversation.send(input);
+  await f.conversation.wait();
+  await f.first.close();
+  const saved = await f.binding();
+  await f.writeBinding(change);
+  const changed = await f.binding();
+  const conversation = await f.runtime().open({ id: "conversation" });
+  return { saved, changed, conversation };
+}
+
+const promptsSent = async f => (await f.trace()).filter(row => row.url?.endsWith("/prompt_async")).length;
+
+test("OpenCode refuses a saved conversation in the earlier private history layout or another native history store", async t => {
+  const earlier = await fixture(t);
+  const layout = await reopenedWithBinding(earlier, binding => ({ ...binding, databasePath: undefined }));
+  await assert.rejects(layout.conversation.send({ messageId: "second", text: "Again" }), {
+    message: "This OpenCode conversation uses the earlier private native history layout. Run the offline native-history upgrade before continuing; no history was changed."
+  });
+  assert.deepEqual(await earlier.binding(), layout.changed, "No history or binding was changed");
+  assert.equal(await promptsSent(earlier), 1);
+
+  const other = await fixture(t);
+  const store = await reopenedWithBinding(other, binding => ({ ...binding, databasePath: path.join(other.directory, "other", "opencode.db") }));
+  await assert.rejects(store.conversation.send({ messageId: "second", text: "Again" }), {
+    messageCode: "assistant.opencode.otherHistoryStore",
+    message: "This OpenCode conversation belongs to another native history store. Restore its original host configuration."
+  });
+  assert.equal((await other.binding()).databasePath, store.changed.databasePath, "The saved store is kept");
+  assert.equal(await promptsSent(other), 1);
+});
+
+test("OpenCode refuses to remove a recorded process directory that does not belong to this host", async t => {
+  const execution = createLocalConversationExecution();
+  t.after(() => execution.close());
+  const stopped = [];
+  // The recorded execution is gone (its scope is empty), so only its directory is left to clean up.
+  const f = await fixture(t, { execution: { start: execution.start,
+    stop: (id, options) => id === "recorded" ? (stopped.push(id), { scopeEmpty: true }) : execution.stop(id, options) } });
+  await f.conversation.send(input);
+  await f.conversation.wait();
+  await f.first.close();
+  const saved = await f.binding();
+  const driver = createOpenCodeConversationDriver(f.driverOptions);
+  const refusal = { message: "OpenCode's private process directory does not belong to this host." };
+  // Outside the runtime directory, and inside it without OpenCode's process- name.
+  const foreign = path.join(f.directory, "elsewhere", "process-recorded");
+  const unnamed = path.join(saved.runtimeDirectory, "not-a-process");
+  for (const processDirectory of [foreign, unnamed]) {
+    await mkdir(processDirectory, { recursive: true });
+    const written = [];
+    const provider = await driver.open({ binding: { ...saved, executionId: "recorded", processDirectory },
+      writeBinding: async binding => { written.push(binding); }, onFailure() {} });
+    await assert.rejects(provider.run({ configuration, input: { messageId: "second", text: "Again" }, signal: new AbortController().signal,
+      beforeDispatch() { assert.fail("A refused cleanup must not dispatch."); },
+      accept() { assert.fail("A refused cleanup must not admit the message."); },
+      onMessage() {}, onEvent() {} }), refusal, processDirectory);
+    // Its own stop refuses the same directory, so the recorded execution stays for its owner to clean up.
+    await assert.rejects(provider.dispose(), refusal, processDirectory);
+    assert.ok((await stat(processDirectory)).isDirectory(), `${processDirectory} is not removed`);
+    assert.equal(written.some(binding => binding.executionId === ""), false, "The recorded execution is not released");
+  }
+  assert.ok(stopped.length >= 2);
+  assert.deepEqual([...new Set(stopped)], ["recorded"]);
+  assert.equal(await promptsSent(f), 1);
+});
+
+test("OpenCode refuses a send when its catalogue lacks the configured model or its native conversation is still working", async t => {
+  const missing = await fixture(t, { modelMissing: true });
+  await assert.rejects(missing.conversation.send(input), {
+    messageCode: "assistant.opencode.modelDefinitionUnavailable",
+    message: "OpenCode could not load the configured model definition. Check the selected integration before sending."
+  });
+  assert.equal(await promptsSent(missing), 0);
+
+  const working = await fixture(t);
+  await working.conversation.send(input);
+  await working.conversation.wait();
+  await working.markNativeBusy();
+  await assert.rejects(working.conversation.send({ messageId: "second", text: "Again" }), {
+    messageCode: "assistant.opencode.nativeStillWorking",
+    message: "The native OpenCode conversation is still working. Stop or inspect it before sending another message."
+  });
+  assert.equal(await promptsSent(working), 1);
+});
+
+test("OpenCode refuses a saved conversation its native store answers with another conversation", async t => {
+  const f = await fixture(t, { sessionAnswersAnother: true });
+  const { conversation, saved } = await reopenedWithBinding(f, binding => binding);
+  await assert.rejects(conversation.send({ messageId: "second", text: "Again" }), {
+    messageCode: "assistant.opencode.savedConversationUnavailable",
+    message: "The saved OpenCode conversation is unavailable. Restore its native history before continuing."
+  });
+  assert.equal((await f.binding()).sessionId, saved.sessionId, "The saved native conversation is kept");
+  assert.equal(await promptsSent(f), 1);
+});
+
+test("an OpenCode conversation with no running turn refuses a steer", async t => {
+  const f = await fixture(t);
+  await f.first.close();
+  const driver = createOpenCodeConversationDriver(f.driverOptions);
+  const provider = await driver.open({ binding: await f.binding(), writeBinding: binding => f.writeBinding(() => binding), onFailure() {} });
+  try {
+    assert.throws(() => provider.steer({ input: { messageId: "steer", text: "Steer" } }), {
+      messageCode: "assistant.opencode.noTurnToSteer", message: "OpenCode has no active turn to steer."
+    });
+  } finally { await provider.dispose(); }
+  assert.equal((await f.trace().catch(() => [])).length, 0, "No OpenCode server was started");
+});
+
+test("a steer that native history places before a final-answer recovery fails its turn without being sent again", async t => {
+  const f = await fixture(t, { holdPartialAnswer: true, earliestInput: "steer-before-recovery", assistantResponses: [{
+    content: [{ id: "reasoning-only-part", text: "The result is 42.", type: "reasoning" }], text: ""
+  }] });
+  await f.conversation.send({ messageId: "reasoning-only", text: "Run the command and tell me its result." });
+  // The reasoning-only answer starts the final-answer recovery, whose answer is held: the steer joins that recovery.
+  while ((await f.trace()).filter(row => row.url?.endsWith("/prompt_async")).length < 2) {
+    assert.equal((await f.conversation.read()).status, "working", "The turn ended before its final-answer recovery");
+    await delay(20);
+  }
+  const recovery = (await f.trace()).filter(row => row.url?.endsWith("/prompt_async"))[1];
+  assert.match(recovery.body.parts[0].text, /previous response ended without a user-facing final answer/u);
+  await f.conversation.send({ messageId: "steer", text: "steer-before-recovery", steer: true });
+  const state = await f.conversation.wait();
+  assert.equal(state.error,
+    "OpenCode could not confirm that the new input follows its final-answer recovery. The admitted message was not resent.");
+  assert.equal(state.conversationLog.at(-1).metadata.runtime.status, "failed");
+  assert.equal(await promptsSent(f), 3, "The admitted steer is not sent again");
+  assert.equal((await f.conversation.inspectDelivery({ messageId: "steer" })).status, "accepted");
+  assert.equal(await promptsSent(f), 3);
 });

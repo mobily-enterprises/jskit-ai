@@ -97,4 +97,5 @@ unnamed control.
 - Lock each fix in at the cheapest level ([Tests](sanity-checks.md#tests)):
   a state or a message in a Vitest component test, a refusal's status and code
   in a server test, a flow in the Playwright spec that already reaches that
-  screen. Then run `npm run verify`.
+  screen. Then run the focused tests of the changed files; `npm run verify`,
+  the whole run, runs once, at the end, only with the person's OK.

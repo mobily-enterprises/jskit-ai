@@ -40,7 +40,7 @@
   },
   "scripts": {
     "postinstall": "node ./scripts/patch-vuetify-loaders.mjs",
-    "test": "jskit test test/*.test.js",
+    "test": "jskit test",
     "symbols:generate": "node ./scripts/generate-symbols.mjs"
   }
 }

@@ -127,6 +127,10 @@ it as `seed` to `prepareDatabaseFromApp()`.
 - Confirm `.github/workflows/verify.yml` parses as YAML and declares only the
   `mariadb` service. GitHub reports an unparseable workflow only as a failed
   run with "no jobs were run".
+- After the first green CI runs, set the `verify` job's `timeout-minutes` to
+  about twice its measured time, so a hang fails instead of running to
+  GitHub's 360-minute default. The workflow ships without one, because no
+  value fits every application.
 
 ## Avoid
 

@@ -86,11 +86,14 @@ async function startStore(t, { env = { APP_ENV: "test" }, people = 3, stores = {
     }
   });
   const logger = recordingLogger();
+  // The routes the feature registers on runtime.http, as the router receives them.
+  const routes = [];
+  const router = { register: (method, path, route, handler) => routes.push({ ...route, method, path, handler }) };
   const started = await startTestFeatures({
     knex,
     features: [PaymentStoreFeature, billing, recorder, StorePurchasesFeature],
     requires: { storePurchases: "store-purchases.core", billing: "store-purchases.billing" },
-    inputs: { "runtime.env": env, "runtime.http": { router: { register() {} } }, "store-purchases.stores": stores },
+    inputs: { "runtime.env": env, "runtime.http": { router }, "store-purchases.stores": stores },
     logger
   });
   t.after(() => started.stop());
@@ -100,6 +103,7 @@ async function startStore(t, { env = { APP_ENV: "test" }, people = 3, stores = {
     storePurchases,
     published,
     logger,
+    routes,
     balance: async (subjectId, environment = "sandbox") => (await slot.payments.inspect({ ...MERCHANTS[environment], subjectId })).balance,
     features: async (subjectId, environment = "sandbox") => (await slot.payments.inspect({ ...MERCHANTS[environment], subjectId })).features,
     payments: slot.payments,

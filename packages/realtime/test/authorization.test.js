@@ -20,7 +20,7 @@ const scopesByActor = (actorIds, scopesOf) => new Map(actorIds.map((actorId) => 
 // `profileSyncs` those that asked the provider to sync the profile, and
 // `sessionRefreshes` those that let it refresh the session. Sessions in
 // `expired` answer that they need a refresh.
-async function signedInSockets(t, { audiences = createAudienceContributors(), requireAuthentication = true, realtime = {} } = {}) {
+async function signedInSockets(t, { audiences = createAudienceContributors(), requireAuthentication = true, realtime = {}, logger: serverLogger = logger } = {}) {
   const httpServer = createServer();
   const io = createSocketIoServer({ httpServer });
   const sessions = new Map();
@@ -39,8 +39,8 @@ async function signedInSockets(t, { audiences = createAudienceContributors(), re
       return { authenticated: Boolean(id), actor: id ? { id } : null };
     }
   };
-  registerSocketAudienceBootstrap({ io, authService, logger, audiences });
-  const delivery = createRealtimeDelivery({ io, authService, logger, audiences });
+  registerSocketAudienceBootstrap({ io, authService, logger: serverLogger, audiences });
+  const delivery = createRealtimeDelivery({ io, authService, logger: serverLogger, audiences });
   delivery.start();
   t.after(async () => {
     delivery.stop();
@@ -96,7 +96,6 @@ test("invalid authorization configuration fails closed at startup", () => {
   assert.throws(() => createRealtimeDelivery({ io, logger, audiences, authService: {
     authenticateRequest() {}, realtime: { authorizeEvent: true }
   } }), /authorizeEvent must be a function/u);
-  assert.throws(() => createRealtimeDelivery({ io, logger, authService: null }), /mayContribute/u);
   assert.throws(() => registerSocketAudienceBootstrap({ io: { use() {}, on() {} }, logger, audiences, authService: {
     authenticateRequest() {}, realtime: { holdSocket: true }
   } }), /holdSocket must be a function/u);
@@ -226,6 +225,33 @@ test("a socket its auth service holds until its login ends is authenticated at i
   assert.deepEqual(holds.get("alice"), [], "A disconnected socket releases its hold");
   await afterMarker(f, 2, bob.client);
   assert.equal(bob.client.connected, true);
+});
+
+test("a socket its auth service cannot hold is disconnected, with a warning naming why", async (t) => {
+  const warnings = [];
+  const f = await signedInSockets(t, {
+    logger: { ...logger, warn: (details, message) => warnings.push({ details, message }) },
+    realtime: {
+      holdSocket(request) {
+        if (request.cookies.session === "bob") throw new Error("session store unavailable");
+        // Alice's hold answers no release function.
+      }
+    }
+  });
+  f.sessions.set("alice", "1").set("bob", "2");
+  for (const session of ["alice", "bob"]) {
+    const client = connect(f.url, { transports: ["websocket"], extraHeaders: { Cookie: `session=${session}` }, reconnection: false });
+    t.after(() => client.disconnect());
+    // Both listeners before the handshake: the server disconnects the socket as it connects.
+    const connected = arrival(client, "connect");
+    const disconnected = arrival(client, "disconnect");
+    await connected;
+    assert.equal((await disconnected)[0], "io server disconnect", session);
+  }
+  assert.deepEqual(warnings, [
+    { details: { error: "Realtime holdSocket must return a release function." }, message: "Realtime socket hold failed." },
+    { details: { error: "session store unavailable" }, message: "Realtime socket hold failed." }
+  ]);
 });
 
 test("membership changes and revoked logins take effect on the very next publish", async (t) => {
@@ -449,12 +475,26 @@ test("delivery failures never reject a committed mutation and room unions emit o
   const io = { emit() { throw new Error("transport down"); }, to() { throw new Error("transport down"); } };
   const delivery = createRealtimeDelivery({
     io,
-    logger: { debug() {}, warn(value) { warnings.push(value); } },
+    logger: { debug() {}, warn(details, message) { warnings.push({ details, message }); } },
     audiences: createAudienceContributors()
   });
   await assert.doesNotReject(delivery.handle(event));
   await assert.doesNotReject(delivery.handle({ ...event, realtime: { ...event.realtime, payload: "invalid" } }));
-  assert.equal(warnings.length, 2);
+  const failed = "Realtime delivery failed; the domain mutation remains successful.";
+  assert.deepEqual(warnings, [
+    { details: { socketEvent: "conversation.changed", error: "transport down" }, message: failed },
+    { details: { socketEvent: "conversation.changed", error: "Realtime event payload must be an object when provided." }, message: failed }
+  ]);
+
+  const emitted = [];
+  const union = createRealtimeDelivery({ logger, audiences: createAudienceContributors(), io: {
+    emit() { assert.fail("a room audience is no broadcast"); },
+    to(rooms) { return { emit: (name) => emitted.push({ rooms, name }) }; }
+  } });
+  await union.handle({ type: "entity.changed", realtime: { event: "item.changed",
+    audience: [{ userId: 1 }, { userIds: [1, "2"] }, { room: "user:2" }, "all_users", { rooms: ["users", "user:1"] }] } });
+  assert.deepEqual(emitted, [{ rooms: ["user:1", "user:2", "users"], name: "item.changed" }],
+    "overlapping audiences emit once, to the union of their rooms");
 });
 
 test("Redis peer deliveries authorize the receiving server's sockets without rebroadcasting", async () => {

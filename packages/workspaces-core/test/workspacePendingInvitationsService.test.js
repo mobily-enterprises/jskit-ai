@@ -2,9 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { encodeInviteTokenHash } from "@jskit-ai/auth-core/shared/inviteTokens";
 import { returnJsonApiData } from "@jskit-ai/http-runtime/shared";
+import { validateSchemaPayload } from "@jskit-ai/kernel/shared/validators";
 import { createService } from "../src/server/workspacePendingInvitations/workspacePendingInvitationsService.js";
 import { noInviteAcceptanceParticipant } from "../src/server/workspacePendingInvitations/noInviteAcceptanceParticipant.js";
 import { createWorkspaceRoleCatalog } from "../src/shared/roles.js";
+import { workspacePendingInvitationsContract } from "../src/shared/resources/workspacePendingInvitationsResource.js";
 
 function createFixture({
   pendingInvitesByEmail = [],
@@ -240,6 +242,38 @@ test("resolveInviteByToken reports expired and missing invitations as terminal s
   assert.deepEqual(calls.acceptCalls, []);
 });
 
+// The invitation link's route answers resolveInviteByToken through its output schema: each status the service answers,
+// a declined invitation's included, is one that schema accepts.
+test("resolveInviteByToken answers a declined invitation in a shape the resolve route's output schema accepts", async () => {
+  const tokenHash = "d".repeat(64);
+  const token = encodeInviteTokenHash(tokenHash);
+  const { service } = createFixture({
+    resolvedInviteByTokenHash: {
+      [tokenHash]: {
+        id: "49",
+        workspaceId: "8",
+        workspaceSlug: "acme",
+        workspaceName: "Acme",
+        workspaceAvatarUrl: "",
+        email: "invitee@example.com",
+        roleSid: "member",
+        status: "declined",
+        tokenHash,
+        expiresAt: "2030-01-01T00:00:00.000Z"
+      }
+    }
+  });
+
+  const resolved = (await service.resolveInviteByToken(token)).value;
+
+  assert.equal(resolved.status, "declined");
+  const validated = validateSchemaPayload(workspacePendingInvitationsContract.operations.resolve.output, resolved, {
+    phase: "output",
+    context: "workspacePendingInvitations.resolve.output"
+  });
+  assert.deepEqual(validated, resolved);
+});
+
 test("resolveInviteContextForAuth returns invite context for matching registration emails", async () => {
   const tokenHash = "1".repeat(64);
   const encodedToken = encodeInviteTokenHash(tokenHash);
@@ -311,8 +345,9 @@ test("acceptInviteByToken accepts opaque invite token and resolves invite by dec
     token: encodedToken
   });
 
-  assert.deepEqual(calls.tokenHashCalls, [tokenHash, tokenHash]);
-  assert.equal(calls.upsertCalls.length, 1);
+  assert.deepEqual(calls.upsertCalls, [
+    { workspaceId: 1, userId: 7, payload: { roleSid: "member", status: "active", acceptedInviteId: "44" } }
+  ]);
   assert.deepEqual(calls.acceptCalls, [44]);
   assert.deepEqual(calls.declineCalls, []);
   assert.equal(response.decision, "accepted");

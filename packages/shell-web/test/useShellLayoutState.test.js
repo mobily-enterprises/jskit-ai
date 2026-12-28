@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { reactive } from "vue";
 import { createPinia } from "pinia";
+import { routeLocationKey } from "vue-router";
+import { useShellLayoutState } from "../src/client/composables/useShellLayoutState.js";
+import { SHELL_WEB_PLACEMENT_RUNTIME_KEY } from "../src/client/placement/inject.js";
+import { mountComposable } from "./support/mountComposable.js";
 import {
   SHELL_LAYOUT_DRAWER_DEFAULT_OPEN_STORAGE_KEY,
   readDrawerDefaultOpenPreference,
@@ -102,4 +107,45 @@ test("shell layout store opens with the app's drawer default until the person ch
   const plain = useShellLayoutStore(createPinia());
   plain.useAppDrawerDefault(true, { storage: createStorage() });
   assert.equal(plain.drawerOpen, true);
+});
+
+function mountLayoutState(props, { path = "/", surfaceConfig = null } = {}) {
+  const placementRuntime = {
+    getContext: () => (surfaceConfig ? { surfaceConfig } : {}),
+    subscribe: () => () => {}
+  };
+  return mountComposable(() => useShellLayoutState(props), {
+    plugins: [createPinia()],
+    provide: [
+      [routeLocationKey, reactive({ path })],
+      [SHELL_WEB_PLACEMENT_RUNTIME_KEY, placementRuntime]
+    ]
+  });
+}
+
+test("the shell layout's surface is the explicit one, else the pathname's, else the default, else \"surface\"", () => {
+  const surfaceConfig = {
+    defaultSurfaceId: "home",
+    surfacesById: {
+      home: { id: "home", pagesRoot: "home", routeBase: "/home" },
+      app: { id: "app", pagesRoot: "w/[workspaceSlug]", routeBase: "/w/:workspaceSlug", label: "Workspace" }
+    }
+  };
+  const cases = [
+    [{ surface: " App " }, { path: "/home", surfaceConfig }, ["app", "Workspace"]],
+    [{ surface: "app", surfaceLabel: " Back office " }, { path: "/home", surfaceConfig }, ["app", "Back office"]],
+    [{}, { path: "/w/acme/contacts", surfaceConfig }, ["app", "Workspace"]],
+    [{}, { path: "/somewhere/else", surfaceConfig }, ["home", "Home"]],
+    [{ surface: "admin-console" }, { path: "/home", surfaceConfig }, ["admin-console", "Admin Console"]],
+    [{}, { path: "/home" }, ["surface", "Surface"]]
+  ];
+  for (const [props, options, expected] of cases) {
+    const { app, result } = mountLayoutState(props, options);
+    assert.deepEqual(
+      [result.resolvedSurface.value, result.resolvedSurfaceLabel.value],
+      expected,
+      `${JSON.stringify(props)} on ${options.path}`
+    );
+    app.unmount();
+  }
 });

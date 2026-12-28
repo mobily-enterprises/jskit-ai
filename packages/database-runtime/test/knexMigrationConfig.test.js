@@ -421,6 +421,27 @@ test("jskit.migrations.after names other installed JSKIT packages, beside the pa
   }
 });
 
+test("jskit.migrations.directories names a non-empty list of folders that exist inside the package", async (context) => {
+  const { appRoot } = await createAppWithPackages(context, [{ name: "@example/a-core", migrations: { directories: ["migrations"] } }]);
+  const packageJsonFile = path.join(appRoot, "node_modules", "@example", "a-core", "package.json");
+  const cases = [
+    [[], "@example/a-core package.json#jskit.migrations.directories must be a non-empty array."],
+    ["migrations", "@example/a-core package.json#jskit.migrations.directories must be a non-empty array."],
+    [[" "], "@example/a-core declares an invalid package migration directory: <empty>."],
+    [[null], "@example/a-core declares an invalid package migration directory: <empty>."],
+    [[path.join(appRoot, "migrations")], `@example/a-core declares an invalid package migration directory: ${path.join(appRoot, "migrations")}.`],
+    [[".."], "@example/a-core declares an invalid package migration directory: ..."],
+    [[`..${path.sep}b-core`], `@example/a-core declares an invalid package migration directory: ..${path.sep}b-core.`],
+    [[`migrations${path.sep}..${path.sep}..${path.sep}b-core`],
+      `@example/a-core package migration directory escapes its package root: migrations${path.sep}..${path.sep}..${path.sep}b-core.`],
+    [["migrations", "nowhere"], "@example/a-core declares a missing package migration directory: nowhere."]
+  ];
+  for (const [directories, message] of cases) {
+    await writeFile(packageJsonFile, JSON.stringify({ name: "@example/a-core", version: "1.0.0", jskit: { kind: "runtime", migrations: { directories } } }));
+    await assert.rejects(() => discoverPackageMigrationDirectories({ appRoot }), { message }, JSON.stringify(directories));
+  }
+});
+
 // An app that had its own push_devices before it installed a package that owns one: its old migration, unchanged, moves
 // to a folder `jskit.migrations.before` runs just before that package's migrations, beside a migration that renames its
 // table aside, so the package creates its own table, and a migration of the app's own then carries its rows across.

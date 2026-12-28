@@ -254,7 +254,7 @@ test("WordPress publishes sparse post/page edits and requests trash without perm
   await assert.rejects(service.invoke({ ...input, operation: "pages.get", input: { id: 42 } }), { code: "connector_response_invalid" });
   const denied = createConnectionService({ appEnv: "test", ...options, authorize: async () => { throw new Error("Denied"); } });
   const before = requests.length;
-  await assert.rejects(denied.invoke({ ...input, operation: "posts.create", input: { title: "Denied" } }));
+  await assert.rejects(denied.invoke({ ...input, operation: "posts.create", input: { title: "Denied" } }), /Denied/);
   assert.equal(requests.length, before);
 });
 
@@ -387,7 +387,7 @@ test("WooCommerce coupon writes preserve restrictions and decimal values without
   state.response.id = 43;
   await assert.rejects(service.invoke(update), { code: "connector_response_invalid" });
   state.status = 500; state.response = { message: "Uncertain write" }; count = requests.length;
-  await assert.rejects(service.invoke(create));
+  await assert.rejects(service.invoke(create), { code: "connector_provider_failed" });
   assert.equal(requests.length, count + 1);
 });
 
@@ -436,7 +436,7 @@ test("WooCommerce customer writes preserve partial addresses and reject account 
   await assert.rejects(service.invoke(update), { code: "connector_response_invalid" });
   state.status = 500; state.response = { message: "Uncertain customer creation" };
   const before = requests.length;
-  await assert.rejects(service.invoke(create));
+  await assert.rejects(service.invoke(create), { code: "connector_provider_failed" });
   assert.equal(requests.length, before + 1);
 });
 
@@ -464,7 +464,7 @@ test("WooCommerce product writes require publication choice and retain exact pri
   state.response.id = 43;
   await assert.rejects(service.invoke(update), { code: "connector_response_invalid" });
   state.status = 500; const before = requests.length;
-  await assert.rejects(service.invoke(call)); assert.equal(requests.length, before + 1);
+  await assert.rejects(service.invoke(call), { code: "connector_provider_failed" }); assert.equal(requests.length, before + 1);
 });
 
 
@@ -517,7 +517,7 @@ test("WooCommerce deletion requires explicit permanence and retains reassignment
     state.response = { ...record, id: 43 };
     await assert.rejects(service.invoke(call), { code: "connector_response_invalid" });
     state.status = 500; const count = requests.length;
-    await assert.rejects(service.invoke(call)); assert.equal(requests.length, count + 1);
+    await assert.rejects(service.invoke(call), { code: "connector_provider_failed" }); assert.equal(requests.length, count + 1);
     state.status = 200;
   }
 });
@@ -545,7 +545,7 @@ test("WooCommerce creates a variable parent and explicitly selected variation wi
   }
   assert.equal(requests.length, count);
   state.status = 500;
-  await assert.rejects(service.invoke(call)); assert.equal(requests.length, count + 1);
+  await assert.rejects(service.invoke(call), { code: "connector_provider_failed" }); assert.equal(requests.length, count + 1);
 });
 
 
@@ -564,7 +564,7 @@ test("WooCommerce order creation preserves chosen customer and variations withou
   }
   assert.equal(requests.length, count);
   state.status = 500;
-  await assert.rejects(service.invoke(call)); assert.equal(requests.length, count + 1);
+  await assert.rejects(service.invoke(call), { code: "connector_provider_failed" }); assert.equal(requests.length, count + 1);
   state.status = 200; state.response = { id: 42 };
   await assert.rejects(service.invoke(call), { code: "connector_response_invalid" });
 });
@@ -654,7 +654,7 @@ test("WooCommerce refunds require deliberate payment/restock choices and never r
   }
   assert.equal(requests.length, count);
   state.status = 500;
-  await assert.rejects(service.invoke(call)); assert.equal(requests.length, count + 1);
+  await assert.rejects(service.invoke(call), { code: "connector_provider_failed" }); assert.equal(requests.length, count + 1);
   state.status = 200; state.response = { ...record, id: 72 };
   await assert.rejects(service.invoke({ ...input, operation: "refunds.get", input: { order_id: 42, id: 71 } }), { code: "connector_response_invalid" });
 });

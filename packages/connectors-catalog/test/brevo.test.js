@@ -5,12 +5,8 @@ import { createConnectionService } from "../../connectors-core/src/server/index.
 import { createFileConnectionStore, createCredentialProtection } from "../../connectors-core/src/server/fileStorage.js";
 import { brevoProvider } from "../src/server/brevo.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { refusedFor } from "./support/refusals.js";
 
-// A refusal of the input naming exactly these fields, so each invalid case proves its own rule.
-const refusedFor = (fields, message) => error => {
-  assert.equal(error.code, "connector_input_invalid"); assert.deepEqual(Object.keys(error.fieldErrors), fields);
-  if (message) assert.equal(error.fieldErrors[fields[0]], message); return true;
-};
 
 test("Brevo explicitly sends messages and campaigns, manages contacts and retains DNS and delivery state", async t => {
   const directory = await makeTestDirectory("brevo-repair-"); t.after(() => rm(directory, { recursive: true, force: true }));
@@ -61,18 +57,20 @@ test("Brevo explicitly sends messages and campaigns, manages contacts and retain
     assert.deepEqual(await invoke(operation), state.response); assert.equal(requests.at(-1).url.pathname, `/v3/${endpoint}`);
   }
   const before = requests.length;
-  for (const [operation, input] of [["email.send", { ...email, to: [] }], ["email.send", { sender, to: email.to }],
-    ["sms.send", { sender: "Test", recipient: "61400000000", type: "transactional", content: "Hi", templateId: 2 }],
-    ["contacts.update", { resource: "customer@example.test" }], ["domains.get", { resource: "https://evil.test/" }],
-    ["campaigns.create", { name: "Missing audience", sender, subject: "Test", htmlContent: "Hi", recipients: { listIds: [] } }],
-    ["events.create", { event_name: "bad name", identifiers: {} }]
-  ]) await assert.rejects(invoke(operation, input));
+  for (const [operation, input, fields, message] of [["email.send", { ...email, to: [] }, ["to"]], ["email.send", { sender, to: email.to }, []],
+    ["sms.send", { sender: "Test", recipient: "61400000000", type: "transactional", content: "Hi", templateId: 2 }, [], "Choose SMS content or a template, not both."],
+    ["contacts.update", { resource: "customer@example.test" }, []], ["domains.get", { resource: "https://evil.test/" }, ["resource"]],
+    ["campaigns.create", { name: "Missing audience", sender, subject: "Test", htmlContent: "Hi", recipients: { listIds: [] } }, ["recipients.listIds"]],
+    ["events.create", { event_name: "bad name", identifiers: {} }, ["event_name", "identifiers.email_id"]]
+  ]) await assert.rejects(invoke(operation, input), refusedFor(fields, message));
   await assert.rejects(invoke("sms.send", { sender: "Too-long-name", recipient: "61400000000", type: "transactional", content: "Hi" }),
     refusedFor(["sender"], "Use 1–11 letters/digits or 12–15 digits for the SMS sender."));
   await assert.rejects(invoke("sms.send", { sender: "Test", recipient: "bad", type: "transactional", content: "Hi" }), refusedFor(["recipient"]));
-  state.deny = true; await assert.rejects(invoke("campaigns.sendNow", { resource: 7 })); state.deny = false; assert.equal(requests.length, before);
+  state.deny = true; await assert.rejects(invoke("campaigns.sendNow", { resource: 7 }), { message: "denied" }); state.deny = false; assert.equal(requests.length, before);
   state.response = { message: "accepted without ID" }; await assert.rejects(invoke("email.send", email), { code: "connector_response_invalid" });
-  for (const status of [400, 403, 429]) { state.status = status; await assert.rejects(invoke("email.send", email)); }
-  state.status = 200; state.fail = true; const uncertain = requests.length; await assert.rejects(invoke("email.send", email));
+  for (const [status, code] of [[400, "connector_provider_failed"], [403, "connector_permission_denied"], [429, "connector_rate_limited"]]) {
+    state.status = status; await assert.rejects(invoke("email.send", email), { code });
+  }
+  state.status = 200; state.fail = true; const uncertain = requests.length; await assert.rejects(invoke("email.send", email), { code: "connector_provider_failed" });
   assert.equal(requests.length, uncertain + 1);
 });

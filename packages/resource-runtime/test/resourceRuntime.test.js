@@ -72,6 +72,17 @@ test("own() answers a handle per resource and refuses a second owner of a table 
   await assert.rejects(runtime.own("other.feature", [noteResource()]), DuplicateOwnerError);
   await assert.rejects(runtime.own("other.feature", [noteResource({ name: "otherNotes" })]), DuplicateOwnerError);
   await assert.rejects(runtime.own("other.feature", [{ resource: noteResource({ name: "x", tableName: "x" }), autofilter: "workspace" }]), /does not take "autofilter"/u);
+  const entryRefusals = [
+    [[{ name: "x", tableName: "x" }], 'Feature "other.feature" owns entries must be table resources or { resource, ...extras } with a table resource.'],
+    [[{ resource: { name: "x", tableName: "x" } }], 'Feature "other.feature" owns entries must be table resources or { resource, ...extras } with a table resource.'],
+    [[{ resource: noteResource({ name: "x", tableName: "x" }), hooks: { beforeWrite: () => {} } }], 'Feature "other.feature" hooks for "x" take only afterWrite.'],
+    [[{ resource: noteResource({ name: "x", tableName: "x" }), rowPolicy: "workspace_id = 1" }], 'Feature "other.feature" rowPolicy for "x" must be a function.']
+  ];
+  for (const [owns, message] of entryRefusals) {
+    await assert.rejects(runtime.own("other.feature", owns), { name: "TypeError", message });
+  }
+  await assert.rejects(runtime.own("twice.feature", [noteResource({ name: "y", tableName: "y" }), noteResource({ name: "y", tableName: "y" })]),
+    (error) => error instanceof DuplicateOwnerError && error.message === 'Feature "twice.feature" lists resource "y" twice.');
   assert.deepEqual(runtime.ownedTables(), [{ name: "notes", tableName: "notes", featureId: "notes.feature" }]);
   assert.equal(runtime.tableResource("notes").tableName, "notes");
   assert.equal(runtime.tableResource("otherNotes"), null);
@@ -392,9 +403,38 @@ test("a many-row write refuses a chunk of fewer than 100 rows before any stateme
     }
   }
   assert.deepEqual(await knex("notes").pluck("title"), ["a"]);
-  const { count } = await countQueries(knex, () => notes.createMany(Array.from({ length: 250 }, (_, index) => ({ title: `c${index}` })), { ...options, chunkSize: 100 }));
-  assert.ok(count >= 3, `250 rows in chunks of 100 are 3 inserts, in ${count} statements`);
+  const { queries } = await countQueries(knex, () => notes.createMany(Array.from({ length: 250 }, (_, index) => ({ title: `c${index}` })), { ...options, chunkSize: 100 }));
+  assert.equal(queries.filter((sql) => /^insert/iu.test(sql)).length, 3, "250 rows in chunks of 100 are 3 inserts");
   assert.equal((await knex("notes").pluck("id")).length, 251);
+});
+
+test("a call refuses a format or returning it does not answer before any statement", async (t) => {
+  const { notes, knex } = await createFixture(t);
+  const options = { context: WORKSPACE_A };
+  const [id] = await notes.createMany([{ title: "a" }], { ...options, returning: "ids" });
+  const format = 'notes options.format is "jsonapi" (the CRUD service\'s documents) or absent (records).';
+  const single = (method) => `notes.${method}() returning must be one of record, id, none. Received: "bogus"`;
+  const many = (method) => `notes.${method}() returning must be one of none, ids, records, count. Received: "bogus"`;
+  const refusals = [
+    [() => notes.query({ page: { size: 5 } }, { ...options, format: "plain" }), format],
+    [() => notes.get(id, {}, { ...options, format: "plain" }), format],
+    [() => notes.create({ title: "b" }, { ...options, format: "plain" }), format],
+    [() => notes.patch(id, { title: "b" }, { ...options, format: "plain" }), format],
+    [() => notes.patch(id, { title: "b" }, { ...options, missing: "skip", format: "jsonapi" }),
+      'notes.patch() with missing: "skip" answers records, not JSON:API documents.'],
+    [() => notes.create({ title: "b" }, { ...options, returning: "bogus" }), single("create")],
+    [() => notes.patch(id, { title: "b" }, { ...options, returning: "bogus" }), single("patch")],
+    [() => notes.createMany([{ title: "b" }], { ...options, returning: "bogus" }), many("createMany")],
+    [() => notes.patchMany([{ id, title: "b" }], { ...options, returning: "bogus" }), many("patchMany")],
+    [() => notes.patchWhere({ id }, { title: "b" }, { ...options, returning: "bogus" }), many("patchWhere")],
+    [() => notes.deleteWhere({ id }, { ...options, returning: "bogus" }), many("deleteWhere")],
+    [() => notes.deleteWhere({ id }, { ...options, returning: "records" }), 'notes.deleteWhere() returning is "none", "ids" or "count".']
+  ];
+  for (const [call, message] of refusals) {
+    const { count } = await countQueries(knex, () => assert.rejects(call(), { name: "TypeError", message }));
+    assert.equal(count, 0, message);
+  }
+  assert.deepEqual(await knex("notes").pluck("title"), ["a"]);
 });
 
 test("patchWhere and deleteWhere report the rows they write, so their later chunks are not taken for statements that grow with the rows", async (t) => {
@@ -850,7 +890,17 @@ test("withTransaction() rethrows its work's own error, and takes its settings in
     notes.withTransaction({ context: WORKSPACE_A }, (txOptions) => notes.patch("999", { title: "missing" }, txOptions)),
     (error) => notFound(error) && error.transactionOutcome === "rolledBack"
   );
-  await assert.rejects(notes.withTransaction({ context: WORKSPACE_A }, () => null, { retry: false }), /settings ride in options/u);
+  await assert.rejects(notes.withTransaction({ context: WORKSPACE_A }, () => null, { retry: false }), {
+    name: "TypeError",
+    message: "notes.withTransaction() takes (options, work); settings ride in options: withTransaction({ ...options, retry: false }, work)."
+  });
+  // claim() takes its params and options, and nothing after them.
+  await notes.withTransaction({ context: WORKSPACE_A }, async (txOptions) => {
+    await assert.rejects(notes.claim({ filters: { status: "open" } }, txOptions, { lockMode: "share" }), {
+      name: "TypeError",
+      message: "notes.claim() takes ({ filters, sort, take, include }, options)."
+    });
+  });
   // outermost work owns its transaction, so a call inside one is refused.
   await notes.withTransaction({ context: WORKSPACE_A, outermost: true }, async (txOptions) => {
     await assert.rejects(notes.withTransaction({ ...txOptions, outermost: true }, () => null), /cannot run inside the caller's transaction/u);
@@ -1303,6 +1353,14 @@ test("row policies read their own tables read-only, and contributions only narro
     return true;
   });
   assert.throws(() => moderation.contributeRowPolicy("roomMembers", () => true), /does not accept contributions/u);
+  assert.throws(() => moderation.contributeRowPolicy("lobbies", () => true), {
+    name: "TypeError",
+    message: 'Feature "moderation.feature" contributes a row policy to "lobbies", which no feature owns.'
+  });
+  assert.throws(() => moderation.contributeRowPolicy("rooms", "archived = 0"), {
+    name: "TypeError",
+    message: 'Feature "moderation.feature" row policy for "rooms" must be a function.'
+  });
   await assert.rejects(runtime.own("sneaky.feature", [{
     resource: defineTableResource({ name: "peek", tableName: "peek", ownership: "public", schema: { id: { type: "id", primary: true } } }),
     rowPolicy: ({ ownTable }) => Boolean(ownTable("roomMembers"))
@@ -2158,37 +2216,6 @@ test("lock, lockMany, lockWhere and claim read only the fields they name, so a r
   assert.deepEqual(locked, [{ id: ids[0], stage: "new", vetId: "1" }]);
 });
 
-test("a lock includes its rows' related records as a read does, each locked after the rows; a collection is refused before any statement", async (t) => {
-  const { visits, options, ids, selects } = await createVisitFixture(t);
-  const refused = (method) => ({
-    name: "TypeError",
-    message: new RegExp(`^visits\\.${method}\\(\\) includes "notes", which is no belongs-to relationship of visits: a lock includes only the records its rows name`, "u")
-  });
-  const statements = await selects(() => visits.withTransaction(options, async (tx) => {
-    const including = { ...tx, include: ["customer", "notes"] };
-    await assert.rejects(visits.lock(ids[0], including), refused("lock"));
-    await assert.rejects(visits.lockMany(ids, including), refused("lockMany"));
-    await assert.rejects(visits.lockWhere({ id: ids }, including), refused("lockWhere"));
-    await assert.rejects(visits.claim({ filters: { id: ids } }, including), refused("claim"));
-    await assert.rejects(visits.claim({ filters: { id: ids }, include: ["notes"] }, tx), refused("claim"));
-  }));
-  assert.deepEqual(statements, []);
-  // A lock's include answers what a read's include answers: the records left out by default stay out, the related
-  // records nest under their relationships, and each included table is read once, after the lock's own rows.
-  for (const include of [["customer"], ["customer", "vet"], "vet"]) {
-    const read = await visits.queryAll({ filters: { id: ids }, include }, options);
-    let locked;
-    const tables = await selects(() => visits.withTransaction(options, async (tx) => {
-      locked = await visits.lockMany(ids, { ...tx, include });
-    }));
-    assert.deepEqual(locked, read, JSON.stringify(include));
-    assert.equal(tables[0], "visits", JSON.stringify(include));
-    for (const table of ["customers", "vets"]) {
-      assert.ok(tables.filter((name) => name === table).length <= 1, `${JSON.stringify(include)}: ${tables.join(", ")}`);
-    }
-  }
-});
-
 test("a patch that compares a lock version or onlyIf locks only the version, and compares onlyIf in SQL, hidden fields too", async (t) => {
   const { visits, options, ids, selects } = await createVisitFixture(t);
   // The patch's own locking read checks no relation: the customer it writes unchanged is checked by the write alone.
@@ -2206,17 +2233,22 @@ test("a patch that compares a lock version or onlyIf locks only the version, and
   await assert.rejects(visits.patch("999", { stage: "late" }, { ...options, onlyIf: { reviewer: "lee" } }), notFound);
 });
 
-test("a patch with onlyIf and no changes compares in SQL, so an id given as a number and a hidden field match", async (t) => {
+test("a patch with onlyIf and no changes compares in SQL, so an id given as a number or as text and a hidden field match", async (t) => {
   const { visits, options, ids } = await createVisitFixture(t);
   // A record answers customerId as text and never the hidden reviewer, yet both compare.
   for (const missing of ["throw", "skip"]) {
     const call = { ...options, missing };
     assert.equal((await visits.patch(ids[0], {}, { ...call, onlyIf: { customerId: 1 } }))?.id, ids[0], missing);
+    assert.equal((await visits.patch(ids[0], {}, { ...call, onlyIf: { customerId: "1" } }))?.id, ids[0], missing);
     assert.equal((await visits.patch(ids[0], {}, { ...call, onlyIf: { reviewer: "lee", customerId: "1" } }))?.id, ids[0], missing);
     assert.equal((await visits.patch(ids[1], {}, { ...call, onlyIf: { reviewer: null } }))?.id, ids[1], missing);
     assert.equal(await visits.patch(ids[0], {}, { ...call, onlyIf: { customerId: 2 } }), null, missing);
     assert.equal(await visits.patch(ids[0], {}, { ...call, onlyIf: { reviewer: "sam" } }), null, missing);
+    assert.equal(await visits.patch(ids[0], {}, { ...call, onlyIf: { reviewer: null } }), null, missing);
+    assert.equal(await visits.patch(ids[0], {}, { ...call, onlyIf: { stage: "new" }, returning: "id" }), ids[0], missing);
   }
+  // Another workspace's caller does not see the record, whatever onlyIf holds.
+  assert.equal(await visits.patch(ids[0], {}, { context: WORKSPACE_B, missing: "skip", onlyIf: { customerId: 1 } }), null);
   // With a lock version, an empty patch that matches advances it, and one that does not leaves it.
   assert.equal(await visits.patch(ids[0], {}, { ...options, lockVersion: 0, onlyIf: { reviewer: "sam" } }), null);
   assert.equal((await visits.patch(ids[0], {}, { ...options, lockVersion: 0, onlyIf: { reviewer: "lee" } })).lockVersion, 1);

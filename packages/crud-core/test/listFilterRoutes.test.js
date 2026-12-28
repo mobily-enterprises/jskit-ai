@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { after, before, test } from "node:test";
 import Fastify from "fastify";
 import { createPackageTestKnex, startTestFeatures } from "@jskit-ai/resource-runtime/test";
 import { defineTableResource } from "@jskit-ai/resource-core/shared/tableResource";
@@ -20,6 +20,8 @@ const orders = defineTableResource({
     arrivedAt: { type: "dateTime", storage: { column: "arrived_at" } },
     total: { type: "number" },
     customerId: { type: "id", nullable: true, storage: { column: "customer_id" } },
+    rush: { type: "boolean", defaultTo: false },
+    status: { type: "string", required: true },
     // A day held as text ("2026-03-05"), the same on every database, which only a custom apply filters.
     dueOn: { type: "string", nullable: true, storage: { column: "due_on" } }
   }
@@ -27,24 +29,65 @@ const orders = defineTableResource({
 
 // Each arrives at noon UTC, well inside its day in any time zone.
 const ORDERS = Object.freeze([
-  { reference: "A", arrivedAt: "2026-02-27T12:00:00.000Z", total: 5, customerId: "1", dueOn: "2026-02-28" },
-  { reference: "B", arrivedAt: "2026-03-02T12:00:00.000Z", total: 10, customerId: "2", dueOn: "2026-03-05" },
-  { reference: "C", arrivedAt: "2026-03-15T12:00:00.000Z", total: 20, customerId: "3", dueOn: "2026-03-20" },
-  { reference: "D", arrivedAt: "2026-03-30T12:00:00.000Z", total: 30, customerId: "1", dueOn: "2026-03-31" },
-  { reference: "E", arrivedAt: "2026-04-03T12:00:00.000Z", total: 40, customerId: null, dueOn: null }
+  { reference: "A", arrivedAt: "2026-02-27T12:00:00.000Z", total: 5, customerId: "1", dueOn: "2026-02-28", rush: true, status: "open" },
+  { reference: "B", arrivedAt: "2026-03-02T12:00:00.000Z", total: 10, customerId: "2", dueOn: "2026-03-05", rush: false, status: "shipped" },
+  { reference: "C", arrivedAt: "2026-03-15T12:00:00.000Z", total: 20, customerId: "3", dueOn: "2026-03-20", rush: true, status: "cancelled" },
+  { reference: "D", arrivedAt: "2026-03-30T12:00:00.000Z", total: 30, customerId: "1", dueOn: "2026-03-31", rush: false, status: "open" },
+  { reference: "E", arrivedAt: "2026-04-03T12:00:00.000Z", total: 40, customerId: null, dueOn: null, rush: false, status: "shipped" }
 ]);
+
+const STATUSES = Object.freeze([
+  { value: "open", label: "Open" },
+  { value: "shipped", label: "Shipped" },
+  { value: "cancelled", label: "Cancelled" }
+]);
+
+// Every test's filters, on one orders list. arrival and arrivedOn filter the arrivedAt field, customer and hasCustomer
+// customerId, and statuses status; due, dueBy and spend have custom applies, which record the value each receives
+// (the filter's parsed value, as applyQuery hands it) in `received`.
+const received = [];
+const FILTERS = Object.freeze({
+  arrival: { type: "dateRange", label: "Arrival" },
+  arrivedOn: { type: "date", label: "Arrived on" },
+  total: { type: "numberRange", label: "Total" },
+  due: { type: "dateRange", label: "Due" },
+  dueBy: { type: "date", label: "Due by" },
+  spend: { type: "numberRange", label: "Spend" },
+  customer: { type: "recordIdMany", label: "Customer" },
+  rush: { type: "flag", label: "Rush" },
+  status: { type: "enum", label: "Status", options: STATUSES },
+  statuses: { type: "enumMany", label: "Statuses", options: STATUSES },
+  hasCustomer: { type: "presence", label: "Has a customer" }
+});
+const COLUMNS = Object.freeze({ arrival: "arrivedAt", arrivedOn: "arrivedAt", customer: "customerId", statuses: "status", hasCustomer: "customerId" });
+const APPLY = Object.freeze({
+  // A default date filter compares dateTime instants, so the due day, held as text, is compared by custom applies.
+  due(queryBuilder, value) {
+    received.push(["due", value]);
+    if (value.from) queryBuilder.where("due_on", ">=", value.from);
+    if (value.to) queryBuilder.where("due_on", "<=", value.to);
+  },
+  // Due on or before the day, where a default date filter takes only that day.
+  dueBy(queryBuilder, value) {
+    received.push(["dueBy", value]);
+    queryBuilder.where("due_on", "<=", value);
+  },
+  spend(queryBuilder, value) {
+    received.push(["spend", value]);
+    if (value.min != null) queryBuilder.where("total", ">=", value.min);
+    if (value.max != null) queryBuilder.where("total", "<=", value.max);
+  }
+});
 
 /**
  * An orders list served as an application serves one with structured filters: the filter contract's validator at the
  * route and action, its search schema on the orders table, and its toJsonRestQuery in the service's list, over Fastify.
- * @param {import("node:test").TestContext} t
- * @param {object} definitions The list filters.
- * @param {Record<string, string>} columns Each filter's field, when it is not the filter's own key.
- * @param {Record<string, Function>} [apply] The filters with a custom apply.
+ * Started and seeded once for the file: every test only reads it.
+ * @param {{ after(cleanup: () => unknown): unknown }} t
  */
-async function ordersApp(t, definitions, columns, apply = {}) {
+async function ordersApp(t) {
   const knex = await createPackageTestKnex(t, { environment: process.env });
-  const filters = createCrudListFilterContract(definitions, { columns, apply });
+  const filters = createCrudListFilterContract(FILTERS, { columns: COLUMNS, apply: APPLY });
   const router = createRouter();
   const started = await startTestFeatures({
     knex,
@@ -87,14 +130,16 @@ async function ordersApp(t, definitions, columns, apply = {}) {
   };
 }
 
-test("a date range or number range list filter sent over HTTP answers exactly the rows inside it", async (t) => {
-  // arrival and arrivedOn are mapped to the arrivedAt field; total filters its own field.
-  const list = await ordersApp(t, {
-    arrival: { type: "dateRange", label: "Arrival" },
-    arrivedOn: { type: "date", label: "Arrived on" },
-    total: { type: "numberRange", label: "Total" }
-  }, { arrival: "arrivedAt", arrivedOn: "arrivedAt" });
+let list;
+const cleanups = [];
+before(async () => {
+  list = await ordersApp({ after: (cleanup) => cleanups.push(cleanup) });
+});
+after(async () => {
+  for (const cleanup of cleanups.reverse()) await cleanup();
+});
 
+test("a date range or number range list filter sent over HTTP answers exactly the rows inside it", async () => {
   for (const [query, references] of [
     ["filter%5Barrival%5D=2026-03-01..2026-03-31", ["B", "C", "D"]],
     ["filter%5Barrival%5D=2026-03-10..", ["C", "D", "E"]],
@@ -118,32 +163,7 @@ test("a date range or number range list filter sent over HTTP answers exactly th
   }
 });
 
-test("a date, date range or number range list filter with a custom apply answers its rows over HTTP", async (t) => {
-  // A default date filter compares dateTime instants, so the due day, held as text, is compared by custom applies.
-  // Each records the value it receives: the filter's parsed value, as applyQuery hands it.
-  const received = [];
-  const list = await ordersApp(t, {
-    due: { type: "dateRange", label: "Due" },
-    dueBy: { type: "date", label: "Due by" },
-    spend: { type: "numberRange", label: "Spend" }
-  }, {}, {
-    due(queryBuilder, value) {
-      received.push(["due", value]);
-      if (value.from) queryBuilder.where("due_on", ">=", value.from);
-      if (value.to) queryBuilder.where("due_on", "<=", value.to);
-    },
-    // Due on or before the day, where a default date filter takes only that day.
-    dueBy(queryBuilder, value) {
-      received.push(["dueBy", value]);
-      queryBuilder.where("due_on", "<=", value);
-    },
-    spend(queryBuilder, value) {
-      received.push(["spend", value]);
-      if (value.min != null) queryBuilder.where("total", ">=", value.min);
-      if (value.max != null) queryBuilder.where("total", "<=", value.max);
-    }
-  });
-
+test("a date, date range or number range list filter with a custom apply answers its rows over HTTP", async () => {
   for (const [query, references, values] of [
     ["filter%5Bdue%5D=2026-03-01..2026-03-31", ["B", "C", "D"], [["due", { from: "2026-03-01", to: "2026-03-31" }]]],
     ["filter%5Bdue%5D=2026-03-21..", ["D"], [["due", { from: "2026-03-21" }]]],
@@ -167,10 +187,9 @@ test("a date, date range or number range list filter with a custom apply answers
   }
 });
 
-test("a recordIdMany list filter builds its search schema and answers the rows of the ids sent over HTTP", async (t) => {
+test("a recordIdMany list filter builds its search schema and answers the rows of the ids sent over HTTP", async () => {
   // Before, json-rest-schema refused the filter's search schema entry, whose items were a JSON Schema anyOf, so the
   // orders feature did not start.
-  const list = await ordersApp(t, { customer: { type: "recordIdMany", label: "Customer" } }, { customer: "customerId" });
 
   for (const [query, references] of [
     ["filter%5Bcustomer%5D=1&filter%5Bcustomer%5D=2", ["A", "B", "D"]],
@@ -185,6 +204,33 @@ test("a recordIdMany list filter builds its search schema and answers the rows o
   }
 
   for (const query of ["filter%5Bcustomer%5D=abc", "filter%5Bcustomer%5D=1,,2", "filter%5Bcustomer%5D=0"]) {
+    assert.equal((await list(query)).statusCode, 400, query);
+  }
+});
+
+test("a flag, enum, enumMany or presence list filter sent over HTTP answers exactly its rows", async () => {
+  for (const [query, references] of [
+    ["filter%5Brush%5D=true", ["A", "C"]],
+    ["filter%5Bstatus%5D=open", ["A", "D"]],
+    ["filter%5Bstatus%5D=cancelled", ["C"]],
+    ["filter%5Bstatuses%5D=open&filter%5Bstatuses%5D=cancelled", ["A", "C", "D"]],
+    ["filter%5Bstatuses%5D=open,cancelled", ["A", "C", "D"]],
+    ["filter%5Bstatuses%5D=shipped", ["B", "E"]],
+    ["filter%5BhasCustomer%5D=present", ["A", "B", "C", "D"]],
+    ["filter%5BhasCustomer%5D=missing", ["E"]],
+    ["filter%5Brush%5D=true&filter%5Bstatus%5D=open", ["A"]]
+  ]) {
+    const response = await list(query);
+    assert.equal(response.statusCode, 200, `${query}: ${response.body}`);
+    assert.deepEqual(response.references, references, query);
+  }
+
+  for (const query of [
+    "filter%5Brush%5D=maybe",
+    "filter%5Bstatus%5D=lost",
+    "filter%5Bstatuses%5D=open,lost",
+    "filter%5BhasCustomer%5D=sometimes"
+  ]) {
     assert.equal((await list(query)).statusCode, 400, query);
   }
 });

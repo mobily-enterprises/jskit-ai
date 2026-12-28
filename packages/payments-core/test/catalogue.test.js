@@ -62,7 +62,24 @@ test('reviewed catalogue publication preserves IDs, handles drift, and recovers 
     assert.equal(drift.drift.length, 1);
     await assert.rejects(make(changed).publish({ reviewId: drift.reviewId }), { code: 'payment_catalogue_review_required' });
     assert.deepEqual((await store.inspectCatalogue({ ...scope, environment: 'live' })).plans, {});
-  } finally { await migration.down(db); await db.destroy(); }
+    // Evidence that the lost price was never created clears the pending request, and the price is published again.
+    prices.get('price-1').active = true;
+    const raised = structuredClone(config); raised.plans.pro.amount = 1800;
+    const raise = await make(raised).preview();
+    await assert.rejects(make(raised).publish({ reviewId: raise.reviewId }), { code: 'payment_catalogue_uncertain' });
+    const lost = await make(raised).preview();
+    assert.equal(lost.pending.action, 'create-price');
+    assert.deepEqual(await make(raised).recover({ reviewId: lost.reviewId, confirmedNotCreated: true }), { pending: false, retryAllowed: true });
+    const cleared = await make(raised).preview();
+    assert.equal(cleared.pending, null);
+    assert.deepEqual(cleared.changes.map((item) => [item.action, item.amount]), [['create-price', 1800]]);
+    failPrice = false;
+    await make(raised).publish({ reviewId: cleared.reviewId });
+    const republished = await store.inspectCatalogue(scope);
+    assert.equal(republished.plans.pro.priceId, 'price-3');
+    assert.equal(republished.plans.pro.amount, 1800);
+    assert.deepEqual(republished.history.map((item) => item.priceId), ['price-0', 'price-1']);
+  } finally { await db.destroy(); }
 });
 
 test('sandbox and live publish independently and cannot reuse each other’s review', async () => {
@@ -108,5 +125,5 @@ test('sandbox and live publish independently and cannot reuse each other’s rev
       await service.publish({ reviewId: review.reviewId });
     }
     assert.deepEqual(writes, ['sandbox-product', 'sandbox-price', 'live-product', 'live-price']);
-  } finally { await migration.down(db); await db.destroy(); }
+  } finally { await db.destroy(); }
 });

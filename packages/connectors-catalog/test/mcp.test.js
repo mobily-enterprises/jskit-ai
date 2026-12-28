@@ -7,6 +7,8 @@ import { createFileConnectionStore, createCredentialProtection } from "../../con
 import { parseIntegrationConfiguration } from "../../connectors-core/src/shared/configuration.js";
 import { n8nProvider } from "../src/server/n8n.js";
 import { sanityProvider } from "../src/server/sanity.js";
+import { hexProvider } from "../src/server/hex.js";
+import { registerMcpClient } from "../src/server/mcpRegistration.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
 
 const context = { applicationId: "editor", subjectId: "assistant-owner" };
@@ -224,4 +226,127 @@ test("n8n returns workflow execution results only for the authorized workflow", 
   const count = requests.length;
   await assert.rejects(service.invoke({ ...input, operation: "tools.call", input: { name: "fixture_run_workflow", arguments: { workflowId: "other-workflow" } } }), { code: "connector_access_denied" });
   assert.equal(requests.length, count);
+});
+
+// The OAuth MCP path once: every OAuth MCP provider (Hex, Amplitude, Atlassian, Canva, Confidence, Figma, Miro,
+// Sentry, Granola and the rest) composes this shared transport with connectors-core's OAuth flow, so each provider's
+// own test keeps only its endpoints, resource binding, permissions, tools and registration endpoint. Hex stands in.
+const oauthInput = { context, integrationId: "analysis" };
+const oauthCallback = "http://127.0.0.1:4919/mcp/callback";
+
+async function oauthFixture(t) {
+  const directory = await makeTestDirectory("mcp-oauth-connectors-");
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const protection = createCredentialProtection({ keys: { current: new Uint8Array(32).fill(5) }, activeKeyId: "current" });
+  const endpoint = "https://app.hex.tech/mcp", tokenEndpoint = "https://auth.app.hex.tech/oauth2/token";
+  const scopes = ["openid", "profile", "email", "offline_access"];
+  const requests = [];
+  const state = { time: Date.now(), status: 200, list: { tools }, call: { content: [{ type: "text", text: "Result" }] } };
+  const options = {
+    configuration: { schemaVersion: 1, registrations: { hex: { source: "own", clientId: "fixture-client",
+      clientSecretRef: "env:CLIENT_SECRET", callbackUrlRef: "env:CALLBACK" } }, integrations: {
+      analysis: { provider: "hex", accountMode: "assistant", scopes, settings: { endpoint: "standard" },
+        authentication: { method: "oauth2", registrationRef: "hex" } }
+    } },
+    providers: [hexProvider], store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }), now: () => state.time,
+    authorize: async (owner) => owner,
+    resolveReference: async (reference) => reference === "env:CLIENT_SECRET" ? "fixture-client-secret" : oauthCallback,
+    fetchImpl: async (address, init) => {
+      init.signal.throwIfAborted();
+      const url = String(address);
+      requests.push({ url, init });
+      if (url === tokenEndpoint) {
+        if (state.tokenError) return Response.json({ error: state.tokenError, error_description: "fixture-client-secret" }, { status: 400 });
+        return Response.json({ token_type: "Bearer", access_token: "fixture-access", refresh_token: "fixture-refresh", expires_in: 60, scope: scopes.join(" ") });
+      }
+      assert.equal(url, endpoint);
+      if (init.method === "DELETE") return new Response(null, { status: 204 });
+      if (init.method === "GET") return new Response(null, { status: 405 });
+      if (state.status !== 200) return new Response("fixture-access fixture-client-secret", { status: state.status,
+        headers: { "WWW-Authenticate": 'Bearer resource_metadata="https://unexpected.invalid/auth"' } });
+      const message = JSON.parse(init.body);
+      requests.at(-1).message = message;
+      if (message.id === undefined) return new Response(null, { status: 202 });
+      if (state.pause && message.method === "tools/call") {
+        state.started();
+        return new Promise((resolve, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }));
+      }
+      const result = message.method === "initialize" ? { protocolVersion: message.params.protocolVersion,
+        capabilities: { tools: {} }, serverInfo: { name: "fixture", version: "1" } }
+        : message.method === "tools/list" ? state.list : state.call;
+      return Response.json({ jsonrpc: "2.0", id: message.id, result }, { headers: { "Mcp-Session-Id": "oauth-session" } });
+    }
+  };
+  const service = createConnectionService({ appEnv: "test", ...options });
+  const connect = async () => {
+    const start = await service.beginAuthorization(oauthInput);
+    return service.completeAuthorization({ ...oauthInput,
+      callbackUrl: `${oauthCallback}?state=${new URL(start.authorizationUrl).searchParams.get("state")}&code=fixture-code` });
+  };
+  return { service, state, requests, connect, endpoint, tokenEndpoint };
+}
+
+test("an OAuth MCP connection reports connect-time HTTP failures without secrets or followed auth metadata, and a refused refresh asks to reconnect", async (t) => {
+  const { service, state, requests, connect, endpoint, tokenEndpoint } = await oauthFixture(t);
+  for (const [status, code] of [[401, "connector_reconnect_required"], [403, "connector_permission_denied"], [429, "connector_rate_limited"], [500, "connector_provider_failed"]]) {
+    state.status = status;
+    await assert.rejects(connect(), (error) => {
+      assert.equal(error.code, code);
+      assert.equal(error.message.includes("fixture-client-secret"), false);
+      assert.equal(error.cause, undefined);
+      return true;
+    });
+    assert.equal((await service.status(oauthInput)).status, "disconnected");
+  }
+  assert.equal(requests.every(({ url }) => url === endpoint || url === tokenEndpoint), true);
+  state.status = 200;
+  assert.equal((await connect()).status, "connected");
+  state.time += 61_000;
+  state.tokenError = "invalid_grant";
+  await assert.rejects(service.invoke({ ...oauthInput, operation: "tools.list" }), { code: "connector_reconnect_required" });
+  assert.equal((await service.status(oauthInput)).status, "reconnect-required");
+});
+
+test("an OAuth MCP connection returns a tool's own error and cancels an in-flight call without replay, closing the session", async (t) => {
+  const { service, state, requests, connect } = await oauthFixture(t);
+  await connect();
+  const payload = { name: "search_documents", arguments: { query: "approved" } };
+  state.call = { content: [{ type: "text", text: "No matching document" }], isError: true };
+  assert.deepEqual(await service.invoke({ ...oauthInput, operation: "tools.call", input: payload }), state.call);
+  assert.equal((await service.status(oauthInput)).status, "connected");
+  state.pause = true;
+  const started = new Promise((resolve) => { state.started = resolve; });
+  const controller = new AbortController();
+  const pending = assert.rejects(service.invoke({ ...oauthInput, operation: "tools.call", input: payload, signal: controller.signal }), { code: "connector_cancelled" });
+  await started;
+  controller.abort();
+  await pending;
+  assert.equal(requests.filter(({ message }) => message?.method === "tools/call").length, 2);
+  assert.equal(requests.at(-1).init.method, "DELETE");
+  assert.equal((await service.status(oauthInput)).status, "connected");
+});
+
+test("MCP client registration refuses ambiguous results, hides the provider's failure and never repeats an interrupted request", async () => {
+  const metadata = { issuer: "https://auth.example.test", authorization_endpoint: "https://auth.example.test/authorize",
+    token_endpoint: "https://auth.example.test/token", registration_endpoint: "https://auth.example.test/register", response_types_supported: ["code"] };
+  const values = { clientName: "CLI client", callbackUrl: oauthCallback, scopes: ["openid"] };
+  let requests = 0;
+  const failing = { fetchImpl: async () => { requests++; throw new Error("secret-provider-response"); } };
+  await assert.rejects(registerMcpClient("Fixture", metadata, values, failing), (error) => {
+    assert.equal(error.code, "connector_registration_failed");
+    assert.equal(error.messageCode, "connectors.mcp.registrationFailed");
+    assert.deepEqual(error.messageParams, { provider: "Fixture" });
+    assert.equal(error.cause, undefined);
+    assert.equal(error.message.includes("secret-provider-response"), false);
+    return true;
+  });
+  assert.equal(requests, 1);
+  for (const changes of [{ client_secret: undefined }, { token_endpoint_auth_method: "none" }, { redirect_uris: ["https://unexpected.invalid"] }]) {
+    await assert.rejects(registerMcpClient("Fixture", metadata, values, { fetchImpl: async (url, init) => Response.json({ ...JSON.parse(init.body),
+      client_id: "client", client_secret: "secret", ...changes }) }), { code: "connector_registration_failed" });
+  }
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(registerMcpClient("Fixture", metadata, values, { ...failing, signal: controller.signal }), { code: "connector_registration_interrupted" });
+  assert.equal(requests, 1);
 });

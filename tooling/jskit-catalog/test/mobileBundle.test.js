@@ -144,3 +144,60 @@ test("publish sends the signed bundle with the service key, and refuses an unsig
   assert.match(output.join(""), /2\.4\.0\.1 {2}active {2}native 2\.0 and up {2}applied 3, failed 1/u);
   await assert.rejects(runMobileBundle(["status", "beta", ...server], { ...io, env: {} }), /JSKIT_SERVICE_KEY/u);
 });
+
+test("withdraw, pin, unpin, pause and resume send their channel change and print the channel's state, and refuse wrong positionals", async () => {
+  const sent = [];
+  const states = {
+    "/api/mobile/bundles/withdraw": { ok: true },
+    "/api/mobile/bundles/pin": { channel: "beta", pinnedVersion: "2.4.0.1", paused: false },
+    "/api/mobile/bundles/unpin": { channel: "beta", pinnedVersion: "", paused: false },
+    "/api/mobile/bundles/pause": { channel: "beta", pinnedVersion: "", paused: true }
+  };
+  const fetchImpl = async (url, init) => {
+    sent.push({ method: init.method, url: String(url), headers: init.headers, body: JSON.parse(init.body) });
+    const state = states[new URL(url).pathname];
+    return new Response(JSON.stringify(state.paused && JSON.parse(init.body).paused === false ? { ...state, paused: false } : state), { status: 200 });
+  };
+  const output = [];
+  const io = { env: { JSKIT_SERVICE_KEY: "svc-key" }, fetchImpl, write: (text) => output.push(text) };
+  const server = ["--server", "https://app.example.com", "--as", "ops@example.com"];
+  const run = async (args) => {
+    output.length = 0;
+    assert.equal(await runMobileBundle([...args, ...server], io), 0);
+    return output.join("");
+  };
+
+  assert.equal(await run(["withdraw", "2.4.0.2", "--channel", "beta"]),
+    "Withdrew 2.4.0.2 on beta: devices running it move back on their next check.\n");
+  assert.equal(await run(["pin", "beta", "2.4.0.1"]), "beta: pinned to 2.4.0.1.\n");
+  assert.equal(await run(["unpin", "beta"]), "beta: newest bundle.\n");
+  assert.equal(await run(["pause", "beta"]), "beta: newest bundle, paused.\n");
+  assert.equal(await run(["resume", "beta"]), "beta: newest bundle.\n");
+  assert.deepEqual(sent.map(({ method, url, body }) => [method, url, body]), [
+    ["POST", "https://app.example.com/api/mobile/bundles/withdraw", { channel: "beta", version: "2.4.0.2" }],
+    ["POST", "https://app.example.com/api/mobile/bundles/pin", { channel: "beta", version: "2.4.0.1" }],
+    ["POST", "https://app.example.com/api/mobile/bundles/unpin", { channel: "beta" }],
+    ["POST", "https://app.example.com/api/mobile/bundles/pause", { channel: "beta", paused: true }],
+    ["POST", "https://app.example.com/api/mobile/bundles/pause", { channel: "beta", paused: false }]
+  ]);
+  for (const { headers } of sent) {
+    assert.deepEqual(headers, { authorization: "Bearer svc-key", "act-as-user": "ops@example.com", "content-type": "application/json" });
+  }
+
+  const refusal = (args) => assert.rejects(runMobileBundle([...args, ...server], io), (error) => {
+    assert.equal(error.message.split("\n\n")[0], {
+      withdraw: "withdraw takes the version.",
+      pin: "pin takes the channel and the version."
+    }[args[0]] ?? `${args[0]} takes the channel.`);
+    return true;
+  });
+  await refusal(["withdraw", "--channel", "beta"]);
+  await refusal(["withdraw", "2.4.0.1", "2.4.0.2", "--channel", "beta"]);
+  await refusal(["pin", "beta"]);
+  await refusal(["pin", "beta", "2.4.0.1", "extra"]);
+  for (const subcommand of ["unpin", "pause", "resume", "status"]) {
+    await refusal([subcommand]);
+    await refusal([subcommand, "beta", "production"]);
+  }
+  assert.equal(sent.length, 5, "a refused command calls nothing");
+});

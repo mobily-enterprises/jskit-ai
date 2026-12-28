@@ -4,13 +4,13 @@ import knexFactory from "knex";
 import { createDatabase } from "../src/server/database.js";
 import { resolveKnexConnectionFromEnvironment } from "../src/shared/databaseConnection.js";
 import { toDatabaseDateTimeUtc } from "../src/shared/dateUtils.js";
+import { skipUnlessDialect } from "../src/server/testDatabases.js";
 
-// Runs beside the PostgreSQL test database: run with DB_NAME set to TEST_DB_NAME (and the usual DB_HOST, DB_PORT,
+// Runs on the PostgreSQL test database TEST_DB_NAME, whatever DB_NAME names (and the usual DB_HOST, DB_PORT,
 // DB_USER and DB_PASSWORD), and DB_CLIENT unset or pg.
 const TEST_DB_NAME = process.env.TEST_DB_NAME?.trim();
-const ON_TEST_DATABASE = Boolean(TEST_DB_NAME) && process.env.DB_NAME === TEST_DB_NAME;
-const POSTGRES_CLIENT = !process.env.DB_CLIENT || process.env.DB_CLIENT === "pg";
-const SKIP = ON_TEST_DATABASE && POSTGRES_CLIENT ? false : "not on a PostgreSQL test database (DB_NAME=$TEST_DB_NAME)";
+// Skipped only on a run of another DB_CLIENT; a PostgreSQL run without TEST_DB_NAME fails (TestDatabaseMissingError).
+const SKIP = skipUnlessDialect("pg", process.env);
 
 // The default time zone of the server in this test. node-postgres sends PGOPTIONS as each new connection's startup
 // options, so every session starts in it, as on a server configured for that zone.
@@ -44,7 +44,7 @@ test("the runtime's PostgreSQL sessions run in UTC on a server that is not, so a
       process.env.PGOPTIONS = previousOptions;
     }
   });
-  const env = { ...process.env, DB_CLIENT: "pg" };
+  const env = { ...process.env, DB_CLIENT: "pg", DB_NAME: TEST_DB_NAME, DATABASE_URL: "" };
   const serverDefault = knexFactory({
     client: "pg",
     connection: resolveKnexConnectionFromEnvironment(env, { client: "pg", defaultPort: 5432 }),

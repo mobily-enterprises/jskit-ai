@@ -6,6 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { testEnvironment } from "../../../tooling/test-support/testEnvironment.mjs";
 import { createLocalAuthService } from "../../auth-provider-local-core/src/server/lib/index.js";
 import { localServiceOptions } from "../../auth-provider-local-core/test-support/localService.js";
 import {
@@ -58,7 +59,9 @@ test("used passes are deleted once they could no longer be used, so the table ho
  */
 async function signInOnAnotherServer(filename, pass, env) {
   const { stdout } = await runFile(process.execPath, [SERVER_SCRIPT, filename, pass], {
-    env: { ...process.env, ...env },
+    // A test-only environment: what Node needs to start, the run's network guard and the issuer's settings, never
+    // the shell's whole environment, which may hold a development environment's keys.
+    env: testEnvironment(env),
     timeout: 30_000
   });
   return JSON.parse(stdout);

@@ -61,3 +61,11 @@ test("a subscription ended because its conversation closed is logged as informat
   assert.deepEqual(logged.map(({ level, fields }) => [level, fields.code]), [["info", "conversation_handle_closed"]]);
   assert.doesNotMatch(logged[0].message, /check failed/u);
 });
+
+test("an engine adapter's unknown phase is refused, and no subscriber hears it", async () => {
+  const { events, entry, heard } = setup(async () => true);
+  await assert.rejects(events.setPhase(entry, "thinking"), { message: "Invalid conversation phase from the engine adapter." });
+  assert.equal(entry.phase, undefined);
+  await events.setPhase(entry, "working", "turn-1");
+  assert.deepEqual(heard, [{ conversationId: "conv-1", type: "phase", phase: "working", turnId: "turn-1" }]);
+});

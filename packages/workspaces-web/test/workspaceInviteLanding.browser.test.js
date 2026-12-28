@@ -4,7 +4,6 @@ import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
 test.use({ fixtureApp: { fixtureRoot: fileURLToPath(new URL("../fixtures/invite-landing/", import.meta.url)) } });
 const options = { tag: "@workspaces-web-invite-landing-browser" };
-test.describe.configure({ timeout: 180_000 });
 const OTHER = "a.rather.long.address.for.a.phone@other-example.com";
 
 // The page for invitation tok-1, sent to invited@example.com in Acme, signed in as `auth`; the workspace requires

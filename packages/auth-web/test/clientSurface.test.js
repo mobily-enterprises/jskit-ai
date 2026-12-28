@@ -16,30 +16,25 @@ const PUBLIC_COMPOSABLES = Object.freeze([
   "useSecondFactorSettings",
   "useSecondFactorStepUp"
 ]);
-import {
-  useSignOut as fromRuntimeUseSignOut,
-  createSignOutAction as fromRuntimeCreateSignOutAction,
-  performSignOutRequest as fromRuntimePerformSignOutRequest
-} from "../src/client/runtime/useSignOut.js";
 
 test("auth-web packageMetadata declares auth surface ui routes", () => {
   const uiRoutes = Array.isArray(packageMetadata?.metadata?.ui?.routes) ? packageMetadata.metadata.ui.routes : [];
   const authRoutes = uiRoutes.filter((route) => String(route?.path || "").startsWith("/auth/"));
   const resetRoute = authRoutes.find((route) => route.id === "auth.reset-password");
 
-  assert.equal(authRoutes.length >= 2, true);
+  assert.deepEqual(authRoutes.map((route) => route.id), [
+    "auth.login",
+    "auth.signout",
+    "auth.reset-password",
+    "auth.email-change",
+    "auth.default-login"
+  ]);
   for (const route of authRoutes) {
     assert.equal(String(route?.scope || "").trim().toLowerCase(), "surface");
     assert.equal(String(route?.surface || "").trim().toLowerCase(), "auth");
     assert.equal(String(route?.guard?.policy || "").trim().toLowerCase(), "public");
   }
   assert.equal(resetRoute?.autoRegister, false);
-});
-
-test("auth-web exports runtime signout helpers directly", () => {
-  assert.equal(typeof fromRuntimeUseSignOut, "function");
-  assert.equal(typeof fromRuntimeCreateSignOutAction, "function");
-  assert.equal(typeof fromRuntimePerformSignOutRequest, "function");
 });
 
 test("auth-web removes copied client wrapper modules", () => {

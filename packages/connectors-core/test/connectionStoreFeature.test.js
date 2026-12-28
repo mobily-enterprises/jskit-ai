@@ -34,28 +34,11 @@ async function startStore(t) {
   });
   await runtime.start();
   t.after(() => runtime.shutdown());
-  return { knex, store };
+  return { knex, resources, store };
 }
 
 test("createConnectionStoreFeature owns the connector tables and provides the store on their handles as connectors.store", async (t) => {
-  const knex = knexLib({ client: "better-sqlite3", connection: { filename: ":memory:" }, useNullAsDefault: true, pool: { min: 1, max: 1 } });
-  t.after(() => knex.destroy());
-  await migration.up(knex);
-  const resources = await createTestResourceRuntime({ knex });
-  const protection = createCredentialProtection({ keys: { current: randomBytes(32) }, activeKeyId: "current" });
-  let store = null;
-  const runtime = createCapabilityRuntime({
-    inputs: { "runtime.logger": silentLogger },
-    providers: [
-      EventProvider,
-      ActionProvider,
-      defineProvider({ id: "test.resources", provides: { resources: "runtime.resources" }, setup: () => ({ resources }) }),
-      createConnectionStoreFeature({ protection }),
-      defineProvider({ id: "test.connections", requires: { connections: "connectors.store" }, setup({ connections }) { store = connections; } })
-    ]
-  });
-  await runtime.start();
-  t.after(() => runtime.shutdown());
+  const { resources, store } = await startStore(t);
 
   assert.deepEqual(resources.ownedTables().map(({ tableName, featureId }) => [tableName, featureId]), [
     ["connector_connections", "connectors.storage"],

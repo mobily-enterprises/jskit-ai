@@ -109,7 +109,9 @@ test("reuses exact JSON schemas, compiles each on first use and preserves native
   // and fails with the build's own error. Neither failure is cached.
   for (let attempt = 0; attempt < 2; attempt++) {
     assert.throws(() => compile({ schema: { type: "strin" } }), /schema is invalid: data\/type/);
-    assert.throws(() => compile({ schema: { $ref: "missing" } }), /reference|schema/i);
+    assert.throws(() => compile({ schema: { $ref: "missing" } }), {
+      message: 'Cannot resolve ref "missing#". Schema with id "missing" is not found.'
+    });
     assert.throws(() => compile({ schema: { type: "object", properties: { id: { $ref: "#/definitions/id" } } } }),
       /Cannot find reference/);
   }
@@ -186,7 +188,7 @@ test("an invalid or unresolvable response schema still stops startup", async () 
   const cases = [
     [{ type: "object", properties: { title: { type: "strin" } } }, /schema is invalid: data\/properties\/title\/type/],
     [{ type: "object", properties: { id: { $ref: "#/definitions/id" } } }, /Cannot find reference/],
-    [{ type: "object", properties: { id: { $ref: "shared#/properties/id" } } }, /Cannot resolve ref|not found/]
+    [{ type: "object", properties: { id: { $ref: "shared#/properties/id" } } }, /Cannot resolve ref "shared#\/properties\/id"\. Schema with id "shared" is not found\./]
   ];
   for (const [schema, message] of cases) {
     const app = Fastify({

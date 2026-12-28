@@ -167,8 +167,10 @@ function buildJsonRestPresenceFilterSearchSchemaEntry(filter = {}, { actualField
   return {
     type: "string",
     enum: [CRUD_LIST_FILTER_PRESENCE_PRESENT, CRUD_LIST_FILTER_PRESENCE_MISSING],
-    applyFilter(queryBuilder, value) {
-      applyDefaultFilterQuery(queryBuilder, filter, value, actualField);
+    // json-rest-api hands an applyFilter its query builder, which takes columns, and column(), which turns a field such
+    // as customerId into its column (orders.customer_id).
+    applyFilter(queryBuilder, value, { column } = {}) {
+      applyDefaultFilterQuery(queryBuilder, filter, value, column ? column(actualField) : actualField);
     }
   };
 }

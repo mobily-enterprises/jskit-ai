@@ -320,6 +320,15 @@ test("account settings jsonapi transport resolves response resource id from requ
       }
     }
   });
+
+  // A response with no signed-in user has no id to give the record.
+  assert.throws(
+    () => settingsRoute.transport.response(
+      { __jskitJsonApiResult: true, kind: "data", value: { profile: {}, security: {}, preferences: {}, notifications: {} } },
+      { request: {}, statusCode: 200 }
+    ),
+    { message: "JSON:API account settings response requires request.user.id." }
+  );
 });
 
 test("avatar upload operation accepts the internal multipart stream field", () => {

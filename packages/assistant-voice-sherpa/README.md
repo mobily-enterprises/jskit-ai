@@ -50,8 +50,10 @@ also an environment variable:
 | `--stt-threads N`, `--stt-active-paths N`, `--tts-threads N` | `JSKIT_VOICE_STT_THREADS`, `JSKIT_VOICE_STT_ACTIVE_PATHS`, `JSKIT_VOICE_TTS_THREADS` | 1, 16, 1 (threads 1 to 8, active paths 1 to 64) |
 
 Each count is a whole number of at least 1, and worker counts are at most 64.
-`serve` refuses a count it cannot use, naming its option, before it loads any
-model; it never quietly replaces one with its default.
+The port is a whole number from 0 to 65535; `--port 0` lets the system choose a
+free port, which `runVoiceCli` returns as `address.port` and the ready line
+prints. `serve` refuses a count or port it cannot use, naming its option,
+before it loads any model; it never quietly replaces one with its default.
 
 Recognition runs in a pool of processes, each with one recognizer, and a
 recording stays on the process it started on. Synthesis runs in a pool of

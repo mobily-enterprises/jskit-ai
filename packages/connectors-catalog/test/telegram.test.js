@@ -48,10 +48,12 @@ test("Telegram sends plain messages and polls without hidden acknowledgement or 
   assert.equal(requests.length, before);
   response = { ok: true, result: [{ update_id: "bad" }] };
   await assert.rejects(invoke("updates.poll", {}), { code: "connector_response_invalid" });
-  for (const code of [403, 429, 500]) {
+  for (const [code, expected] of [[403, "connector_permission_denied"], [429, "connector_rate_limited"], [500, "connector_provider_failed"]]) {
     response = { ok: false, error_code: code, description: "secret-provider-message" };
     const count = requests.length;
-    await assert.rejects(invoke("messages.send", { chat_id: "123", text: "Hello" }), (error) => !JSON.stringify(error).includes("secret-provider-message"));
+    await assert.rejects(invoke("messages.send", { chat_id: "123", text: "Hello" }), (error) => {
+      assert.equal(error.code, expected, String(code)); return !JSON.stringify(error).includes("secret-provider-message");
+    });
     assert.equal(requests.length, count + 1);
   }
 });

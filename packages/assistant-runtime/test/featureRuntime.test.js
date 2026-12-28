@@ -9,6 +9,7 @@ import { EventProvider } from "@jskit-ai/kernel/server/runtime";
 import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
 import { attachDirectRequestActionExecutor } from "@jskit-ai/kernel/server/http";
 import { createCapabilityRuntime, defineProvider } from "@jskit-ai/kernel/shared/capabilities";
+import { testEnvironment } from "../../../tooling/test-support/testEnvironment.mjs";
 import { AssistantFeature } from "../src/server/AssistantProvider.js";
 import { actionIds } from "../src/server/actionIds.js";
 import { ASSISTANT_CONVERSATION_SUBSCRIBE } from "../src/shared/conversationRealtime.js";
@@ -21,7 +22,7 @@ function valueProvider(id, capability, value) {
   });
 }
 
-test("AssistantFeature composes chat, transcripts, settings, routes, and action tools from capabilities", async () => {
+test("AssistantFeature composes chat, transcripts, settings, routes, and action tools from capabilities", async (t) => {
   const routes = [];
   let actions;
   let assistant;
@@ -68,6 +69,7 @@ test("AssistantFeature composes chat, transcripts, settings, routes, and action 
   });
 
   await runtime.start();
+  t.after(() => runtime.shutdown());
 
   assert.deepEqual(actions.listDefinitions().map((entry) => entry.id), [
     "assistant.chat.stream",
@@ -81,8 +83,6 @@ test("AssistantFeature composes chat, transcripts, settings, routes, and action 
   assert.equal(typeof assistant.toolCatalog.resolveToolSet, "function");
   assert.equal(routes.length, 6);
   assert.ok(actions.listDefinitions().every((entry) => !Object.hasOwn(entry, "dependencies")));
-
-  await runtime.shutdown();
 });
 
 test("AssistantFeature uses a supplied file runtime without loading database or legacy chat integration", () => {
@@ -158,11 +158,13 @@ test("AssistantFeature uses a supplied file runtime without loading database or 
       await runtime.close();
       await rm(directory, { recursive: true, force: true });
     }
-  `], { encoding: "utf8" });
+  `], { encoding: "utf8", timeout: 8_000,
+    env: testEnvironment() });
+  assert.equal(result.error, undefined, "the child ends within its time limit");
   assert.equal(result.status, 0, result.stderr);
 });
 
-test("one AssistantFeature composes host access and declared data while settings retain authenticated access", { timeout: 10_000 }, async () => {
+test("one AssistantFeature composes host access and declared data while settings retain authenticated access", async () => {
   const routes = [], wrapped = [], sent = [], choices = [], observers = new Set();
   let actions, connection, releaseConnection;
   let registrations = 0, releases = 0, requestReads = 0;
@@ -351,25 +353,32 @@ test("AssistantFeature rejects incomplete host access before registering routes 
   }
 });
 
-test("AssistantFeature reads assistant.instructions, and fixed instructions past the limit stop it at startup", async () => {
-  const start = instructions => createCapabilityRuntime({ providers: [EventProvider, ActionProvider, AssistantFeature], inputs: {
+/** Starts `runtime`, and shuts it down once the test ends. */
+async function startedFor(t, runtime) {
+  await runtime.start();
+  t.after(() => runtime.shutdown());
+  return runtime;
+}
+
+test("AssistantFeature reads assistant.instructions, and fixed instructions past the limit stop it at startup", async (t) => {
+  const start = instructions => startedFor(t, createCapabilityRuntime({ providers: [EventProvider, ActionProvider, AssistantFeature], inputs: {
     "runtime.logger": silentLogger, "runtime.config": {}, "runtime.env": {}, "runtime.http": { router: { register() {} } },
     "assistant.repositories": { config: {}, conversations: {}, messages: {}, turnRequests: {} },
     "assistant.instructions": instructions
-  } }).start();
+  } }));
   await start("r".repeat(20000));
   await assert.rejects(start("r".repeat(20001)), { message: /^assistant\.instructions has 20001 characters; the limit is 20000\./u });
   await assert.rejects(start({}), { message: /^assistant\.instructions must be a string or resolve/u });
 });
 
-test("AssistantFeature starts when a surface's always-available actions outnumber its slots, and logs those reached through discovery", async () => {
+test("AssistantFeature starts when a surface's always-available actions outnumber its slots, and logs those reached through discovery", async (t) => {
   const definition = id => ({ id, version: 1, kind: "query", channels: ["automation"], surfaces: ["home"],
     permission: { require: "authenticated" }, input: { schema: createSchema({}), mode: "patch" },
     output: { schema: createSchema({ ok: { type: "boolean", required: true } }), mode: "patch" },
     extensions: { assistant: { alwaysAvailable: true } }, execute: async () => ({ ok: true }) });
   const logged = [];
   const logger = { ...silentLogger, info: (...entry) => logged.push(entry) };
-  const start = slots => createCapabilityRuntime({ providers: [EventProvider, ActionProvider, defineProvider({
+  const start = slots => startedFor(t, createCapabilityRuntime({ providers: [EventProvider, ActionProvider, defineProvider({
     id: "test.inbox",
     requires: { actions: "runtime.actions" },
     setup({ actions }) {
@@ -382,10 +391,56 @@ test("AssistantFeature starts when a surface's always-available actions outnumbe
       assistantSurfaces: { home: { settingsSurfaceId: "home", configScope: "global" } },
       assistantServer: { home: { maxAlwaysAvailableTools: slots } } },
     "assistant.repositories": { config: {}, conversations: {}, messages: {}, turnRequests: {} }
-  } }).start();
+  } }));
   await start(3);
   assert.deepEqual(logged, [], "Nothing to report when every always-available action has a slot");
   await start(2);
   assert.equal(logged.length, 1);
   assert.match(JSON.stringify(logged[0]), /inbox\.c\.read/u, "The action beyond the slots is named as reached through discovery");
+});
+
+test("AssistantFeature refuses supplied conversations that are no conversation runtime, before any route", async () => {
+  let registrations = 0;
+  // One without open(), and one that does not say which turn lease methods it lacks: neither came from createConversationRuntime().
+  for (const conversations of [{ missingTurnLeaseMethods: [], read() {} }, { async open() {} }]) {
+    const host = createCapabilityRuntime({ providers: [EventProvider, ActionProvider, AssistantFeature], inputs: {
+      "runtime.logger": silentLogger, "runtime.config": {}, "runtime.env": {},
+      "runtime.http": { router: { register() { registrations++; } } },
+      "assistant.conversations": conversations
+    } });
+    await assert.rejects(host.start(), { name: "TypeError", message: "assistant.conversations requires createConversationRuntime()." },
+      Object.keys(conversations).join());
+  }
+  assert.equal(registrations, 0);
+});
+
+test("subscription diagnostics are on with JSKIT_REALTIME_DEBUG, else with realtime.debug, and off otherwise", async (t) => {
+  const config = { surfaceDefinitions: { home: { enabled: true, requiresWorkspace: false } },
+    assistantSurfaces: { home: { settingsSurfaceId: "home", configScope: "global" } } };
+  // The level a subscription's first stage is logged at: warn while diagnostics are on, info otherwise.
+  async function firstStageLevel({ env = {}, realtimeDebug } = {}) {
+    const logged = [];
+    const record = level => (fields, message) => { logged.push({ level, fields, message }); };
+    let connection;
+    const host = createCapabilityRuntime({ providers: [ActionProvider, AssistantFeature], inputs: {
+      "runtime.logger": { ...silentLogger, info: record("info"), warn: record("warn") },
+      "runtime.config": { ...config, ...(realtimeDebug === undefined ? {} : { realtime: { debug: realtimeDebug } }) },
+      "runtime.env": env, "runtime.http": { router: { register() {} } }, "runtime.events": { async publish() {} },
+      "assistant.conversations": { missingTurnLeaseMethods: [], async open() { assert.fail("No conversation opens here."); } },
+      "runtime.realtime": { onConnection(listener) { connection = listener; return () => {}; } }
+    } });
+    await startedFor(t, host);
+    const socket = Object.assign(new EventEmitter(), { id: "socket", connected: true });
+    connection({ socket, async authenticate() { throw Object.assign(new Error("Authentication required."), { status: 401 }); },
+      async readRequest() { return {}; } });
+    await new Promise(resolve => socket.emit(ASSISTANT_CONVERSATION_SUBSCRIBE, {
+      subscriptionId: "view", conversationId: "chat", targetSurfaceId: "home", hostSurfaceId: "home" }, resolve));
+    return logged.find(entry => entry.fields?.stage === "authentication")?.level;
+  }
+  assert.equal(await firstStageLevel(), "info");
+  assert.equal(await firstStageLevel({ env: { JSKIT_REALTIME_DEBUG: " On " } }), "warn");
+  assert.equal(await firstStageLevel({ realtimeDebug: "yes" }), "warn");
+  assert.equal(await firstStageLevel({ realtimeDebug: true }), "warn");
+  assert.equal(await firstStageLevel({ env: { JSKIT_REALTIME_DEBUG: "0" }, realtimeDebug: true }), "info",
+    "the environment's setting wins over the config's");
 });

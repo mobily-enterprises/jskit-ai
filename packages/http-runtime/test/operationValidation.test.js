@@ -63,7 +63,7 @@ test("validateOperationSection returns shared field errors", () => {
   assert.equal(parsed.ok, false);
   assert.equal(parsed.fieldErrors.name, "Workspace name is required.");
   assert.equal(parsed.fieldErrors.color, "Workspace color must be a hex value.");
-  assert.equal(typeof parsed.fieldErrors.rogueField, "string");
+  assert.equal(parsed.fieldErrors.rogueField, "Field not allowed");
   // Uncoded message overrides stay English only; the library's own sentence is coded.
   assert.deepEqual(parsed.fieldErrorCodes, {
     rogueField: { code: "kernel.validation.field.notAllowed", params: {} }
@@ -139,7 +139,10 @@ test("validateOperationSection returns field errors for invalid enum values", ()
   });
 
   assert.equal(parsed.ok, false);
-  assert.equal(typeof parsed.fieldErrors.temperament, "string");
+  assert.deepEqual(parsed.fieldErrors, { temperament: "Value must match one of the allowed enum values." });
+  assert.deepEqual(parsed.fieldErrorCodes, {
+    temperament: { code: "kernel.validation.field.enumValue", params: { allowed: ["calm", "playful"] } }
+  });
 });
 
 test("validateOperationSection rethrows malformed operation contracts", () => {

@@ -71,6 +71,7 @@ function createWorkspaceServiceFixture({
   const personalWorkspaceState =
     personalWorkspace && typeof personalWorkspace === "object" ? { ...personalWorkspace } : null;
   const insertedPayloads = [];
+  const updates = [];
 
   const workspaceBySlug = new Map();
   if (personalWorkspaceState?.slug) {
@@ -166,6 +167,7 @@ function createWorkspaceServiceFixture({
       },
       async updateById(workspaceId, patch) {
         calls.updateById += 1;
+        updates.push([workspaceId, { ...patch }]);
         const targetId = String(workspaceId || "").trim();
         for (const [slug, workspace] of workspaceBySlug.entries()) {
           if (String(workspace.id || "").trim() !== targetId) {
@@ -216,7 +218,7 @@ function createWorkspaceServiceFixture({
     }
   });
 
-  return { service, calls, insertedPayloads, steps };
+  return { service, calls, insertedPayloads, steps, updates };
 }
 
 test("workspaceService keeps bootstrap payload assembly outside its API", () => {
@@ -312,17 +314,17 @@ test("workspaceService.ensureProvisionedWorkspaceForAuthenticatedUser provisions
     displayName: "Chiara"
   });
 
+  // Its writes, in order and in one transaction, are proved by "both ways of creating a workspace run the created
+  // participant last": here, the workspace it saves.
   assert.equal(Number(workspace.ownerUserId), 7);
   assert.equal(calls.findPersonalByOwnerUserId, 1);
-  assert.equal(calls.insert, 1);
-  assert.equal(calls.ensureOwnerMembership, 1);
-  assert.equal(calls.ensureWorkspaceSettings, 1);
+  assert.equal(insertedPayloads.length, 1);
   assert.equal(insertedPayloads[0].isPersonal, true);
   assert.equal(insertedPayloads[0].name, "Chiara's Workspace");
 });
 
 test("workspaceService.ensureProvisionedWorkspaceForAuthenticatedUser provisions a named personal workspace when workspace tenancy opts in", async () => {
-  const { service, calls, insertedPayloads } = createWorkspaceServiceFixture({
+  const { service, insertedPayloads } = createWorkspaceServiceFixture({
     tenancyMode: "workspaces",
     tenancyPolicy: {
       workspace: {
@@ -340,8 +342,7 @@ test("workspaceService.ensureProvisionedWorkspaceForAuthenticatedUser provisions
   });
 
   assert.equal(Number(workspace.ownerUserId), 7);
-  assert.equal(calls.insert, 1);
-  assert.equal(calls.ensureOwnerMembership, 1);
+  assert.equal(insertedPayloads.length, 1);
   assert.equal(insertedPayloads[0].isPersonal, true);
   assert.equal(insertedPayloads[0].name, "Chiara's home");
 });
@@ -380,7 +381,7 @@ test("workspaceService.ensureProvisionedWorkspaceForAuthenticatedUser is a no-op
 });
 
 test("workspaceService.createWorkspaceForAuthenticatedUser creates non-personal workspace in workspace tenancy", async () => {
-  const { service, calls, insertedPayloads } = createWorkspaceServiceFixture({
+  const { service, insertedPayloads } = createWorkspaceServiceFixture({
     tenancyMode: "workspaces",
     tenancyPolicy: {
       workspace: {
@@ -402,15 +403,15 @@ test("workspaceService.createWorkspaceForAuthenticatedUser creates non-personal 
   )).value;
 
   assert.equal(workspace.slug, "ops-team");
-  assert.equal(calls.insert, 1);
-  assert.equal(calls.ensureOwnerMembership, 1);
-  assert.equal(calls.ensureWorkspaceSettings, 1);
+  assert.equal(insertedPayloads.length, 1);
+  assert.equal(insertedPayloads[0].slug, "ops-team");
+  assert.equal(insertedPayloads[0].name, "Operations Team");
   assert.equal(insertedPayloads[0].isPersonal, false);
   assert.equal(insertedPayloads[0].ownerUserId, "7");
 });
 
 test("workspaceService.createWorkspaceForAuthenticatedUser generates an omitted slug and provisions ownership", async () => {
-  const { service, calls, insertedPayloads } = createWorkspaceServiceFixture({
+  const { service, insertedPayloads } = createWorkspaceServiceFixture({
     tenancyMode: "workspaces",
     tenancyPolicy: {
       workspace: {
@@ -431,9 +432,7 @@ test("workspaceService.createWorkspaceForAuthenticatedUser generates an omitted 
   )).value;
 
   assert.equal(workspace.slug, "operations-team");
-  assert.equal(calls.insert, 1);
-  assert.equal(calls.ensureOwnerMembership, 1);
-  assert.equal(calls.ensureWorkspaceSettings, 1);
+  assert.equal(insertedPayloads.length, 1);
   assert.equal(insertedPayloads[0].slug, "operations-team");
   assert.equal(insertedPayloads[0].isPersonal, false);
   assert.equal(insertedPayloads[0].ownerUserId, "7");
@@ -571,8 +570,14 @@ test("workspaceService.resolveWorkspaceContextForUserBySlug returns workspace-no
 });
 
 test("workspaceService.resolveWorkspaceContextForUserBySlug allows personal tenancy access when membership is active", async () => {
+  const memberships = [];
   const { service } = createWorkspaceServiceFixture({
     tenancyMode: "personal",
+    // User 7 is an active member, not the owner, of user 99's workspace.
+    membershipResolver(workspaceId, userId) {
+      memberships.push([String(workspaceId), String(userId)]);
+      return { workspaceId: String(workspaceId), userId: String(userId), roleSid: "member", status: "active" };
+    },
     personalWorkspace: {
       id: "1",
       slug: "my-personal",
@@ -603,8 +608,9 @@ test("workspaceService.resolveWorkspaceContextForUserBySlug allows personal tena
   );
 
   assert.equal(context.workspace.slug, "team-alpha");
-  assert.equal(context.membership.roleSid, "owner");
-  assert.deepEqual(context.permissions, ["*"]);
+  assert.deepEqual(memberships, [["42", "7"]]);
+  assert.equal(context.membership.roleSid, "member");
+  assert.deepEqual(context.permissions, ["workspace.settings.view"]);
 });
 
 test("workspaceService.resolveWorkspaceContextForUserBySlug grants owner access even when membership row is missing", async () => {
@@ -837,8 +843,8 @@ test("workspaceService.getWorkspaceForAuthenticatedUser resolves workspace from 
   assert.equal(workspace.name, "Team Alpha");
 });
 
-test("workspaceService.updateWorkspaceForAuthenticatedUser updates workspace profile fields", async () => {
-  const { service, calls } = createWorkspaceServiceFixture();
+test("workspaceService.updateWorkspaceForAuthenticatedUser sends only the workspace profile fields to the repository", async () => {
+  const { service, updates } = createWorkspaceServiceFixture();
 
   const workspace = (await service.updateWorkspaceForAuthenticatedUser(
     {
@@ -849,11 +855,14 @@ test("workspaceService.updateWorkspaceForAuthenticatedUser updates workspace pro
     "tony3",
     {
       name: "Updated Workspace",
-      avatarUrl: "https://example.com/acme.png"
+      avatarUrl: "https://example.com/acme.png",
+      slug: "renamed",
+      ownerUserId: "99",
+      isPersonal: false
     }
   )).value;
 
-  assert.equal(calls.updateById, 1);
+  // The workspace the slug names, and only its name and avatar: its slug, owner and kind are not the caller's to change.
+  assert.deepEqual(updates, [["1", { name: "Updated Workspace", avatarUrl: "https://example.com/acme.png" }]]);
   assert.equal(workspace.name, "Updated Workspace");
-  assert.equal(workspace.avatarUrl, "https://example.com/acme.png");
 });

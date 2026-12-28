@@ -46,14 +46,15 @@ async function connectionId(dialect, trx) {
 }
 
 // Resolves once the connection waits for a lock: on PostgreSQL its wait event says so; on MariaDB/MySQL, whose test
-// user sees its own connections in the process list without the PROCESS privilege, a statement running for a second.
+// user sees its own connections in the process list without the PROCESS privilege, its locking read still running
+// (the holder keeps the row locked, so that read is waiting for it).
 async function untilWaiting(knex, dialect, id) {
   const deadline = Date.now() + 10_000;
   while (Date.now() < deadline) {
     const waiting = dialect === "postgres"
       ? (await knex.raw("SELECT count(*)::int AS n FROM pg_stat_activity WHERE pid = ? AND wait_event_type = 'Lock'", [id])).rows[0].n
       : (await knex.raw(
-          "SELECT COUNT(*) AS n FROM information_schema.PROCESSLIST WHERE ID = ? AND COMMAND = 'Query' AND TIME >= 1",
+          "SELECT COUNT(*) AS n FROM information_schema.PROCESSLIST WHERE ID = ? AND COMMAND = 'Query' AND INFO LIKE '%for update%'",
           [id]
         ))[0][0].n;
     if (Number(waiting) > 0) return;

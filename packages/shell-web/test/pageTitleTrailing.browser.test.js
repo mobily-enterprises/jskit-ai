@@ -3,7 +3,6 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
 test.use({ fixtureApp: { fixtureRoot: fileURLToPath(new URL("../fixtures/adaptive-shell/", import.meta.url)) } });
-test.describe.configure({ timeout: 90_000 });
 const options = { tag: "@shell-web-browser-integration" };
 // An app's job page (fixtures/adaptive-shell/src/JobPage.vue): the ship's name, then the job's status chips.
 const TITLE = "MINERAL HELLAS";

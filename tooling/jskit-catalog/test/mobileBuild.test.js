@@ -47,16 +47,20 @@ test("the mobile build fails when a service worker lands in the output, naming i
   }
 });
 
-test("the mobile build refuses without the server's address or with a webDir outside the app", async () => {
-  const noAddress = await makeApp({ apiBaseUrl: "" });
+test("the mobile build refuses without the server's absolute http or https address or with a webDir outside the app", async () => {
+  const addresses = ["", "/api", "ftp://api.example.com"];
+  const apps = await Promise.all(addresses.map((apiBaseUrl) => makeApp({ apiBaseUrl })));
   const outside = await makeApp({ webDir: "../elsewhere" });
   try {
     const vite = fakeVite(["index.html"]);
-    await assert.rejects(buildMobile({ appRoot: noAddress, build: vite.build }), /config\.mobile\.apiBaseUrl/u);
+    for (const [index, appRoot] of apps.entries()) {
+      await assert.rejects(buildMobile({ appRoot, build: vite.build }), {
+        message: "config.mobile.apiBaseUrl in config/public.js must be the server's absolute address for a mobile build."
+      }, JSON.stringify(addresses[index]));
+    }
     await assert.rejects(buildMobile({ appRoot: outside, build: vite.build }), /webDir must name a folder inside the app/u);
     assert.equal(vite.calls.length, 0, "nothing is built when the inputs are wrong");
   } finally {
-    await rm(noAddress, { recursive: true, force: true });
-    await rm(outside, { recursive: true, force: true });
+    for (const appRoot of [...apps, outside]) await rm(appRoot, { recursive: true, force: true });
   }
 });

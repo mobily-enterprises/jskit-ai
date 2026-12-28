@@ -125,10 +125,7 @@ A CLI-only or non-JSKIT app uses the same token Env and region with its native
 HTTP/Storyblok client. Keep the same published-default and preview authorization
 rules; it does not need a hosted editor or a JSKIT server.
 
-Current focused source proof: four Storyblok cases pass, covering all regions,
-credential rotation/restart, page/list results, linked content and assets,
-invalid paths/results, policy-denied draft access and provider failures. No
-live space or generated application was used. The same four cases pass through
-installed package exports in a disposable CLI consumer. Public configuration and
-API-key connection/disconnect checks pass at compact, medium and expanded widths,
-including region persistence, inline instructions and horizontal-overflow checks.
+`test/storyblok.test.js` covers all regions, credential rotation/restart,
+page/list results, linked content and assets, invalid paths/results,
+policy-denied draft access and provider failures. No live space or generated
+application was used.

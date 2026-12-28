@@ -2,14 +2,8 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import knex from "knex";
 import { createActionCatalogue } from "@jskit-ai/kernel/server/actions";
 import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
-import transcriptsMigration from "../../migrations/assistant_transcripts_initial.cjs";
-import withdrawnDraftColumnMigration from "../../migrations/assistant_transcripts_withdrawn_draft_column.cjs";
-import summaryMigration from "../../migrations/assistant_transcripts_summary.cjs";
-import claimsMigration from "../../migrations/assistant_turn_requests.cjs";
-import leasesMigration from "../../migrations/assistant_turn_leases.cjs";
 import memoriesMigration from "../../migrations/assistant_memories.cjs";
 import { createAssistantMemoryActions } from "../../src/server/assistantMemoryActions.js";
 import { createAssistantConversationRuntime } from "../../src/server/createAssistantRuntime.js";
@@ -24,6 +18,7 @@ import { NO_PERSON_CONTEXT, createPersonContextPrompt } from "../../src/server/s
 import { NO_TURN_GUARD, createTurnAdmission } from "../../src/server/support/turnGuard.js";
 import { createScriptedModel } from "./scriptedModel.js";
 import { createTestAssistantStore } from "./assistantStore.js";
+import { answer, assistantDatabase, callsTool } from "./chatStreamServer.js";
 
 // Two workspaces, and the people in them. Ava and Ben are members of "team"; Carl is signed in and let into "team" by a
 // surface that does not require membership, but is no member; Dana is a member of "elsewhere" only.
@@ -59,18 +54,12 @@ function contextOf(actor, { workspace = TEAM, surface = "assistant" } = {}) {
 /** A SQLite database in a directory of the test's own, with the assistant's tables, which `t` removes. */
 async function memoryDatabase(t) {
   const directory = await mkdtemp(path.join(tmpdir(), "assistant-memory-"));
-  const db = knex({ client: "better-sqlite3", connection: { filename: path.join(directory, "assistant.sqlite") },
-    useNullAsDefault: true, pool: { min: 1, max: 1 } });
+  let db;
   t.after(async () => {
-    await db.destroy();
+    await db?.destroy();
     await rm(directory, { recursive: true, force: true });
   });
-  await db.schema.createTable("users", table => table.bigInteger("id").primary());
-  await db("users").insert([{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }]);
-  for (const migration of [transcriptsMigration, withdrawnDraftColumnMigration, summaryMigration, claimsMigration, leasesMigration,
-    memoriesMigration]) {
-    await migration.up(db);
-  }
+  db = await assistantDatabase({ userIds: [1, 2, 3, 4], more: [memoriesMigration], filename: path.join(directory, "assistant.sqlite") });
   return db;
 }
 
@@ -98,17 +87,6 @@ async function memoryServer(t, db) {
       context: { ...contextOf(actor, { workspace, surface }), channel } });
   }
   return { store, memories, actions, published, run };
-}
-
-/** A model step that answers `text` and stops. */
-async function* answer(text) {
-  yield { choices: [{ delta: { content: text }, finish_reason: "stop" }] };
-}
-
-/** A model step that calls the tool `name` once with `input`. */
-async function* callsTool(name, input) {
-  yield { choices: [{ delta: { tool_calls: [{ index: 0, id: `call-${name}`, function: { name, arguments: JSON.stringify(input) } }] } }] };
-  yield { choices: [{ delta: {}, finish_reason: "tool_calls" }] };
 }
 
 const textOf = content => typeof content === "string" ? content : content.map(part => part.text || "").join("");

@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { nativeCommandHook, wrapNativeCommand } from "../src/server/conversation/commandWrapper.js";
 import { createConversationRuntime, createMemoryConversationStorage } from "../src/server/conversation/index.js";
+import { testEnvironment } from "../../../tooling/test-support/testEnvironment.mjs";
 
 test("a command wrapper receives exactly one original argument, including shell syntax", async t => {
   const directory = await mkdtemp(path.join(tmpdir(), "jskit-command-wrapper-"));
@@ -14,7 +15,7 @@ test("a command wrapper receives exactly one original argument, including shell 
   const wrapper = path.join(directory, "wrapper's executable");
   await writeFile(wrapper, `#!${process.execPath}\nimport { writeFileSync } from 'node:fs';\nwriteFileSync(process.env.RECEIPT, JSON.stringify(process.argv.slice(2)));\n`, { mode: 0o700 });
   const command = "printf '%s' \"$SECRET\"\n$(touch escaped) `touch escaped` '🌏'";
-  execFileSync("sh", ["-c", wrapNativeCommand(wrapper, command)], { cwd: directory, env: { ...process.env, RECEIPT: path.join(directory, "receipt") } });
+  execFileSync("sh", ["-c", wrapNativeCommand(wrapper, command)], { cwd: directory, env: testEnvironment({ RECEIPT: path.join(directory, "receipt") }) });
   assert.deepEqual(JSON.parse(await readFile(path.join(directory, "receipt"), "utf8")), [command]);
   await assert.rejects(readFile(path.join(directory, "escaped")), { code: "ENOENT" });
 });
@@ -34,7 +35,7 @@ test("native command hooks preserve tool options and deny malformed commands", (
 test("the native hook executable fails closed on malformed or oversized input", () => {
   const executable = fileURLToPath(new URL("../src/server/conversation/commandHook.js", import.meta.url));
   for (const input of ["invalid JSON", "x".repeat(2 * 1024 * 1024 + 1)]) {
-    const output = JSON.parse(execFileSync(process.execPath, [executable, "/host/wrapper"], { input, encoding: "utf8" }));
+    const output = JSON.parse(execFileSync(process.execPath, [executable, "/host/wrapper"], { input, encoding: "utf8", env: testEnvironment() }));
     assert.equal(output.hookSpecificOutput.permissionDecision, "deny");
   }
 });

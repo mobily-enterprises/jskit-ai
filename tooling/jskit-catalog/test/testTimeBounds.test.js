@@ -7,7 +7,8 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { checkTestRuns, formatTestRunsReport } from "../scripts/testing/runs.mjs";
-import { checkTestTimes, readTestTimeBounds } from "../scripts/testing/time-report.mjs";
+import { checkTestTimes, readTestTimeBounds, resolveTestTimeBounds } from "../scripts/testing/time-report.mjs";
+import { testEnvironment } from "./support/environment.js";
 
 const execFileAsync = promisify(execFile);
 const CLI_PATH = fileURLToPath(new URL("../scripts/jskit.mjs", import.meta.url));
@@ -31,8 +32,7 @@ async function writeProject(root, files) {
 
 /** `jskit test` in `root`, outside this run's own node --test context: its exit code and output. */
 async function jskitTest(root, args = []) {
-  const env = { ...process.env, V64_TEST_CONCURRENCY: "1" };
-  delete env.NODE_TEST_CONTEXT;
+  const env = testEnvironment({ V64_TEST_CONCURRENCY: "1" });
   try {
     const { stdout, stderr } = await execFileAsync(process.execPath, [CLI_PATH, "test", ...args], { cwd: root, env, timeout: 60_000 });
     return { code: 0, output: stdout + stderr };
@@ -217,4 +217,12 @@ test("a run's report warns when its files took noticeably longer than the last t
   assert.doesNotMatch(report({ "test/a.test.js": 66_000, "test/b.test.js": 55_000, "test/c.test.js": 44_000 }), /warning/u);
   assert.doesNotMatch(checkTestTimes({ bounds, files: {}, tests: [], wallMs: 1000, previous: { "test/a.test.js": 1000 },
     finished: { "test/a.test.js": 20_000 } }).report, /warning/u);
+});
+
+test("test-time-bounds.json's graceMs is at least two of the outside stop's looks", () => {
+  const refusal = { message: "test-time-bounds.json: graceMs must be at least 500 ms, two of the outside stop's looks." };
+  assert.throws(() => resolveTestTimeBounds({ graceMs: 499 }), refusal);
+  assert.throws(() => resolveTestTimeBounds({ graceMs: { ms: 100, reason: "a fast machine" } }), refusal);
+  assert.equal(resolveTestTimeBounds({ graceMs: 500 }).graceMs, 500);
+  assert.equal(resolveTestTimeBounds({ graceMs: { ms: 2000, reason: "a loaded machine" } }).graceMs, 2000);
 });

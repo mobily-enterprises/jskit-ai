@@ -8,6 +8,8 @@ import { silentLogger } from "../runtime/logger.js";
 import { createCapabilityRuntime } from "../../shared/capabilities/runtime.js";
 import { defineFeature } from "../features/defineFeature.js";
 import { HttpProvider } from "./HttpProvider.js";
+import { createCapabilityHttpRuntime } from "./capabilityHttpRuntime.js";
+import { createActionCatalogue } from "../actions/actionCatalogue.js";
 
 function createFastifyStub() {
   return {
@@ -214,4 +216,35 @@ test("route transport reaches the error handler before the route handler runs, e
   assert.deepEqual(reply.payload, { query: { steps: ["client", "transport"] } });
   assert.equal(reply.headers["content-type"], "application/vnd.api+json");
   await runtime.shutdown();
+});
+
+test("the HTTP runtime refuses a malformed or repeated visibility resolver, and any registration after it starts", async () => {
+  const http = createCapabilityHttpRuntime({ fastify: createFastifyStub(), actions: createActionCatalogue(), rateLimits: {} });
+  const resolve = () => ({});
+
+  assert.throws(() => http.registerVisibilityResolver({ id: " ", resolve }), {
+    name: "TypeError",
+    message: "HTTP visibility resolver id is required."
+  });
+  assert.throws(() => http.registerVisibilityResolver({ id: "workspace", resolve: "workspace" }), {
+    name: "TypeError",
+    message: 'HTTP visibility resolver "workspace" requires resolve().'
+  });
+  assert.equal(http.registerVisibilityResolver({ id: "workspace", resolve }), http);
+  http.registerVisibilityResolver({ id: "account", resolve });
+  assert.throws(() => http.registerVisibilityResolver({ id: "workspace", resolve }), {
+    message: 'HTTP visibility resolver "workspace" is duplicated.'
+  });
+  http.router.get("/one", { surface: "app", visibility: "public" }, async () => ({}));
+  http.router.get("/two", { surface: "app", visibility: "public" }, async () => ({}));
+  http.router.get("/hidden", { surface: "app", visibility: "public", internal: true }, async () => ({}));
+
+  assert.deepEqual(http.diagnostics(), { started: false, routeCount: 2, visibilityResolverIds: ["account", "workspace"] });
+
+  await http.start();
+  assert.deepEqual(http.diagnostics(), { started: true, routeCount: 2, visibilityResolverIds: ["account", "workspace"] });
+  assert.throws(() => http.registerVisibilityResolver({ id: "late", resolve }), {
+    message: "HTTP runtime registration is closed after startup."
+  });
+  await assert.rejects(() => http.start(), { message: "HTTP runtime registration is closed after startup." });
 });

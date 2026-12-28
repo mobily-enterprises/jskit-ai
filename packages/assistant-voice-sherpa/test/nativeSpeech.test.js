@@ -24,7 +24,11 @@ function steadySpeech(configuration) {
       tokens: path.join(modelsRoot, "tts", "tokens.txt") } } }) };
 }
 
-test("real installed models synthesize configured voices, retain the last spoken word and cancel output", { skip: !modelsRoot, timeout: 120000 }, async t => {
+test("real installed models synthesize configured voices, retain the last spoken word and cancel output", {
+  skip: modelsRoot ? false : "needs prepared models in JSKIT_VOICE_TEST_MODELS, which no CI run downloads; run it as the README's " +
+    "\"JSKIT_VOICE_TEST_MODELS=/srv/speech/models npm test --workspace packages/assistant-voice-sherpa -- test/nativeSpeech.test.js\"",
+  timeout: 120000
+}, async t => {
   const configuration = steadySpeech(JSON.parse(await readFile(path.join(modelsRoot, "speech.json"), "utf8")));
   const loadStarted = performance.now();
   const engine = await createSherpaSpeechEngine({ modelsRoot, configuration, recognitionWorkers: 1, synthesisWorkers: 1 });

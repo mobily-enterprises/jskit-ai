@@ -166,15 +166,11 @@ encrypted grant and pending attempts; it does not revoke other Xero connections.
 Callers must surface provider errors, preserve the file-store key across
 restarts and authorise each named operation before references are resolved.
 
-The focused source suite currently passes 24 controlled tests, covering OAuth,
-tenant access, reads/writes, report and budget results, raw attachment transfer,
-encrypted persistence, interruption and redacted failures. All provider responses
-are fixtures. Earlier public editor phone/desktop checks covered the initial
-Basic registration, 24 permission choices, ownership, references and persistence;
-they do not prove the subsequently expanded instructions. The updated compact-screen form check passed with the expanded instructions
-and persistence assertions. The offline installed-package suite also passed
-24/24 tests through public exports. The current expanded instructions have not
-been rerun at desktop width; the earlier desktop form evidence is retained. No real registration, consent, accounting
+`test/xero.test.js` (run it with `npx jskit test test/xero.test.js` in
+`packages/connectors-catalog`) covers OAuth, tenant access, reads/writes, report
+and budget results, raw attachment transfer, encrypted persistence, interruption,
+redacted failures and the guide example's refusals. All provider responses
+are fixtures. No real registration, consent, accounting
 data or generated application has been exercised.
 
 ## Payment reads

@@ -9,7 +9,7 @@
   },
   "type": "module",
   "scripts": {
-    "test": "jskit test test/*.test.js"
+    "test": "jskit test"
   },
   "files": [
     "src",

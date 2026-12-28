@@ -271,12 +271,31 @@ function createWorkspaceShellRouter(opening = "/") {
       navigations.push(`${isNotFoundRoute(to) ? "not found at " : ""}${to.fullPath}`);
     }
   });
-  return { router, navigations };
+  return { router: trackNavigations(router), navigations };
 }
 
-async function settle() {
-  for (let turn = 0; turn < 10; turn += 1) {
-    await flushTasks();
+/**
+ * Counts each push and replace the router starts while it runs, so `settle(router)` waits for the navigations the
+ * runtime starts on its own (it never returns them) to end, and for those they start in turn.
+ */
+function trackNavigations(router) {
+  const pending = new Set();
+  for (const method of ["push", "replace"]) {
+    const navigate = router[method].bind(router);
+    router[method] = (...args) => {
+      const navigation = navigate(...args);
+      pending.add(navigation);
+      navigation.then(() => pending.delete(navigation), () => pending.delete(navigation));
+      return navigation;
+    };
+  }
+  router.pendingNavigations = pending;
+  return router;
+}
+
+async function settle(router) {
+  while (router.pendingNavigations.size > 0) {
+    await Promise.allSettled([...router.pendingNavigations]);
   }
 }
 
@@ -892,7 +911,7 @@ test("bootstrap placement runtime opens a workspace the server refuses as the No
       await runtime.applyBootstrapPayload({ request, payload: refusalPayload("missing", status) });
       await router.push(opening);
       await router.isReady();
-      await settle();
+      await settle(router);
 
       assert.equal(isNotFoundRoute(router.currentRoute.value), true, label);
       assert.deepEqual(navigations, [`not found at ${opening}`], label);
@@ -923,7 +942,7 @@ test("bootstrap placement runtime shows the Not found page at a workspace addres
     await router.push("/w/missing/projects");
     assert.deepEqual(bootstrapRuntime.calls, ["route"], status);
     await runtime.applyBootstrapPayload({ request: runtime.resolveBootstrapRequest(), payload: refusalPayload("missing", status) });
-    await settle();
+    await settle(router);
 
     assert.equal(isNotFoundRoute(router.currentRoute.value), true, status);
     assert.deepEqual(navigations, ["/w/acme", "/w/missing/projects", "not found at /w/missing/projects"], status);
@@ -952,13 +971,13 @@ test("bootstrap placement runtime opens a workspace it refused once the person j
     });
     await router.push("/w/missing");
     await router.isReady();
-    await settle();
+    await settle(router);
     assert.equal(isNotFoundRoute(router.currentRoute.value), true, status);
 
     // The person accepts an invitation to the workspace on another page, and the workspaces page opens it.
     await router.push("/home");
     await router.push("/w/missing");
-    await settle();
+    await settle(router);
     assert.equal(isNotFoundRoute(router.currentRoute.value), true, `${status}: the refusal answers until the bootstrap does`);
     await runtime.applyBootstrapPayload({
       request: runtime.resolveBootstrapRequest(),
@@ -968,7 +987,7 @@ test("bootstrap placement runtime opens a workspace it refused once the person j
         permissions: []
       }
     });
-    await settle();
+    await settle(router);
 
     assert.equal(runtime.getWorkspaceBootstrapStatus("missing"), WORKSPACE_BOOTSTRAP_STATUS_RESOLVED, status);
     assert.equal(isNotFoundRoute(router.currentRoute.value), false, `${status}: the workspace opens`);
@@ -1167,7 +1186,7 @@ function createLoopLimitedRouter({ limit = 20, guard = null } = {}) {
     replaceCalls.push(String(target));
     return replaceCalls.length > limit ? Promise.resolve() : replace(target);
   };
-  return { router, replaceCalls };
+  return { router: trackNavigations(router), replaceCalls };
 }
 
 function createSignInSurfaceContext({ authenticated = false, opsOwner = true } = {}) {
@@ -1230,9 +1249,7 @@ test("bootstrap placement runtime does not redirect again when its own redirect 
   const first = runtime.applyBootstrapPayload({ request: createBootstrapRequest("/ops"), payload });
   const second = runtime.applyBootstrapPayload({ request: createBootstrapRequest("/ops"), payload });
   await Promise.all([first, second]);
-  for (let turn = 0; turn < 5; turn += 1) {
-    await flushTasks();
-  }
+  await settle(router);
 
   assert.deepEqual(replaceCalls, ["/home", "/home"]);
   assert.equal(router.currentRoute.value.fullPath, "/home");

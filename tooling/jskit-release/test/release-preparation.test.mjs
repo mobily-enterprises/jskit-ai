@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { callKinds, fixtureVersions, publicationFixture, publicationTemplate, publishFixtureBaseline } from "./support/npm-publication-fixture.mjs";
 import { snapshotFiles } from "../src/npm-publication.mjs";
+import { testEnvironment } from "./support/environment.mjs";
 
 // The fixture's template is made as the file loads, outside every test's time limit (Node bills a top-level before hook
 // to the first test).
@@ -161,4 +165,46 @@ test("preparation closes each released package's CHANGELOG Unreleased entries as
   const repeat = f.run(["prepare"]);
   assert.equal(repeat.status, 0, repeat.stderr);
   assert.deepEqual(await snapshotFiles(f.repo), after);
+});
+
+test("preparation refuses a repository with no publishable package", async t => {
+  const root = await mkdtemp(path.join(tmpdir(), "jskit-release-private-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(path.join(root, "package.json"), JSON.stringify({ name: "private-tool", private: true, workspaces: ["packages/*"] }));
+  await mkdir(path.join(root, "packages/internal"), { recursive: true });
+  await writeFile(path.join(root, "packages/internal/package.json"), JSON.stringify({ name: "internal", version: "1.0.0", private: true }));
+  const result = spawnSync(process.execPath, [fileURLToPath(new URL("../bin/jskit-release.mjs", import.meta.url)), "prepare"],
+    { cwd: root, encoding: "utf8", env: testEnvironment(root) });
+  assert.equal(result.status, 1);
+  assert.ok(result.stderr.includes(`No publishable packages found in ${await realpath(root)}.`), result.stderr);
+});
+
+test("preparation stops on a failing prepare command, and on a file another writer changed while it ran, applying nothing", async t => {
+  const f = await publicationFixture(t, "jskit");
+  const rootManifest = path.join(f.repo, "package.json");
+  const root = JSON.parse(await readFile(rootManifest, "utf8"));
+  const regenerate = root.jskitRelease.prepare;
+  const setPrepare = async command => {
+    await writeFile(rootManifest, JSON.stringify({ ...root, jskitRelease: { ...root.jskitRelease, prepare: command } }) + "\n");
+    return snapshotFiles(f.repo);
+  };
+
+  let before = await setPrepare(`${regenerate} && node -e "console.error('the generator broke'); process.exit(3)"`);
+  const failed = f.run(["prepare"]);
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /Release prepare command `.+` failed with exit code 3\. the generator broke/u);
+  assert.deepEqual(await snapshotFiles(f.repo), before, "a failed prepare command applies nothing");
+
+  // The prepare command writes generated.txt in the staged copy it runs in, and another writer writes it in the checkout.
+  await writeFile(path.join(f.repo, "scripts/side-writer.mjs"), "import { writeFileSync } from \"node:fs\";\nimport path from \"node:path\";\n" +
+    "writeFileSync(\"generated.txt\", \"prepared\\n\");\nwriteFileSync(path.join(process.env.LIVE_REPO, \"generated.txt\"), \"another writer\\n\");\n");
+  before = await setPrepare(`${regenerate} && node ./scripts/side-writer.mjs`);
+  const raced = f.run(["prepare"], { LIVE_REPO: f.repo });
+  assert.equal(raced.status, 1);
+  assert.match(raced.stderr, /generated\.txt changed during preparation\. Retry after that work finishes\./u);
+  const after = await snapshotFiles(f.repo);
+  assert.equal(await readFile(path.join(f.repo, "generated.txt"), "utf8"), "another writer\n", "the other writer's file stays");
+  after.delete("generated.txt");
+  assert.deepEqual(after, before, "nothing the preparation planned was applied");
+  assert.equal((await f.calls()).some(call => ["install", "publish"].includes(call.args[0])), false);
 });

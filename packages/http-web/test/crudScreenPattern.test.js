@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import path from "node:path";
 import test from "node:test";
-import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
-import { compileScript, compileTemplate, parse } from "@vue/compiler-sfc";
+import { babelParse, compileScript, compileTemplate, parse } from "@vue/compiler-sfc";
 import { createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { createMemoryHistory, createRouter } from "vue-router";
@@ -18,7 +16,6 @@ import { useCrudAddEditScreen } from "../src/client/composables/useCrudAddEditSc
 import { useCrudListScreen } from "../src/client/composables/useCrudListScreen.js";
 import { findSpinnerMarkup } from "./support/spinnerMarkup.js";
 
-const execFileAsync = promisify(execFile);
 const patternRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../patterns/crud-screen-set"
@@ -135,12 +132,13 @@ test("CRUD screen pattern is thin app-owned source over shared public screens", 
 
   for (const file of files) {
     const absolutePath = path.join(exampleRoot, file);
+    const source = await readFile(absolutePath, "utf8");
     if (file.endsWith(".js")) {
-      await execFileAsync(process.execPath, ["--check", absolutePath]);
+      // Parsed as the module it is; a syntax error throws, naming the line.
+      assert.doesNotThrow(() => babelParse(source, { sourceType: "module", sourceFilename: absolutePath }), file);
       continue;
     }
 
-    const source = await readFile(absolutePath, "utf8");
     const { descriptor, errors } = parse(source, { filename: absolutePath });
     assert.deepEqual(errors, []);
     if (descriptor.scriptSetup) {

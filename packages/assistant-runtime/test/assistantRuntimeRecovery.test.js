@@ -126,6 +126,18 @@ test("a failure the server reports still shows as an error, and nothing is read 
   assert.equal(runtime.state.messages.value.at(-1).status, "error");
 });
 
+test("a turn that completes without any assistant text fails, saying the assistant returned no output", async t => {
+  const { runtime, requests } = await sendsMessage(t, [async onEvent => {
+    onEvent({ type: "meta", messageId: "m", conversationId: "5" });
+    onEvent({ type: "done", messageId: "m", status: "completed", storedMessageIds: { user: "41", assistant: "44" } });
+  }]);
+  await until(() => !runtime.state.isStreaming.value, "The empty turn ends");
+  assert.equal(requests.length, 1);
+  assert.equal(runtime.state.error.value, "Assistant returned no output.");
+  const reply = runtime.state.messages.value.at(-1);
+  assert.deepEqual([reply.status, reply.error], ["error", "Assistant returned no output."]);
+});
+
 test("a failure the server reports after the stream dropped shows as an error", async t => {
   const { runtime, requests } = await sendsMessage(t, [dropsDuringTheTool, async onEvent => {
     onEvent({ type: "meta", messageId: "m", conversationId: "5" });
@@ -146,7 +158,9 @@ test("a dropped turn the server never settles ends at the turn's time limit, whi
     t.mock.timers.tick(1000);
   }
   await until(() => !runtime.state.isStreaming.value, "The turn's time limit ends it");
-  assert.ok(requests.length > 2 && requests.length < 40, `${requests.length} reads in the turn's 120 s`);
+  // The dropped stream, then reads at once, after 1, 2 and 4 s, then every 5 s until the time limit: seconds 0, 0, 1,
+  // 3, 7 and 12 to 117.
+  assert.equal(requests.length, 27, "reads in the turn's 120 s");
   assert.match(runtime.state.error.value, /connection to the assistant dropped/u);
   assert.equal(runtime.state.messages.value.at(-1).status, "error");
   assert.equal(cancels.length, 1, "A closed stream no longer stops the server's turn: the time limit asks for it");

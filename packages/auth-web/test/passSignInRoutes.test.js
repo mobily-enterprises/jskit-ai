@@ -18,6 +18,8 @@ import { localServiceOptions } from "../../auth-provider-local-core/test-support
 import { createPassIssuer, passIdentityByEmail, passwordlessAccount } from "../../auth-provider-local-core/test-support/passSignInScenario.js";
 import { AuthWebFeature } from "../src/server/AuthWebFeature.js";
 import { DEFAULT_AUTH_RATE_LIMITS } from "../src/server/authRateLimits.js";
+import { registerPassSignInRoutes } from "../src/server/routes/passSignInRoutes.js";
+import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
 
 /**
  * The auth routes and policy over local auth in a store of the test's own, trusting the issuer's passes when `env`
@@ -133,4 +135,35 @@ test("a pass sign-in limit with no limiter to enforce it stops startup", async (
       .test(String(error.details?.cause?.message || error.message)));
   const { app: unlimited } = await startApp(t, { env: issuer.env, config: { auth: { rateLimits: { ...everyOtherLimitOff, passSignIn: false } } } });
   assert.equal((await postPass(unlimited, issuer.pass("ada@example.com"))).headers.location, "/");
+});
+
+test("a pass sign-in that fails inside the server answers its error instead of sending the person to sign in", async (t) => {
+  let failure = null;
+  const written = [];
+  const service = {
+    async signInWithPass() {
+      throw failure;
+    },
+    writeSessionCookies: (_reply, session) => written.push(session)
+  };
+  const app = Fastify({ logger: false });
+  t.after(() => app.close());
+  await registerPassSignInRoutes(app, { service, rateLimit: null });
+
+  for (const [error, statusCode] of [
+    [new AppError(500, "The identity store is down.", { code: "auth.store.down" }), 500],
+    [new AppError(503, "The issuer's keys are unavailable.", { code: "auth.pass.keysUnavailable" }), 503],
+    [new TypeError("Cannot read properties of undefined"), 500]
+  ]) {
+    failure = error;
+    const response = await postPass(app, "a pass");
+    assert.equal(response.statusCode, statusCode, response.body);
+    assert.equal(response.headers.location, undefined, "no redirect to /auth/login");
+    assert.deepEqual(response.cookies, []);
+  }
+  assert.deepEqual(written, []);
+
+  // A 4xx refusal, by contrast, goes to the sign-in page with its reason.
+  failure = new AppError(401, "This pass was already used.", { code: "auth.pass.replayed" });
+  sentToSignIn(await postPass(app, "a pass"), "auth.pass.replayed");
 });

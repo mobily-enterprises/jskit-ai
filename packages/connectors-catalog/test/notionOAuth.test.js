@@ -52,7 +52,7 @@ test("Notion exchanges JSON with Basic auth and persists rotated refresh tokens 
   assert.equal(tokenRequests, 0);
   const completion = { ...input, callbackUrl: `${callback}?code=fixture&state=${url.searchParams.get("state")}` };
   assert.equal((await service.completeAuthorization(completion)).status, "connected");
-  await assert.rejects(service.completeAuthorization(completion));
+  await assert.rejects(service.completeAuthorization(completion), { code: "connector_attempt_invalid" });
   assert.equal(tokenRequests, 1);
   for (let i = 0; i < 2; i++) {
     now += 61_000;
@@ -60,7 +60,7 @@ test("Notion exchanges JSON with Basic auth and persists rotated refresh tokens 
     assert.deepEqual(await restarted.invoke({ ...input, operation: "content.search", input: {} }), { object: "list", results: [], has_more: false });
   }
   assert.equal(tokenRequests, 3);
-  await assert.rejects(service.invoke({ ...input, context: { ...input.context, subjectId: "bob" }, operation: "content.search", input: {} }));
+  await assert.rejects(service.invoke({ ...input, context: { ...input.context, subjectId: "bob" }, operation: "content.search", input: {} }), { code: "connector_reconnect_required" });
   assert.equal(tokenRequests, 3);
 });
 
@@ -94,9 +94,9 @@ test("Notion rejects failed or malformed token exchanges without replay or secre
       return true;
     });
     assert.equal(requests, 1);
-    await assert.rejects(service.completeAuthorization(completion));
+    await assert.rejects(service.completeAuthorization(completion), { code: "connector_attempt_invalid" });
     assert.equal(requests, 1);
-    await assert.rejects(service.invoke({ ...input, operation: "content.search", input: {} }));
+    await assert.rejects(service.invoke({ ...input, operation: "content.search", input: {} }), { code: "connector_reconnect_required" });
     assert.equal(requests, 1);
   }
 });
@@ -151,7 +151,7 @@ test("Notion hosted MCP uses separate PKCE/form credentials and tool discovery",
   const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
   assert.deepEqual(await restarted.invoke({ ...input, operation: "tools.list", input: {} }), { tools: [] });
   assert.equal(exchanges, 2);
-  await assert.rejects(service.invoke({ ...input, operation: "content.search", input: {} }));
+  await assert.rejects(service.invoke({ ...input, operation: "content.search", input: {} }), { code: "connector_operation_unknown" });
   const invalid = structuredClone(configuration); invalid.integrations.notes.accountMode = "per-user";
   assert.throws(() => createConnectionService({ appEnv: "test", ...options, configuration: invalid }));
 });

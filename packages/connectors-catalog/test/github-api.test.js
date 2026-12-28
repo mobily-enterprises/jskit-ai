@@ -5,6 +5,7 @@ import { createConnectionService } from "../../connectors-core/src/server/index.
 import { createFileConnectionStore, createCredentialProtection } from "../../connectors-core/src/server/fileStorage.js";
 import { githubApiProvider } from "../src/server/github-api.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { refusedFor } from "./support/refusals.js";
 
 for (const perUser of [false, true]) test(`GitHub OAuth ${perUser ? "per-user non-expiring" : "shared rotating"} grants preserve protocol and ownership`, async (t) => {
   const directory = await makeTestDirectory("github-oauth-test-");
@@ -45,20 +46,9 @@ for (const perUser of [false, true]) test(`GitHub OAuth ${perUser ? "per-user no
       return Response.json({ id: 123, login: "fixture" });
     }
   };
+  // Cancel, denial, replay, single refresh, restart and owner isolation are the shared OAuth flow, proved once in
+  // connectors-core's connectionService tests; this test keeps GitHub's own protocol and grant shapes.
   const service = createConnectionService({ appEnv: "test", ...options });
-  for (const outcome of ["cancel", "denied"]) {
-    const attempt = new URL((await service.beginAuthorization(input)).authorizationUrl);
-    const denied = new URL(callback);
-    denied.searchParams.set("state", attempt.searchParams.get("state"));
-    if (outcome === "cancel") {
-      await service.cancelAuthorization({ ...input, state: attempt.searchParams.get("state") });
-      denied.searchParams.set("code", "unused");
-    } else denied.searchParams.set("error", "access_denied");
-    await assert.rejects(service.completeAuthorization({ ...input, callbackUrl: denied.href }), {
-      code: outcome === "cancel" ? "connector_attempt_invalid" : "connector_consent_denied"
-    });
-  }
-  assert.equal(exchanges, 0);
   const { authorizationUrl } = await service.beginAuthorization(input);
   const url = new URL(authorizationUrl);
   assert.equal(url.origin + url.pathname, "https://github.com/login/oauth/authorize");
@@ -67,25 +57,10 @@ for (const perUser of [false, true]) test(`GitHub OAuth ${perUser ? "per-user no
   returned.searchParams.set("code", "code");
   returned.searchParams.set("state", url.searchParams.get("state"));
   assert.equal((await service.completeAuthorization({ ...input, callbackUrl: returned.href })).status, "connected");
-  await assert.rejects(service.completeAuthorization({ ...input, callbackUrl: returned.href }), { code: "connector_attempt_invalid" });
   time += 40_000;
-  await Promise.all([service.invoke({ ...input, operation: "account.read" }), service.invoke({ ...input, operation: "account.read" })]);
+  await service.invoke({ ...input, operation: "account.read" });
   assert.equal(exchanges, perUser ? 1 : 2);
-  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
-  time += 40_000;
-  await restarted.invoke({ ...input, operation: "account.read" });
-  assert.equal(exchanges, perUser ? 1 : 3);
-  assert.equal((await restarted.connectApiKey({ context, integrationId: "personal" })).status, "connected");
-  const otherApp = { context: { ...context, applicationId: "another-app" }, integrationId: "github" };
-  assert.equal((await restarted.status(otherApp)).status, "disconnected");
-  if (perUser) {
-    const otherUser = { context: { ...context, subjectId: "another-user" }, integrationId: "github" };
-    assert.equal((await restarted.status(otherUser)).status, "disconnected");
-    await assert.rejects(restarted.invoke({ ...otherUser, operation: "account.read" }));
-    assert.equal((await restarted.status(input)).status, "connected");
-  }
-  await restarted.disconnect(input);
-  assert.equal((await restarted.status(input)).status, "disconnected");
+  assert.equal((await service.connectApiKey({ context, integrationId: "personal" })).status, "connected");
 });
 
 test("GitHub token normalization rejects malformed grants and retains OAuth error responses", async () => {
@@ -154,15 +129,16 @@ test("GitHub repository reads and issue/PR writes preserve paths, pagination and
     assert.deepEqual(JSON.parse(requests.at(-1).init.body), { state: "closed" });
   }
   const before = requests.length;
-  for (const [operation, input] of [["contents.get", { path: "../secret" }], ["repositories.get", { owner: "other/owner" }], ["issues.list", { per_page: 101 }], ["pulls.create", { title: "x", head: "x" }]]) await assert.rejects(invoke(operation, input));
+  for (const [operation, input, fields] of [["contents.get", { path: "../secret" }, ["path"]], ["repositories.get", { owner: "other/owner" }, ["owner"]],
+    ["issues.list", { per_page: 101 }, ["per_page"]], ["pulls.create", { title: "x", head: "x" }, ["base"]]]) await assert.rejects(invoke(operation, input), refusedFor(fields));
   await assert.rejects(invoke("issues.update", { number: 7 }), { code: "connector_input_invalid", statusCode: 422, message: "Supply at least one change." });
   assert.equal(requests.length, before);
   malformed = true; await assert.rejects(invoke("issues.create", { title: "x" }), { code: "connector_response_invalid" }); malformed = false;
   for (const [httpStatus, code] of [[403, "connector_permission_denied"], [429, "connector_rate_limited"], [500, "connector_provider_failed"]]) { status = httpStatus; await assert.rejects(invoke("issues.create", { title: "x" }), { code }); }
   status = 200; fail = true; const failedBefore = requests.length;
-  await assert.rejects(invoke("pulls.create", { title: "x", head: "fix", base: "main" }));
+  await assert.rejects(invoke("pulls.create", { title: "x", head: "fix", base: "main" }), { code: "connector_provider_failed" });
   assert.equal(requests.length, failedBefore + 1); fail = false;
   await service.disconnect(owner); const disconnected = requests.length;
-  await assert.rejects(invoke("issues.get", { number: 7 })); assert.equal(requests.length, disconnected);
+  await assert.rejects(invoke("issues.get", { number: 7 }), { code: "connector_reconnect_required" }); assert.equal(requests.length, disconnected);
   await service.connectApiKey(owner); assert.equal((await invoke("issues.get", { number: 7 })).number, 7);
 });

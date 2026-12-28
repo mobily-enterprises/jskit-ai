@@ -1,12 +1,13 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rename, rm, symlink, writeFile } from "node:fs/promises";
-import { existsSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { create } from "tar";
 import { runGenerators } from "../../../../scripts/check-generated-files.mjs";
+import { testEnvironment } from "./environment.mjs";
 
 // The fixture is a checkout made under umask 0022, as on CI, whatever the umask the tests start under: every file the
 // tests, npm and the release CLI write is 644 (755 for an executable), and the tarballs the fixture publishes as the
@@ -19,7 +20,11 @@ const realNpm = execFileSync("sh", ["-c", "command -v npm"], { encoding: "utf8" 
 // Every real npm the tests start (here, and the fake npm's handoff below) runs without its update notifier: a pack with
 // a new --cache has no record of an earlier check, so npm would reach for its registry, a service outside the machine.
 const UPDATE_NOTIFIER_OFF = { npm_config_update_notifier: "false" };
-const npmEnv = { ...process.env, ...UPDATE_NOTIFIER_OFF };
+// The real npm the fixture packs with gets a test-only environment (support/environment.mjs) whose HOME is a folder of
+// this process's own, so no maintainer's ~/.npmrc, token or registry setting reaches it.
+const npmHome = mkdtempSync(path.join(tmpdir(), "npm-publication-home-"));
+process.once("exit", () => rmSync(npmHome, { recursive: true, force: true }));
+const npmEnv = testEnvironment(npmHome, UPDATE_NOTIFIER_OFF);
 
 // The JSKIT repository root supplies the generators its prepare command runs.
 const sourceRoot = fileURLToPath(new URL("../../../../", import.meta.url));
@@ -357,11 +362,12 @@ async function publicationFixture(t, publisher = "file-linked") {
   const registryFile = path.join(directory, "registry.json");
   const registry = {};
   await writeFile(registryFile, "{}");
-  // The release CLI gets no update-notifier setting from the test's own environment (npm passes its config to the
-  // scripts it runs), so the setting its npm calls log is the one the release tool gave them.
-  const outside = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toLowerCase() !== "npm_config_update_notifier"));
-  const fixtureEnv = { ...outside, PATH: tools + path.delimiter + process.env.PATH, NPM_TOKEN: "fixture-token",
-    RELEASE_TEST_LOG: log, RELEASE_TEST_REGISTRY: registryFile };
+  // The release CLI gets a test-only environment (support/environment.mjs), HOME the fixture's directory: no token,
+  // registry or npm configuration of the shell reaches it or the real npm it hands off to, and no update-notifier
+  // setting (npm passes its config to the scripts it runs), so the setting its npm calls log is the one the release
+  // tool gave them.
+  const fixtureEnv = testEnvironment(directory, { PATH: tools + path.delimiter + process.env.PATH, NPM_TOKEN: "fixture-token",
+    RELEASE_TEST_LOG: log, RELEASE_TEST_REGISTRY: registryFile });
   async function register(record, version, file, integrity) {
     const spec = `${record.name}@${version}`;
     // What the release tool's npm wrote since, then this version, as latest like an ordinary publish.

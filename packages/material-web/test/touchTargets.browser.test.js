@@ -3,7 +3,6 @@ import { fileURLToPath } from "node:url";
 import { test } from "../../../tooling/testUtils/browserTest.mjs";
 
 const options = { tag: "@material-web-browser" };
-test.describe.configure({ timeout: 120_000 });
 test.use({
   fixtureApp: { fixtureRoot: fileURLToPath(new URL("./fixtures/touch-targets", import.meta.url)), configFile: "vite.config.js" },
   viewport: { width: 390, height: 1280 },

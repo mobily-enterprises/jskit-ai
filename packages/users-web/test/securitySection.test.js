@@ -10,12 +10,18 @@ import { importComponent } from "../../../tooling/test-support/vueComponent.mjs"
 // components are stand-ins that show the props the section gives them, as attributes.
 const VIEW = new URL("../src/client/account-settings/SecuritySection.vue", import.meta.url);
 const STUBS = Object.freeze({
-  "@jskit-ai/http-web/client": "export const getHttpWebClient = () => ({});",
+  // The HTTP client and the shell's snackbar record what the section sends them, and the composables the options the
+  // section gives them, so a test can drive those options as the composables would.
+  "@jskit-ai/http-web/client":
+    "export const getHttpWebClient = () => ({ request: async (path, options) => { globalThis.__securitySectionTest.requests.push({ path, options }); return {}; } });",
   "@jskit-ai/shell-web/client/directives/vPending": "export const vPending = { getSSRProps: ({ value }) => ({ 'data-pending': String(value) }) };",
-  "@jskit-ai/shell-web/client/error": "export const useShellWebErrorRuntime = () => ({ report() {} });",
+  "@jskit-ai/shell-web/client/error":
+    "export const useShellWebErrorRuntime = () => ({ report: (entry) => globalThis.__securitySectionTest.reports.push(entry) });",
   "@jskit-ai/shell-web/client/ui": "export const useShellUi = () => globalThis.__securitySectionTest.ui;",
-  "../composables/useChangePassword.js": "export const useChangePassword = () => globalThis.__securitySectionTest.state;",
-  "../composables/useConfirmEmailAddress.js": "export const useConfirmEmailAddress = () => globalThis.__securitySectionTest.confirmation;"
+  "../composables/useChangePassword.js":
+    "export const useChangePassword = (options) => { globalThis.__securitySectionTest.changeOptions = options; return globalThis.__securitySectionTest.state; };",
+  "../composables/useConfirmEmailAddress.js":
+    "export const useConfirmEmailAddress = (options) => { globalThis.__securitySectionTest.confirmationOptions = options; return globalThis.__securitySectionTest.confirmation; };"
 });
 
 const importView = () => importComponent(VIEW, STUBS);
@@ -33,6 +39,10 @@ const stand = (tag, props = []) => defineComponent({
 globalThis.__securitySectionTest = {
   state: null,
   confirmation: null,
+  changeOptions: null,
+  confirmationOptions: null,
+  requests: [],
+  reports: [],
   ui: { Button: stand("button", ["emphasis", "tone", "type"]) }
 };
 
@@ -52,11 +62,11 @@ function confirmation({ needed = false, sending = false, confirmationUrl = "" } 
   };
 }
 
-async function render(state, confirmationState = confirmation()) {
+async function render(state, confirmationState = confirmation(), runtime = null) {
   globalThis.__securitySectionTest.state = state;
   globalThis.__securitySectionTest.confirmation = confirmationState;
   const SecuritySection = await importView();
-  const root = createSSRApp({ render: () => h(SecuritySection, { runtime: null }) });
+  const root = createSSRApp({ render: () => h(SecuritySection, { runtime }) });
   for (const [name, component] of Object.entries(VUETIFY)) root.component(name, component);
   return renderToString(root);
 }
@@ -134,4 +144,58 @@ test("in development the confirmation link shows, since no email is sent", async
 test("an account whose address is confirmed, or whose sign-in doesn't say, sees nothing about confirming it", async () => {
   const html = await render(change(), confirmation({ needed: false }));
   assert.doesNotMatch(html, /isn&#39;t confirmed|Send a confirmation link|Development: no email is sent/u);
+});
+
+/** A refusal or success as the section gives it to the shell's snackbar. */
+const snackbar = (message, severity) => ({
+  source: "users-web.security",
+  message,
+  intent: "action-feedback",
+  severity,
+  channel: "snackbar",
+  dedupeKey: `users-web.security:${severity}:${message}`,
+  dedupeWindowMs: 3000
+});
+
+test("a password change is POSTed to the security settings as a JSON:API user-password-changes resource, its refusal and success in the snackbar", async () => {
+  const status = { authMethods: [{ kind: "password", configured: true, enabled: true }] };
+  await render(change(), confirmation(), { security: { status: ref(status) } });
+  const { changeOptions: options } = globalThis.__securitySectionTest;
+  globalThis.__securitySectionTest.requests = [];
+  globalThis.__securitySectionTest.reports = [];
+
+  // The account's security status from the settings decides which form shows.
+  assert.deepEqual(options.securityStatus.value, status);
+  const body = { currentPassword: "old", newPassword: "new", confirmPassword: "new" };
+  await options.request(body);
+  assert.deepEqual(globalThis.__securitySectionTest.requests, [{
+    path: "/api/settings/security/change-password",
+    options: { method: "POST", body, transport: { kind: "jsonapi-resource", requestType: "user-password-changes", responseKind: "meta" } }
+  }]);
+
+  options.report("Current password is invalid.");
+  options.announce("Your password has been changed.");
+  assert.deepEqual(globalThis.__securitySectionTest.reports, [
+    snackbar("Current password is invalid.", "error"),
+    snackbar("Your password has been changed.", "success")
+  ]);
+});
+
+test("a confirmation link is POSTed to the email confirmation settings as a JSON:API user-email-confirmations resource, its refusal and success in the snackbar", async () => {
+  await render(change(), confirmation({ needed: true }));
+  const { confirmationOptions: options } = globalThis.__securitySectionTest;
+  globalThis.__securitySectionTest.requests = [];
+  globalThis.__securitySectionTest.reports = [];
+
+  // Without settings there is no status, so nothing is known to need confirming.
+  assert.equal(options.securityStatus.value, null);
+  await options.request();
+  assert.deepEqual(globalThis.__securitySectionTest.requests, [{
+    path: "/api/settings/security/email/confirm",
+    options: { method: "POST", body: {}, transport: { kind: "jsonapi-resource", requestType: "user-email-confirmations", responseKind: "meta" } }
+  }]);
+
+  options.report("Too many links.");
+  options.announce("Link sent.");
+  assert.deepEqual(globalThis.__securitySectionTest.reports, [snackbar("Too many links.", "error"), snackbar("Link sent.", "success")]);
 });

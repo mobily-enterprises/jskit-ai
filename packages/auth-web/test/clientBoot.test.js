@@ -1,20 +1,51 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { registerHooks } from "node:module";
 import test from "node:test";
 
-test("auth-web client index exports its routes and declarative provider", () => {
-  const source = readFileSync(fileURLToPath(new URL("../src/client/index.js", import.meta.url)), "utf8");
+// The client entry as an app imports it, each .vue view standing in as a module that names its file, so what it
+// exports and which view each route renders is read from the module itself.
+const hooks = registerHooks({
+  load(url, context, nextLoad) {
+    if (!url.endsWith(".vue")) return nextLoad(url, context);
+    const name = url.slice(url.lastIndexOf("/") + 1, -".vue".length);
+    return { format: "module", shortCircuit: true, source: `export default Object.freeze({ name: ${JSON.stringify(name)} });` };
+  }
+});
+const client = await import("../src/client/index.js");
+hooks.deregister();
 
-  assert.equal(source.includes('export { useAuthStore } from "./stores/useAuthStore.js";'), true);
-  assert.equal(source.includes('export { useAuthGuardRuntime, useAuthOAuthLaunchClient } from "./runtime/inject.js";'), true);
-  assert.equal(source.includes('export {\n  completeOAuthCallbackFromCurrentLocation,\n  completeOAuthCallbackFromUrl,\n  readOAuthCallbackParamsFromUrl\n} from "./runtime/oauthCallbackRuntime.js";'), true);
-  assert.equal(source.includes('export { useAuth } from "./composables/useAuth.js";'), false);
-  assert.equal(source.includes("const routeComponents = Object.freeze({"), true);
-  assert.equal(source.includes('"auth-login": DefaultLoginView'), true);
-  assert.equal(source.includes('"auth-signout": DefaultSignOutView'), true);
-  assert.equal(source.includes('"auth-default-login": DefaultLoginView'), true);
-  assert.equal(source.includes('export { AuthWebClientProvider } from "./providers/AuthWebClientProvider.js";'), true);
-  assert.equal(source.includes("async function bootClient(context) {"), false);
-  assert.equal(source.includes("export { routeComponents };"), true);
+test("auth-web's client entry exports its views, provider, store and runtime, and no boot hook or useAuth", () => {
+  assert.deepEqual(Object.keys(client).sort(), [
+    "AuthProfileMenuLinkItem",
+    "AuthProfileWidget",
+    "AuthWebClientProvider",
+    "DefaultEmailChangeView",
+    "DefaultLoginView",
+    "DefaultResetPasswordView",
+    "DefaultSignOutView",
+    "completeOAuthCallbackFromCurrentLocation",
+    "completeOAuthCallbackFromUrl",
+    "completeOAuthPopupSignIn",
+    "createPopupOAuthLaunchClient",
+    "readOAuthCallbackParamsFromUrl",
+    "routeComponents",
+    "useAuthGuardRuntime",
+    "useAuthOAuthLaunchClient",
+    "useAuthStore",
+    "useSecondFactorStepUp"
+  ]);
+  for (const name of Object.keys(client).filter((key) => /^Default|^Auth.*(Widget|Item)$/u.test(key))) {
+    assert.equal(client[name].name, name, `${name} is its own view`);
+  }
+});
+
+test("each auth route renders its Default view", () => {
+  assert.ok(Object.isFrozen(client.routeComponents));
+  assert.deepEqual(Object.fromEntries(Object.entries(client.routeComponents).map(([route, view]) => [route, view.name])), {
+    "auth-login": "DefaultLoginView",
+    "auth-signout": "DefaultSignOutView",
+    "auth-default-login": "DefaultLoginView",
+    "auth-reset-password": "DefaultResetPasswordView",
+    "auth-email-change": "DefaultEmailChangeView"
+  });
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { trimOldResults, withinBudget } from "../src/server/index.js";
+import { HISTORY_MAX_TOKENS, SUMMARY_LIMITS, TURN_LIMITS, trimOldResults, windowLimits, withinBudget } from "../src/server/index.js";
 
 // Room inside one long turn: past a size, the oldest tool results give way to a note, never the
 // newest ones, until the request is back under the target; calls and the model's words stay, and
@@ -41,7 +41,8 @@ const said = (role, n) => ({ role, content: `${role} ${n} `.padEnd(400, ".") });
 
 // The last-resort cut: when summarising falls behind, the oldest messages give way, never starting
 // on a tool result whose call was cut, and the model is told.
-test("an over-long history loses its oldest messages, never starts on a tool result, and the model is told", () => {
+test("an over-long history loses its oldest messages, never starts on a tool result, and the model is told", (t) => {
+  const logged = t.mock.method(console, "error", () => {});
   const history = [said("user", 1), said("assistant", 2), said("tool", 3), said("user", 4), said("assistant", 5)];
   const kept = withinBudget(history, 350);
   assert.equal(kept[0].role, "system");
@@ -49,4 +50,27 @@ test("an over-long history loses its oldest messages, never starts on a tool res
   assert.notEqual(kept[1].role, "tool", "the cut does not start on a tool result");
   assert.deepEqual(kept.slice(1), history.slice(3), "the oldest messages go, the latest stay");
   assert.equal(withinBudget(history, 500), history, "within the budget nothing is cut");
+  assert.deepEqual(logged.mock.calls.map((call) => call.arguments), [["A reply's history was cut by 3 messages: summarising didn't keep up."]], "the cut is logged once, and only the cut");
+});
+
+// A model with a smaller window than a million tokens gets every size in proportion; the share is
+// held between 0.01 and 1, so a huge window keeps the full sizes and a tiny one still has room.
+test("windowLimits scales the history, turn and summary sizes to the window, within a share of 0.01 to 1", () => {
+  const share = 128_000 / 1048576;
+  const scaled = (value) => Math.floor(value * share);
+  assert.deepEqual(windowLimits(128_000), {
+    history: scaled(HISTORY_MAX_TOKENS),
+    turn: { trimAt: scaled(700000), trimTo: scaled(500000), keepRecent: 20 },
+    summaries: { ...SUMMARY_LIMITS, compactAt: scaled(450000), summariseNowAt: scaled(550000), keepTokens: scaled(125000), minTokens: scaled(3000), readTokens: scaled(500000) }
+  });
+  assert.equal(windowLimits(128_000).history, 73242);
+  const full = { history: HISTORY_MAX_TOKENS, turn: TURN_LIMITS, summaries: SUMMARY_LIMITS };
+  assert.deepEqual(windowLimits(), full, "the default window keeps the sizes as written");
+  assert.deepEqual(windowLimits(4_000_000), full, "a larger window does not grow them");
+  assert.deepEqual(windowLimits("not a number"), full, "an unreadable window keeps the sizes as written");
+  assert.deepEqual(windowLimits(1000), {
+    history: 6000,
+    turn: { trimAt: 7000, trimTo: 5000, keepRecent: 20 },
+    summaries: { ...SUMMARY_LIMITS, compactAt: 4500, summariseNowAt: 5500, keepTokens: 1250, minTokens: 30, readTokens: 5000 }
+  }, "a tiny window is held at a hundredth");
 });

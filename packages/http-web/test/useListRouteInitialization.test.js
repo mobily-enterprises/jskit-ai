@@ -128,7 +128,7 @@ function createTestRenderer() {
   });
 }
 
-async function mountRouteSynchronizedList(initialLocation) {
+async function mountRouteSynchronizedList(t, initialLocation) {
   const calls = [];
   const client = {
     async request(path, options) {
@@ -162,10 +162,11 @@ async function mountRouteSynchronizedList(initialLocation) {
   });
   const renderer = createTestRenderer();
   let filterRuntime = null;
+  let list = null;
   const app = renderer.createApp({
     setup() {
       filterRuntime = useCrudListFilters(CURRENTNESS_FILTERS);
-      useList({
+      list = useList({
         apiSuffix: "/contacts",
         ownershipFilter: "public",
         client,
@@ -193,11 +194,16 @@ async function mountRouteSynchronizedList(initialLocation) {
     type: "root",
     children: []
   });
+  t.after(() => {
+    app.unmount();
+    queryClient.clear();
+  });
   await waitFor(
-    () => calls.length > 0,
-    `Expected a list request for ${JSON.stringify(initialLocation)}.`
+    () => calls.length > 0 && !list.isFetching && queryClient.isFetching() === 0,
+    `Expected the list to read once for ${JSON.stringify(initialLocation)} and settle.`
   );
-  await new Promise((resolve) => setImmediate(resolve));
+  // jskit-test: fixed-wait - the window in which the route's filter, once hydrated, must start no second list request
+  await new Promise((resolve) => setTimeout(resolve, 20));
 
   return {
     app,
@@ -208,8 +214,8 @@ async function mountRouteSynchronizedList(initialLocation) {
   };
 }
 
-test("route-synchronized lists make one initial request with the hydrated route filter", async () => {
-  const runtime = await mountRouteSynchronizedList({
+test("route-synchronized lists make one initial request with the hydrated route filter", async (t) => {
+  const runtime = await mountRouteSynchronizedList(t, {
     path: "/contacts",
     query: {
       currentness: "archived"
@@ -231,21 +237,17 @@ test("route-synchronized lists make one initial request with the hydrated route 
       }
     }
   });
-  runtime.app.unmount();
-  runtime.queryClient.clear();
 });
 
-test("route-synchronized lists make one initial request with a declarative default", async () => {
-  const runtime = await mountRouteSynchronizedList("/contacts");
+test("route-synchronized lists make one initial request with a declarative default", async (t) => {
+  const runtime = await mountRouteSynchronizedList(t, "/contacts");
 
   assert.equal(runtime.calls.length, 1);
   assert.equal(runtime.calls[0].options.query.currentness, "active");
-  runtime.app.unmount();
-  runtime.queryClient.clear();
 });
 
-test("invalid initial route filters fall back before the first list request", async () => {
-  const runtime = await mountRouteSynchronizedList({
+test("invalid initial route filters fall back before the first list request", async (t) => {
+  const runtime = await mountRouteSynchronizedList(t, {
     path: "/contacts",
     query: {
       currentness: "not-a-valid-option"
@@ -254,12 +256,10 @@ test("invalid initial route filters fall back before the first list request", as
 
   assert.equal(runtime.calls.length, 1);
   assert.equal(runtime.calls[0].options.query.currentness, "active");
-  runtime.app.unmount();
-  runtime.queryClient.clear();
 });
 
-test("route navigation rehydrates filters and a later clear stays cleared", async () => {
-  const runtime = await mountRouteSynchronizedList({
+test("route navigation rehydrates filters and a later clear stays cleared", async (t) => {
+  const runtime = await mountRouteSynchronizedList(t, {
     path: "/contacts",
     query: {
       currentness: "archived"
@@ -297,6 +297,4 @@ test("route navigation rehydrates filters and a later clear stays cleared", asyn
   assert.deepEqual(runtime.calls.at(-1).options.query, {
     limit: 20
   });
-  runtime.app.unmount();
-  runtime.queryClient.clear();
 });

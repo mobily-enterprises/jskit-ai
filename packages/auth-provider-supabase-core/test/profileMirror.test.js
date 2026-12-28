@@ -70,3 +70,49 @@ test("profile mode provider carries the user's confirmation in the profile it an
   const unconfirmed = await mirror.syncProfileFromSupabaseUser(supabaseUser("42", { email_confirmed_at: null }), "");
   assert.equal(mirror.withActor({ authenticated: true, profile: unconfirmed }).actor.emailVerified, false);
 });
+
+test("an email another sign-in already uses is refused as 409 auth.supabase.profile.emailConflict", async () => {
+  const projector = storingProjector();
+  projector.syncIdentityProfile = async () => {
+    throw Object.assign(new Error("Email is used by another identity."), { code: "USER_PROFILE_EMAIL_CONFLICT" });
+  };
+  const mirror = createSupabaseProfileMirror({
+    config: { profileMode: "users" },
+    profiles: createUsersModeProfiles({ profileProjector: projector, userProfiles: {}, userSettings: {} })
+  });
+
+  await assert.rejects(
+    () => mirror.syncProfileFromSupabaseUser(supabaseUser("fay"), ""),
+    (error) => {
+      assert.equal(error.statusCode, 409);
+      assert.equal(error.code, "auth.supabase.profile.emailConflict");
+      return true;
+    }
+  );
+});
+
+test("a token without a subject, or without an email for an account with no stored profile, is refused as 401", async () => {
+  const { mirror, projector } = usersModeMirror();
+
+  await assert.rejects(
+    () => mirror.syncProfileFromJwtClaims({ email: "gus@example.com" }),
+    (error) => {
+      assert.equal(error.statusCode, 401);
+      assert.equal(error.code, "auth.supabase.token.subjectMissing");
+      return true;
+    }
+  );
+  await assert.rejects(
+    () => mirror.syncProfileFromJwtClaims({ sub: "gus" }),
+    (error) => {
+      assert.equal(error.statusCode, 401);
+      assert.equal(error.code, "auth.supabase.token.emailMissing");
+      return true;
+    }
+  );
+  assert.deepEqual(projector.synced, []);
+
+  await mirror.syncProfileFromSupabaseUser(supabaseUser("gus"), "");
+  const stored = await mirror.syncProfileFromJwtClaims({ sub: "gus" });
+  assert.equal(stored.email, "gus@example.com", "a token without an email still finds the stored profile");
+});

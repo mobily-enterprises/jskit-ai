@@ -18,10 +18,6 @@ async function readComponent(name) {
   return readFile(path.join(PACKAGE_DIR, "src", "client", "components", name), "utf8");
 }
 
-async function readClientFile(...parts) {
-  return readFile(path.join(PACKAGE_DIR, "src", "client", ...parts), "utf8");
-}
-
 test("every CRUD list create action retains its configured label and destination", async () => {
   const componentUrl = new URL("../src/client/components/CrudListScreen.vue", import.meta.url).href;
   const createActionUrl = import.meta.resolve("@jskit-ai/shell-web/client/components/ShellPrimaryAction");
@@ -237,7 +233,6 @@ test("CRUD screen components own list/view/form chrome centrally", async () => {
   );
   assert.match(listSource, /table-layout: fixed;/);
   assert.match(listSource, /text-overflow: ellipsis;/);
-  assert.match(listSource, /@click="openRow\(row, \$event\)"/);
   assert.match(listSource, /class="crud-list-card__title crud-list-card__link"/);
   assert.match(listSource, /icon="\$inbox"/);
   assert.match(listSource, /icon="\$cloudOff"/);
@@ -276,6 +271,11 @@ test("CRUD screen components own list/view/form chrome centrally", async () => {
   assert.doesNotMatch(deleteActionSource, /\bactivator=/);
   assert.match(deleteActionSource, /<ShellPageAction\s+icon="\$delete"/);
 
+  // The screens' composables too: what useCrudListScreen and useCrudViewScreen do is their own tests'.
+  const composableSources = await Promise.all(["useCrudListScreen.js", "useCrudViewScreen.js"].map((name) =>
+    readFile(path.join(PACKAGE_DIR, "src", "client", "composables", name), "utf8")));
+  assert.doesNotMatch(composableSources.join("\n"), /ui-generator/u);
+
   const sharedSources = [
     listSource,
     viewSource,
@@ -293,47 +293,4 @@ test("CRUD screen components own list/view/form chrome centrally", async () => {
   assert.match(listSource, /v-skeleton-loader/u);
   assert.match(viewSource, /v-skeleton-loader/u);
   assert.match(addEditSource, /v-skeleton-loader/u);
-});
-
-test("CRUD screen composables expose page extension inputs", async () => {
-  const listSource = await readClientFile("composables", "useCrudListScreen.js");
-  const viewSource = await readClientFile("composables", "useCrudViewScreen.js");
-
-  assert.match(listSource, /listRowActions = NO_LIST_ACTIONS/);
-  assert.match(listSource, /syntheticRows = null/);
-  assert.match(listSource, /readEnabled = true/);
-  assert.match(listSource, /useCrudListRowActions/);
-  assert.match(listSource, /selectableRows/);
-  assert.match(listSource, /readEnabled,\n\s+requestRecoveryLabel/);
-
-  assert.match(viewSource, /readEnabled = true/);
-  assert.match(viewSource, /queryKeyFactory = null/);
-  assert.match(viewSource, /requestQueryParams/);
-  assert.match(viewSource, /readEnabled/);
-  assert.doesNotMatch(`${listSource}\n${viewSource}`, /ui-generator/u);
-});
-
-test("CRUD screen composables are importable package APIs", async () => {
-  const [
-    listModule,
-    viewModule,
-    addEditModule,
-    rowActionsModule,
-    rowActionsRuntimeModule,
-    deleteActionModule
-  ] = await Promise.all([
-    import("@jskit-ai/http-web/client/composables/useCrudListScreen"),
-    import("@jskit-ai/http-web/client/composables/useCrudViewScreen"),
-    import("@jskit-ai/http-web/client/composables/useCrudAddEditScreen"),
-    import("@jskit-ai/http-web/client/rowActions"),
-    import("@jskit-ai/http-web/client/composables/useCrudListRowActions"),
-    import("@jskit-ai/http-web/client/composables/useCrudDeleteAction")
-  ]);
-
-  assert.equal(typeof listModule.useCrudListScreen, "function");
-  assert.equal(typeof viewModule.useCrudViewScreen, "function");
-  assert.equal(typeof addEditModule.useCrudAddEditScreen, "function");
-  assert.equal(typeof rowActionsModule.defineCrudListRowActions, "function");
-  assert.equal(typeof rowActionsRuntimeModule.useCrudListRowActions, "function");
-  assert.equal(typeof deleteActionModule.useCrudDeleteAction, "function");
 });

@@ -5,6 +5,7 @@ import { createConnectionService } from "../../connectors-core/src/server/index.
 import { createFileConnectionStore, createCredentialProtection } from "../../connectors-core/src/server/fileStorage.js";
 import { ashbyProvider } from "../src/server/ashby.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { refusedFor } from "./support/refusals.js";
 
 const id = "11111111-1111-4111-8111-111111111111";
 const stage = "22222222-2222-4222-8222-222222222222";
@@ -67,30 +68,30 @@ test("Ashby syncs candidates/applications, updates a profile and explicitly adva
   assert.equal(requests.at(-1).url.pathname, "/archiveReason.list");
   assert.deepEqual(JSON.parse(requests.at(-1).init.body), { includeArchived: false });
   const beforeInvalid = requests.length;
-  for (const [operation, input] of [
-    ["candidates.create", { name: "" }], ["candidates.update", { candidateId: id }],
-    ["applications.create", { candidateId: id, jobId: "wrong" }],
-    ["applications.changeStage", { applicationId: id }],
-    ["applications.changeStage", { applicationId: id, interviewStageId: stage, archiveEmail: {} }],
-    ["applications.list", { limit: 101 }], ["interviewStages.list", {}]
-  ]) await assert.rejects(invoke(operation, input));
+  for (const [operation, input, fields] of [
+    ["candidates.create", { name: "" }, ["name"]], ["candidates.update", { candidateId: id }, []],
+    ["applications.create", { candidateId: id, jobId: "wrong" }, ["jobId"]],
+    ["applications.changeStage", { applicationId: id }, ["interviewStageId"]],
+    ["applications.changeStage", { applicationId: id, interviewStageId: stage, archiveEmail: {} }, ["archiveEmail"]],
+    ["applications.list", { limit: 101 }, ["limit"]], ["interviewStages.list", {}, ["interviewPlanId"]]
+  ]) await assert.rejects(invoke(operation, input), refusedFor(fields));
   state.deny = true;
-  await assert.rejects(invoke("applications.changeStage", { applicationId: id, interviewStageId: stage }));
+  await assert.rejects(invoke("applications.changeStage", { applicationId: id, interviewStageId: stage }), { message: "forbidden" });
   state.deny = false;
-  await assert.rejects(service.invoke({ ...identity, context: { ...identity.context, applicationId: "other" }, operation: "jobs.list" }));
+  await assert.rejects(service.invoke({ ...identity, context: { ...identity.context, applicationId: "other" }, operation: "jobs.list" }), { code: "connector_reconnect_required" });
   assert.equal(requests.length, beforeInvalid);
-  for (const response of [{ success: false, errors: [{ message: "ashby-fixture-key" }] }, { success: true, results: {} }]) {
+  for (const [response, code] of [[{ success: false, errors: [{ message: "ashby-fixture-key" }] }, "connector_provider_failed"], [{ success: true, results: {} }, "connector_response_invalid"]]) {
     state.response = response;
-    await assert.rejects(invoke("candidates.get", { id }), e => !JSON.stringify(e).includes("ashby-fixture-key"));
+    await assert.rejects(invoke("candidates.get", { id }), e => e.code === code && !JSON.stringify(e).includes("ashby-fixture-key"));
   }
   state.response = { success: true, results: [], moreDataAvailable: true };
   await assert.rejects(invoke("candidates.list", {}), { code: "connector_response_invalid" });
-  for (const status of [403, 429]) {
+  for (const [status, code] of [[403, "connector_permission_denied"], [429, "connector_rate_limited"]]) {
     state.status = status;
-    await assert.rejects(invoke("applications.list", {}));
+    await assert.rejects(invoke("applications.list", {}), { code });
   }
   state.status = 200; state.fail = true;
   const beforeUncertain = requests.length;
-  await assert.rejects(invoke("candidates.create", { name: "Fixture Candidate" }));
+  await assert.rejects(invoke("candidates.create", { name: "Fixture Candidate" }), { code: "connector_provider_failed" });
   assert.equal(requests.length, beforeUncertain + 1);
 });

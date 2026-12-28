@@ -4,7 +4,6 @@ import { materialSymbols } from "@jskit-ai/material-web/client/symbols";
 import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
 const options = { tag: "@users-web-browser-integration" };
-test.describe.configure({ timeout: 120_000 });
 test.use({ fixtureApp: { fixtureRoot: fileURLToPath(new URL("../fixtures/account-settings/", import.meta.url)) } });
 const diagnostic = (text) => test.info().attach("diagnostic", { body: text, contentType: "application/json" });
 
@@ -745,7 +744,9 @@ test("the section list is headed by the account, and the profile section's avata
     const account = page.getByTestId("account-settings-account");
     await expect(account, at).toContainText("Ada");
     await expect(account, at).toContainText("ada@example.com");
-    const header = await account.evaluate((element) => {
+    // On a phone the avatar sits on the 16dp margin; wider, `lined` (its centre over the rows' icons) holds its place.
+    const narrow = viewport.width < 600;
+    const header = await account.evaluate((element, narrow) => {
       const role = (name) => {
         const probe = element.appendChild(document.createElement("span"));
         probe.style.color = `rgb(var(--v-theme-${name}))`;
@@ -766,9 +767,9 @@ test("the section list is headed by the account, and the profile section's avata
         avatarSize: Math.round(avatar.width),
         lined: Math.round(avatar.left + avatar.width / 2) === Math.round(icon.left + icon.width / 2),
         textLined: Math.round(element.querySelector(".settings-account__name").getBoundingClientRect().left) === Math.round(rowTitle.left),
-        avatarLeft: Math.round(avatar.left)
+        ...(narrow ? { avatarLeft: Math.round(avatar.left) } : {})
       };
-    });
+    }, narrow);
     assert.deepEqual(header, {
       avatar: true,
       initials: "A",
@@ -777,7 +778,7 @@ test("the section list is headed by the account, and the profile section's avata
       avatarSize: 40,
       lined: true,
       textLined: true,
-      avatarLeft: viewport.width < 600 ? 16 : header.avatarLeft
+      ...(narrow ? { avatarLeft: 16 } : {})
     }, at);
     await expect(page.getByText("Global profile, preferences, notifications, and account controls."), at).toHaveCount(0);
     await finish(api);
@@ -893,7 +894,7 @@ test("account settings use Material 3 label type, trailing switches and full-wid
       return { width: width(field), form: width(form), whole: input.scrollWidth <= input.clientWidth };
     });
   });
-  assert.ok(fields.length >= 1, "the profile form has its fields");
+  assert.equal(fields.length, 1, "the profile form has one text field, its display name");
   for (const field of fields) {
     assert.ok(field.width >= field.form - 48, `a field has the form's width: ${JSON.stringify(field)}`);
     assert.equal(field.whole, true, `a field shows its value whole: ${JSON.stringify(field)}`);
@@ -906,7 +907,7 @@ test("account settings use Material 3 label type, trailing switches and full-wid
     const row = element.getBoundingClientRect();
     return { after: control.left >= label.right, atEnd: Math.abs(row.right - control.right) <= 1, labelAtStart: Math.abs(label.left - row.left) <= 1 };
   }));
-  assert.ok(switches.length >= 3, "the notification switches render");
+  assert.equal(switches.length, 3, "the notifications form has its three switches");
   for (const position of switches) assert.deepEqual(position, { after: true, atEnd: true, labelAtStart: true });
   await finish(api);
 });

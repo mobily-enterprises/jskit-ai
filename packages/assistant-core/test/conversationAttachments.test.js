@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createConversationRuntime, createMemoryConversationStorage } from "../src/server/conversation/index.js";
 import { codexLocalImageInput, codexTurnInput } from "../src/server/conversation/codexProviderTurns.js";
-import { conversationAttachmentIds, createConversationAttachmentReader } from "../src/server/conversation/attachments.js";
+import { NO_ATTACHMENTS, conversationAttachmentIds, createConversationAttachmentReader } from "../src/server/conversation/attachments.js";
 import { attachmentIdsField } from "../src/shared/index.js";
 import { ASSISTANT_ATTACHMENT_MAX_ITEMS as CLIENT_ATTACHMENT_MAX_ITEMS } from "../src/client/conversation/useAssistantAttachments.js";
-import { ASSISTANT_ATTACHMENT_ID_MAX_LENGTH, ASSISTANT_ATTACHMENT_MAX_ITEMS, conversationAttachmentManifest,
+import { ASSISTANT_ATTACHMENT_ID_MAX_LENGTH, ASSISTANT_ATTACHMENT_MAX_ITEMS, attachmentSizeLabel, conversationAttachmentManifest,
   prepareConversationAttachmentMessage } from "../src/shared/conversation/attachments.js";
 
 const image = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN7sAAAAASUVORK5CYII=", "base64");
@@ -191,17 +191,22 @@ test("an image-only request is accepted without invented user text", async t => 
 });
 
 test("denied files and malformed resolver content never admit a message or dispatch a model request", async t => {
+  const invalid = messageCode => ({ status: 400, code: "conversation_invalid_attachments", messageCode });
   const cases = [
-    () => { throw new Error("Attachment access denied"); },
-    () => ({ ...resolution(), attachments: [{ ...receipt, attachmentId: "someone-elses-file" }] }),
-    () => ({ ...resolution(), content: [] }),
-    () => ({ ...resolution(), content: [{ type: "image", image: "https://untrusted.invalid/image.png", mediaType: "image/png" }] }),
-    () => ({ ...resolution(), content: [{ type: "image", image, mediaType: "image/unknown" }] }),
-    () => ({ ...resolution(), content: [{ type: "file", data: "/private/upload", mediaType: "application/pdf" }] })
+    [() => { throw new Error("Attachment access denied"); }, { message: "Attachment access denied" }],
+    [() => ({ ...resolution(), attachments: [{ ...receipt, attachmentId: "someone-elses-file" }] }),
+      invalid("assistant.conversation.attachmentReceiptInvalid")],
+    [() => ({ ...resolution(), content: [] }), invalid("assistant.conversation.attachmentResolverIncomplete")],
+    [() => ({ ...resolution(), content: [{ type: "image", image: "https://untrusted.invalid/image.png", mediaType: "image/png" }] }),
+      invalid("assistant.conversation.attachmentBytesRequired")],
+    [() => ({ ...resolution(), content: [{ type: "image", image, mediaType: "image/unknown" }] }),
+      invalid("assistant.conversation.attachmentBytesRequired")],
+    [() => ({ ...resolution(), content: [{ type: "file", data: "/private/upload", mediaType: "application/pdf" }] }),
+      invalid("assistant.conversation.attachmentBytesRequired")]
   ];
-  for (const resolve of cases) {
+  for (const [resolve, refusal] of cases) {
     const f = await fixture(t, { resolve });
-    await assert.rejects(f.conversation.send(input));
+    await assert.rejects(f.conversation.send(input), refusal);
     assert.equal(f.requests.length, 0);
     const state = await f.conversation.read();
     assert.equal(state.pendingRequest, null);
@@ -277,4 +282,26 @@ test("one attachment-ID limit governs the schema field, the server check, contin
   const continued = await reader([...ids, "one-more"].map(attachmentId => ({ attachmentId })));
   assert.deepEqual(batches, [ASSISTANT_ATTACHMENT_MAX_ITEMS, 1]);
   assert.equal(continued.attachments.length, ASSISTANT_ATTACHMENT_MAX_ITEMS + 1);
+});
+
+test("files are refused with their reason when the app offers none, a format the engine cannot take, or a receipt for another file", async () => {
+  const read = (attachments, types = ["text", "image"]) => createConversationAttachmentReader({ attachments, context, conversationId: "one",
+    signal: new AbortController().signal, authorize: async () => {}, types, maximumBytes: 1024 })([{ attachmentId: "picture" }]);
+  await assert.rejects(read(NO_ATTACHMENTS), { status: 400, code: "conversation_attachments_not_configured",
+    message: "File attachments are not configured for this conversation.", messageCode: "assistant.conversation.attachmentsNotConfigured" });
+  await assert.rejects(read({ resolve: resolution }, ["text"]), { status: 400, code: "conversation_invalid_attachments",
+    message: "This engine cannot accept that attachment format. Supply extracted text or a supported image.",
+    messageCode: "assistant.conversation.attachmentFormatUnsupported" }, "an image for an engine that takes only text");
+  for (const attachment of [{ ...receipt, attachmentId: "another" }, { ...receipt, fileName: " " }, { ...receipt, size: -1 },
+    { ...receipt, reference: 7 }]) {
+    await assert.rejects(read({ resolve: () => ({ ...resolution(), attachments: [attachment] }) }), { status: 400,
+      code: "conversation_invalid_attachments", message: "Attachment receipts require the requested ID, a bounded fileName and a nonnegative size.",
+      messageCode: "assistant.conversation.attachmentReceiptInvalid" }, JSON.stringify(attachment));
+  }
+});
+
+test("an attachment size reads in bytes below 1 KB, KB below 1 MB and MB from there", () => {
+  assert.deepEqual([0, 1023, 1024, 1536, 1048524, 1048525, 1048575, 1048576, 5 * 1048576 + 104858, "2048"].map(attachmentSizeLabel),
+    ["0 B", "1023 B", "1.0 KB", "1.5 KB", "1023.9 KB", "1.0 MB", "1.0 MB", "1.0 MB", "5.1 MB", "2.0 KB"]);
+  assert.deepEqual([-1, "x", Number.NaN, Number.POSITIVE_INFINITY, undefined].map(attachmentSizeLabel), ["", "", "", "", ""]);
 });

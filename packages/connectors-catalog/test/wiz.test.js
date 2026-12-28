@@ -7,6 +7,7 @@ import { validateIntegrationConfiguration, parseIntegrationConfiguration } from 
 import { createWizScanner } from "../src/server/wiz.js";
 import { wizDefinition } from "../src/shared/wiz.js";
 import { makeExecutableTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { configurationRefusedFor } from "./support/refusals.js";
 
 const context = { applicationId: "project-one", subjectId: "workspace-one" };
 const args = { context, integrationId: "security" };
@@ -114,11 +115,15 @@ test("Wiz rejects invalid policy settings and credential modes before executing"
   for (const settings of [{ tokenUrl: "https://evil.test/oauth/token" }, { byPolicyHits: "NONE" }, { policies: "one,,two" },
     { policies: "" }, { policies: "one\ntwo" }, { policies: Array(51).fill("one").join(",") }, { directory: "/" }]) {
     const config = configuration(); config.integrations.security.settings = settings;
-    assert.throws(() => validateIntegrationConfiguration(config, { providers: [wizDefinition] }));
+    assert.throws(() => validateIntegrationConfiguration(config, { providers: [wizDefinition] }),
+      configurationRefusedFor(Object.keys(settings).map((key) => `integrations.security.settings.${key}`)));
   }
-  for (const edit of [(c) => { c.integrations.security.accountMode = "per-user"; }, (c) => { c.registrations.wiz.clientId = "bad\0id"; },
-    (c) => { c.registrations.wiz.clientSecretRef = "raw-secret"; }, (c) => { c.registrations.wiz.callbackUrlRef = "env:CALLBACK"; }]) {
-    const config = configuration(); edit(config); assert.throws(() => validateIntegrationConfiguration(config, { providers: [wizDefinition] }));
+  for (const [edit, field] of [[(c) => { c.integrations.security.accountMode = "per-user"; }, "integrations.security.accountMode"],
+    [(c) => { c.registrations.wiz.clientId = "bad\0id"; }, "registrations.wiz.clientId"],
+    [(c) => { c.registrations.wiz.clientSecretRef = "raw-secret"; }, "registrations.wiz.clientSecretRef"],
+    [(c) => { c.registrations.wiz.callbackUrlRef = "env:CALLBACK"; }, "registrations.wiz.callbackUrlRef"]]) {
+    const config = configuration(); edit(config);
+    assert.throws(() => validateIntegrationConfiguration(config, { providers: [wizDefinition] }), configurationRefusedFor([field]));
   }
 });
 
@@ -151,8 +156,9 @@ test("Wiz rejects absent, malformed, oversized and inconsistent reports instead 
 
 test("Wiz validates trusted paths, references and runner options without leaking failures", async (t) => {
   const f = await fixture(t);
-  for (const target of [{ directory: "relative", revision: "one" }, { directory: f.source, revision: "" }, { directory: f.options.executable, revision: "one" }]) {
-    await assert.rejects(createWizScanner({ ...f.options, resolveScanTarget: async () => target }).scan(args));
+  for (const [target, code] of [[{ directory: "relative", revision: "one" }, "connector_source_invalid"], [{ directory: f.source, revision: "" }, "connector_source_invalid"],
+    [{ directory: f.options.executable, revision: "one" }, "connector_source_unavailable"]]) {
+    await assert.rejects(createWizScanner({ ...f.options, resolveScanTarget: async () => target }).scan(args), { code });
   }
   for (const resolveReference of [async () => "", async () => "secret\0", async () => { throw new Error("private-reference-detail"); }]) {
     await assert.rejects(createWizScanner({ ...f.options, resolveReference }).scan(args), { code: "connector_binding_missing" });

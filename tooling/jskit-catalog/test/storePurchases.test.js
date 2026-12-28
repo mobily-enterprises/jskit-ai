@@ -79,3 +79,31 @@ test("jskit store-purchases reconcile sends to a plain http server on this machi
     ["http://[::1]:3000/api/store-purchases/reconcile", "sandbox"]
   ]);
 });
+
+test("jskit store-purchases prints its usage, exiting 0 when asked for help and 1 for anything else", async () => {
+  for (const [argv, code] of [[["help"], 0], [["--help"], 0], [["bogus"], 1], [[], 1]]) {
+    const output = [];
+    assert.equal(await runStorePurchases(argv, { write: (text) => output.push(text) }), code, JSON.stringify(argv));
+    assert.match(output.join(""), /^jskit store-purchases reconcile --source app_store\|google_play --report <file>[\s\S]*exits 1 when there\nis any\.\n$/u);
+  }
+});
+
+test("jskit store-purchases reconcile refuses with the server's status and its reason when the server refuses the report", async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "jskit-store-reconcile-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const report = path.join(dir, "financial.csv");
+  await writeFile(report, "Vendor Identifier\n");
+  const argv = ["reconcile", "--source", "app_store", "--report", report, "--server", "https://app.example.com", "--as", "7", "--from", "2026-11-01", "--before", "2026-12-01"];
+  const output = [];
+  for (const [status, body, refusal] of [
+    [403, JSON.stringify({ error: "not allowed to reconcile", message: "ignored", code: "ignored" }), "The server refused the report (403): not allowed to reconcile."],
+    [422, JSON.stringify({ message: "the report has no rows", code: "ignored" }), "The server refused the report (422): the report has no rows."],
+    [409, JSON.stringify({ code: "reconcile_running" }), "The server refused the report (409): reconcile_running."],
+    [502, "<html>Bad gateway</html>", "The server refused the report (502): no reason given."]
+  ]) {
+    const fetchImpl = async () => new Response(body, { status });
+    await assert.rejects(runStorePurchases(argv, { env: { JSKIT_SERVICE_KEY: "svk_test" }, fetchImpl, write: (text) => output.push(text) }),
+      { message: refusal });
+  }
+  assert.deepEqual(output, [], "a refused report prints no reconciliation");
+});

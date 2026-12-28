@@ -43,6 +43,13 @@ Local functions
 - `toDate(value)`
 - `isExpired(row, now)`
 
+### `src/server/cli.js`
+Exports
+- `USAGE`
+- `runOidcIssuerCli(argv, { env, cwd, loadDotEnv, withKnex, log, error })`
+Local functions
+- `previewIdentityHost(args)`
+
 ### `src/server/clients.js`
 Exports
 - `CLIENTS_TABLE`
@@ -240,8 +247,6 @@ Exports
 Local functions
 - `loadDotEnv()`
 - `withKnex(work)`
-- `previewIdentityHost(args)`
-- `main(argv)`
 
 ### migrations
 

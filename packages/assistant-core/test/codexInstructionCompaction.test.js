@@ -96,7 +96,8 @@ const conversationText = request => JSON.stringify(request.input.filter(item => 
 // An optional probe of Codex's own behaviour: it drives Codex directly, not JSKIT code, and skips where Codex is not
 // installed. That JSKIT resumes a thread with the conversation's system prompt after a process restart is tested in
 // codexConversationSession.test.js ("Codex shutdown and reopen retain native identity, settings and accepted messages").
-test("Codex's next turn after compacting its context, and its next process start, carry the conversation's system prompt", { timeout: 120_000 }, async (t) => {
+// Measured 1.9 s with Codex on a 2-CPU Vibe64 test machine (check cc616b73), within the runner's 10 s.
+test("Codex's next turn after compacting its context, and its next process start, carry the conversation's system prompt", async (t) => {
   const codex = await localCodex(t);
   if (!codex) return;
   const { root, requests } = codex;

@@ -128,7 +128,7 @@ one:
 Prove each behaviour at the cheapest level, never against development data
 and never through a real email service.
 
-- **Server tests** (`jskit test`, on `TEST_DB_NAME`, through `app.inject`):
+- **Server tests** (`npm test`, which is `jskit test --databases`, each file on its own copy of `TEST_DB_NAME`, through `app.inject`):
   each role boundary (an action allowed and refused per role); another
   workspace's records unseen and unchanged with `expectScoped()`; a slug the
   caller is not in answers 404; invitation accept, refuse, expiry, withdrawal

@@ -205,6 +205,9 @@ test("hidden or offline pages resume recovery when available and remove their li
 });
 
 test("a real server-forced disconnect reconnects through a fresh authenticated handshake", async (t) => {
+  // Recovery's 1 s and 2 s backoff runs on the mocked clock (the test above proves its delays); the sockets and their
+  // handshakes are real.
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const http = createServer();
   const io = new Server(http);
   let handshakes = 0;
@@ -228,7 +231,13 @@ test("a real server-forced disconnect reconnects through a fresh authenticated h
   io.sockets.sockets.get(before).disconnect(true);
   assert.equal((await disconnected)[0], "io server disconnect");
   assert.equal(client.active, false);
-  await once(client, "connect", { signal: AbortSignal.timeout(8_000) });
+  const refused = once(client, "connect_error", { signal: AbortSignal.timeout(5_000) });
+  await advance(t, 1_000);
+  assert.equal((await refused)[0].message, "Temporary authentication lookup failure");
+  assert.equal(handshakes, 2);
+  const reconnected = once(client, "connect", { signal: AbortSignal.timeout(5_000) });
+  await advance(t, 2_000);
+  await reconnected;
   assert.equal(handshakes, 3);
   assert.notEqual(client.id, before);
 });

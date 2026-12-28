@@ -108,4 +108,6 @@ those lives in a JSKIT app. The rules it applies are already in
 - Lock each changed path into the Playwright spec that already reaches that
   task, with `getByRole(role, { name })` naming what the person reads, and see
   it fail once on the old path. Take screenshots at 390 and 1280 wide as the
-  [UI pass](ui-pass.md) shows, then run `npm run verify`.
+  [UI pass](ui-pass.md) shows, then run the focused tests of the
+  changed files. `npm run verify`, the whole run, runs once, at the end, only
+  with the person's OK.

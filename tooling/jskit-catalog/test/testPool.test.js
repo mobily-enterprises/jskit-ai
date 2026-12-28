@@ -8,6 +8,7 @@ import test from "node:test";
 import { promisify } from "node:util";
 import { runTestPool } from "../scripts/testing/command.mjs";
 import { FILE_TIMES } from "../scripts/testing/time-report.mjs";
+import { testEnvironment } from "./support/environment.js";
 
 const execFileAsync = promisify(execFile);
 const TEST_COMMAND = new URL("../scripts/testing/command.mjs", import.meta.url).href;
@@ -25,14 +26,17 @@ async function withProject(files, run) {
   }
 }
 
-/** Runs runTestPool(groups) in a process of its own, as a script does, and resolves to its exit code and output. */
-async function runPool(root, groups, budget) {
+/**
+ * Runs runTestPool(groups) in a process of its own, as a script does, and resolves to its exit code and output; `prelude`,
+ * code the script runs before the pool.
+ */
+async function runPool(root, groups, budget, options = {}, prelude = "") {
   await writeFile(path.join(root, "pool.mjs"), `import { runTestPool } from ${JSON.stringify(TEST_COMMAND)};
-process.exitCode = await runTestPool(${JSON.stringify(groups)});
+${prelude}
+process.exitCode = await runTestPool(${JSON.stringify(groups)}, ${JSON.stringify(options)});
 `);
   // Without the outer runner's NODE_TEST_CONTEXT, the pool's runs report on stdout instead of to this runner.
-  const env = { ...process.env, V64_TEST_CONCURRENCY: String(budget) };
-  delete env.NODE_TEST_CONTEXT;
+  const env = testEnvironment({ V64_TEST_CONCURRENCY: String(budget) });
   return execFileAsync(process.execPath, ["pool.mjs"], { cwd: root, env, timeout: 60_000 })
     .then(({ stdout, stderr }) => ({ code: 0, stdout, stderr }), (error) => ({ code: error.code, stdout: error.stdout, stderr: error.stderr }));
 }
@@ -145,6 +149,59 @@ test("runTestPool takes each group's files and globs as its `jskit test` script 
     await assert.rejects(runTestPool([{ name: "a", cwd: path.join(root, "a"), args: ["--test-reporter", "dot"] }]),
       /a: runTestPool takes test files and globs, not node options \(--test-reporter\)/u);
     assert.equal(existsSync(path.join(root, "a", FILE_TIMES)), true);
+  });
+});
+
+test("runTestPool hands every file's events to the reporters it is given, in place of its spec report", async () => {
+  await withProject({
+    "a/test/one.test.js": "import test from \"node:test\";\ntest(\"one passes\", () => {});\n",
+    "b/test/two.test.js": "import test from \"node:test\";\ntest(\"two fails\", () => { throw new Error(\"two\"); });\n"
+  }, async (root) => {
+    const groups = ["a", "b"].map((name) => ({ name, cwd: path.join(root, name), args: [] }));
+    const reporters = [{ name: "junit", destination: path.join(root, "report.xml") }, { name: "tap", destination: "stdout" }];
+    const { code, stdout, stderr } = await runPool(root, groups, 2, { reporters });
+    assert.equal(code, 1, `${stdout}\n${stderr}`);
+    // One report of the whole run, each test in it once, with its outcome.
+    const xml = await readFile(path.join(root, "report.xml"), "utf8");
+    assert.equal((xml.match(/<testsuites>/gu) ?? []).length, 1);
+    assert.match(xml, /<testcase name="one passes"[^>]*\/>/u);
+    assert.match(xml, /<testcase name="two fails"[^>]*>\s*<failure/u);
+    // The run's counts, once, over every file, as node --test's run reports them.
+    assert.deepEqual(xml.match(/<!-- (?:tests|pass|fail) \d+ -->/gu), ["<!-- tests 2 -->", "<!-- pass 1 -->", "<!-- fail 1 -->"]);
+    assert.match(stdout, /^ok 1 - one passes$/mu);
+    assert.match(stdout, /^not ok 1 - two fails$/mu);
+    assert.equal((stdout.match(/^# tests 2$/gmu) ?? []).length, 1);
+    assert.doesNotMatch(stdout, /^# [ab]: test\//mu);
+    assert.match(stderr, /^jskit test: 1 of 2 test file\(s\) failed:\n {2}b: test\/two\.test\.js$/mu);
+  });
+});
+
+test("runTestPool gives its reporters a file whose run throws as a failed test, and says what went wrong on stderr", async () => {
+  await withProject({
+    "a/test/one.test.js": "import test from \"node:test\";\ntest(\"one passes\", () => {});\n",
+    "b/test/broken.test.js": "import test from \"node:test\";\ntest(\"broken passes\", () => {});\n"
+  }, async (root) => {
+    const groups = ["a", "b"].map((name) => ({ name, cwd: path.join(root, name), args: [] }));
+    const reporters = [{ name: "junit", destination: path.join(root, "report.xml") }, { name: "tap", destination: "stdout" }];
+    // Recording broken.test.js's times throws, so its run throws after its test passed.
+    const prelude = `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const writeFileSync = fs.writeFileSync;
+fs.writeFileSync = (file, data, ...rest) => {
+  if (/run-\\d+\\.json$/u.test(file) && String(data).includes("broken.test.js")) throw new Error("cannot record the times");
+  return writeFileSync(file, data, ...rest);
+};
+syncBuiltinESMExports();`;
+    const { code, stdout, stderr } = await runPool(root, groups, 2, { reporters }, prelude);
+    assert.equal(code, 1, `${stdout}\n${stderr}`);
+    const xml = await readFile(path.join(root, "report.xml"), "utf8");
+    assert.match(xml, /<testcase name="one passes"[^>]*\/>/u);
+    assert.match(xml, /<testcase name="b: test\/broken\.test\.js"[^>]*>\s*<failure[^>]*message="cannot record the times"/u);
+    assert.match(stdout, /^not ok 1 - b: test\/broken\.test\.js$/mu);
+    // The stack goes to stderr, out of the reporter's stream on stdout.
+    assert.doesNotMatch(stdout, /^# [ab]: test\//mu);
+    assert.match(stderr, /^# b: test\/broken\.test\.js\nError: cannot record the times\n\s+at /mu);
+    assert.match(stderr, /^jskit test: 1 of 2 test file\(s\) failed:\n {2}b: test\/broken\.test\.js$/mu);
   });
 });
 

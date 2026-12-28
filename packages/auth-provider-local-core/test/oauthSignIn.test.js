@@ -15,7 +15,7 @@ import {
 import { NO_PASSWORD } from "../src/server/lib/accounts.js";
 import { sha256Base64url } from "../src/server/lib/tokens.js";
 import { resolveLocalAuthConfig } from "../src/server/lib/config.js";
-import { parseOAuthAttempts } from "../src/server/lib/fileRecords.js";
+import { parseOAuthAttempts, parseUsers, serializeUsers } from "../src/server/lib/fileRecords.js";
 import {
   APP_URL,
   ATTEMPT_COOKIE,
@@ -279,6 +279,54 @@ test("a provider sign-in of a disabled account is told the account is disabled, 
   assert.deepEqual(await backend.withTransaction((tx) => tx.identities.listForUser("usr_off")), []);
 });
 
+test("a provider sign-in whose linked account is gone is refused, and makes no new account", async (t) => {
+  const { issuer, backend, service } = await googleSetup(t);
+  const first = await approveAtProvider(service);
+  const userId = (await service.oauthComplete(first.input, first.request)).actor.providerUserId;
+  // The account's record goes while its linked identity stays, as a store edited by hand leaves it.
+  const usersFile = path.join(backend.storeDir, "users.passwd");
+  const users = parseUsers(await fs.readFile(usersFile, "utf8"));
+  await fs.writeFile(usersFile, serializeUsers(users.filter((user) => user.id !== userId)));
+
+  const again = await approveAtProvider(service);
+  await assert.rejects(service.oauthComplete(again.input, again.request),
+    { statusCode: 401, code: "auth.local.oauth.accountUnavailable", message: "This account can't sign in." });
+  assert.equal(await backend.withTransaction((tx) => tx.users.findByEmail(issuer.account.email)), null);
+});
+
+test("a provider that answers the callback with an error is told as cancelled or not completed", async (t) => {
+  const { service } = await googleSetup(t);
+  const { request } = await approveAtProvider(service);
+  await assert.rejects(service.oauthComplete({ provider: "google", error: "access_denied" }, request),
+    { statusCode: 401, code: "auth.local.oauth.cancelled", message: "Sign-in was cancelled." });
+  for (const input of [{ error: "server_error" }, { error_code: "temporarily_unavailable" }]) {
+    await assert.rejects(service.oauthComplete({ provider: "google", ...input }, request),
+      { statusCode: 401, code: "auth.local.oauth.incomplete", message: "Sign-in was not completed. Start again." }, JSON.stringify(input));
+  }
+});
+
+test("a provider that can't be reached is told as unreachable, and the next sign-in asks it again", async (t) => {
+  const { service } = await googleSetup(t);
+  const realFetch = globalThis.fetch;
+  let discoveries = 0;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (String(url).includes("/.well-known/openid-configuration")) {
+      discoveries += 1;
+      if (discoveries === 1) return new Response("unavailable", { status: 503 });
+    }
+    return realFetch(url, options);
+  });
+  await assert.rejects(service.oauthStart({ provider: "google", returnTo: "/home" }), {
+    statusCode: 503,
+    code: "auth.local.oauth.providerUnreachable",
+    message: "Google can't be reached right now. Try again in a moment.",
+    params: { provider: "Google" }
+  });
+  const started = await service.oauthStart({ provider: "google", returnTo: "/home" });
+  assert.equal(new URL(started.url).searchParams.get("code_challenge_method"), "S256");
+  assert.equal(discoveries, 2, "the failed discovery was not kept");
+});
+
 test("a callback with the wrong state, another browser's attempt, or a used attempt is refused", async (t) => {
   const { backend, service } = await googleSetup(t);
   const { input, request } = await approveAtProvider(service);
@@ -484,4 +532,16 @@ test("a provider appears only when its client id and secret are both set", () =>
     /AUTH_GOOGLE_CLIENT_ID and AUTH_GOOGLE_CLIENT_SECRET must be set together/u);
   assert.throws(() => config({ APP_PUBLIC_URL: "", AUTH_GITHUB_CLIENT_ID: "id", AUTH_GITHUB_CLIENT_SECRET: "secret" }),
     /APP_PUBLIC_URL is required when local auth OAuth sign-in is configured/u);
+});
+
+test("an APP_PUBLIC_URL that is not an http or https address stops startup", () => {
+  const config = (APP_PUBLIC_URL) => resolveLocalAuthConfig({
+    appRoot: os.tmpdir(),
+    env: { APP_ENV: "test", AUTH_LOCAL_SESSION_SECRET: "secret", APP_PUBLIC_URL },
+    fileBackend: false,
+    emailRecovery: false
+  });
+  assert.throws(() => config("not a url"), { message: "APP_PUBLIC_URL must be a valid URL." });
+  assert.throws(() => config("ftp://app.example.test"), { message: "APP_PUBLIC_URL must use http or https." });
+  assert.equal(config("https://app.example.test/").appPublicUrl, "https://app.example.test");
 });

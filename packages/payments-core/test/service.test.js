@@ -126,8 +126,29 @@ test("transactional payment state isolates subjects, grants once, prevents overs
       assert.equal(await store.withAccount(scope, (tx) => tx.find("interrupted")), null);
       assert.equal((await service.inspect(scope)).balance, 100);
     });
+    await t.test("a refund of a debit that never happened is refused, and remembers nothing", async () => {
+      await assert.rejects(service.refundDebit(scope, { debitReference: "never-debited" }), {
+        name: "PaymentError", code: "payment_debit_missing", statusCode: 404, message: "No debit exists for this reference."
+      });
+      assert.equal(await store.withAccount(scope, (tx) => tx.find("refund:never-debited")), null, "the refusal is not kept as the refund's answer");
+      assert.equal((await service.inspect(scope)).balance, 100);
+      await service.debitCredits(scope, { reference: "never-debited", units: 5 });
+      assert.deepEqual(await service.refundDebit(scope, { debitReference: "never-debited" }), { restored: 5, expired: 0, duplicate: false }, "once the debit exists, its refund goes through");
+      assert.equal((await service.inspect(scope)).balance, 100);
+    });
+    await t.test("a grant that would take the balance past the integer range is refused, and changes nothing", async () => {
+      // A balance at the edge of the range, which no run of grants reaches in a test.
+      await store.withAccount(scope, async (tx) => {
+        tx.state.lots.push({ id: "edge", remaining: Number.MAX_SAFE_INTEGER - 100, expiresAt: null });
+      });
+      assert.equal((await service.inspect(scope)).balance, Number.MAX_SAFE_INTEGER);
+      await assert.rejects(service.grantCredits(scope, { reference: "overflow", units: 1, expiresAt: null }), {
+        name: "PaymentError", code: "payment_balance_limit", statusCode: 422, message: "Credit balance exceeds the supported integer range."
+      });
+      assert.equal((await service.inspect(scope)).balance, Number.MAX_SAFE_INTEGER);
+      assert.equal(await store.withAccount(scope, (tx) => tx.find("grant:overflow")), null);
+    });
   } finally {
-    await migration.down(db);
     await db.destroy();
   }
 });

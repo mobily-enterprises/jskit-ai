@@ -11,8 +11,14 @@ import {
   createAuthError
 } from "../src/server/authTexts.js";
 import { createUnsupportedAuthOperationError } from "../src/server/unsupportedOperation.js";
-import { loginInput, registerInput, resetPasswordInput, confirmPassword } from "../src/server/validators.js";
-import { AUTH_DENIED_CODES, resolveAuthDeniedLoginText } from "../src/shared/authDenied.js";
+import {
+  confirmPassword,
+  forgotPasswordInput,
+  loginInput,
+  registerInput,
+  resetPasswordInput,
+  validators
+} from "../src/server/validators.js";
 
 function rendered(code, params = {}) {
   return formatMessage(catalogMessage(english, messageKeyForCode(code)), params);
@@ -67,12 +73,32 @@ test("server validator field errors render the same from their codes", () => {
   assert.equal(confirmPassword("one", "two"), "Passwords do not match.");
 });
 
-test("built-in sign-in denials carry the code of their English", () => {
-  for (const code of Object.values(AUTH_DENIED_CODES)) {
-    const text = resolveAuthDeniedLoginText({ code });
-    assert.equal(rendered(text.messageCode), text.message);
-  }
-  assert.deepEqual(resolveAuthDeniedLoginText({ code: "app_specific", message: "Ask your admin." }), {
-    message: "Ask your admin."
+test("the forgot-password input and each single-field validator answer their exact error, or none", () => {
+  assert.deepEqual(forgotPasswordInput({ email: "  ADA@Example.com " }), {
+    email: "ada@example.com",
+    fieldErrors: {},
+    fieldErrorCodes: {}
   });
+  assert.deepEqual(forgotPasswordInput({ email: "nope" }), {
+    email: "nope",
+    fieldErrors: { email: "Provide a valid email address." },
+    fieldErrorCodes: { email: { code: "auth.validation.emailInvalid", params: {} } }
+  });
+  assert.deepEqual(forgotPasswordInput().fieldErrors, { email: "Email is required." });
+
+  assert.equal(validators.email("ada@example.com"), "");
+  assert.equal(validators.email(""), "Email is required.");
+  assert.equal(validators.email(`${"a".repeat(320)}@example.com`), "Provide a valid email address.");
+  assert.equal(validators.registerPassword("long enough"), "");
+  assert.equal(validators.registerPassword("short"), "Password must be between 8 and 128 characters.");
+  assert.equal(validators.registerPassword("x".repeat(129)), "Password must be between 8 and 128 characters.");
+  assert.equal(validators.resetPassword(""), "Password is required.");
+  assert.equal(validators.resetPassword("short"), "Password must be between 8 and 128 characters.");
+  assert.equal(validators.loginPassword("short"), "", "sign-in takes a password of any length up to its limit");
+  assert.equal(validators.loginPassword(""), "Password is required.");
+  assert.equal(validators.loginPassword("x".repeat(1025)), "Password must be at most 1024 characters.");
+  assert.equal(validators.loginPassword("x".repeat(1024)), "");
+  assert.equal(validators.confirmPassword({ password: "same-pass", confirmPassword: "same-pass" }), "");
+  assert.equal(validators.confirmPassword({ password: "same-pass", confirmPassword: "" }), "Confirm your password.");
+  assert.equal(validators.confirmPassword({ password: "one", confirmPassword: "two" }), "Passwords do not match.");
 });

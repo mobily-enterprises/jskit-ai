@@ -289,6 +289,36 @@ test("the shared plugin retains host instruction routing, repeated resolution an
   assert.deepEqual(unknown.system, ["Unowned native guidance"]);
 });
 
+test("the plugin's chat parameters refuse another AI account's model and keep the output within the model's limit", async t => {
+  const directory = await mkdtemp(path.join(tmpdir(), "jskit-opencode-chat-params-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const registry = path.join(directory, "environments.json");
+  await writeFile(registry, JSON.stringify({ sessions: [
+    { upstreamSessionId: "selected", modelProviderId: "jskit-account", conversation: { systemPrompt: "Rules" } },
+    { upstreamSessionId: "any", conversation: { systemPrompt: "Rules" } }
+  ] }));
+  const parents = new Map([["child", { data: { parentID: "selected" } }], ["orphan", { error: { name: "NotFoundError" } }]]);
+  const client = { session: { get: async ({ path: { id } }) => parents.get(id) ?? { data: {} } } };
+  const plugin = await conversationInstructions({ registryPath: registry, client });
+  const params = async (sessionID, model, maxOutputTokens) => {
+    const output = { maxOutputTokens };
+    await plugin["chat.params"]({ sessionID, model }, output);
+    return output.maxOutputTokens;
+  };
+  for (const model of [{ providerID: "other-account" }, {}, undefined]) {
+    await assert.rejects(params("selected", model, 100), { message: "Assistants must use the session's selected AI account." }, JSON.stringify(model));
+  }
+  await assert.rejects(params("child", { providerID: "other-account" }, 100), { message: "Assistants must use the session's selected AI account." },
+    "a subagent is held to its parent's account");
+  assert.equal(await params("selected", { providerID: "jskit-account", limit: { output: 8000 } }, 50_000), 8000);
+  assert.equal(await params("child", { providerID: "jskit-account", limit: { output: 8000 } }, 4000), 4000, "a lower request is kept");
+  assert.equal(await params("any", { providerID: "anything", limit: { output: 0 } }, 50_000), 32_000, "without a usable limit, 32,000");
+  assert.equal(await params("any", { providerID: "anything" }, 50_000), 32_000);
+  assert.equal(await params("any", { providerID: "anything" }, undefined), undefined, "no requested limit is added");
+  await assert.rejects(params("orphan", { providerID: "jskit-account" }, 100), { message: "The subagent's parent session could not be verified.",
+    code: "assistant_opencode_parent_unverified" });
+});
+
 // Original non-project agent policy and denial cases from Vibe64's server/plugin
 // tests. Common bindings replace promptContext; assertion semantics are retained.
 test("non-project common OpenCode tools stay behind approval and require the execution guard", () => {
@@ -382,4 +412,36 @@ test("OpenCode's calls past the tool-call limit are refused within the message t
   await assert.rejects(execute("third", "step-2"), { messageCode: "assistant.conversation.toolCallLimit" });
   assert.equal(turn.abortController.signal.aborted, true);
   assert.equal(executed.length, 1);
+});
+
+test("OpenCode's application call runs only for the active conversation's admitted, durably authored native tool use", async () => {
+  const executed = [];
+  const tools = { async execute(call) { executed.push(call.id); return { ok: true }; } };
+  const call = { type: "tool", callID: "call-1", tool: "numbers_add", state: { input: { left: 2, right: 3 } } };
+  const rows = [
+    { id: "native-request", type: "user", time: { created: 1 }, content: [] },
+    { id: "step-1", type: "assistant", time: { created: 2 }, content: [call] }
+  ];
+  const target = { server: { client: { messages: async () => ({ data: structuredClone(rows) }) } } };
+  const authored = (committed = Promise.resolve()) => ({ tools, messageIds: new Map([["native-request", { messageId: "authored", committed }]]) });
+  const input = { sessionId: "session", id: "call-1", name: "numbers_add", messageId: "step-1", input: { left: 2, right: 3 } };
+  const execute = ({ active = authored(), turn = { abortController: new AbortController() } } = {}, request = input) =>
+    executeOpenCodeApplicationTool({ active, turn, target, sessionId: "session" }, request, new AbortController().signal);
+  const foreign = "This OpenCode tool call does not belong to the active conversation.";
+  for (const [label, options, request] of [
+    ["no active tools", { active: { messageIds: new Map() } }, input],
+    ["another session", {}, { ...input, sessionId: "other-session" }],
+    ["a blank call id", {}, { ...input, id: "" }],
+    ["a tool name over 256 characters", {}, { ...input, name: "n".repeat(257) }],
+    ["a message id that is not text", {}, { ...input, messageId: 7 }]
+  ]) {
+    await assert.rejects(execute(options, request), { message: foreign }, label);
+  }
+  await assert.rejects(execute({ turn: {} }), { message: "This OpenCode tool call does not belong to an admitted conversation." });
+  await assert.rejects(execute({ active: authored(null) }), { message: "This OpenCode tool call has no durable authored admission." });
+  await assert.rejects(execute({}, { ...input, input: { left: 2, right: 4 } }),
+    { message: "OpenCode's application call does not match an admitted native tool use." });
+  assert.deepEqual(executed, [], "No refused call runs");
+  assert.deepEqual(await execute(), { ok: true });
+  assert.deepEqual(executed, ["call-1"]);
 });

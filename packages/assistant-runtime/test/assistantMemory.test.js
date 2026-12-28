@@ -5,7 +5,7 @@ import { ACTION_READ_ASSISTANT_MEMORY, ACTION_WRITE_ASSISTANT_MEMORY } from "../
 import { assertAssistantMemory } from "../src/server/support/assistantMemoryConfig.js";
 import { resolveAssistantServerConfig } from "../src/server/support/assistantServerConfig.js";
 import {
-  APP_CONFIG, AVA, BEN, CARL, DANA, ELSEWHERE, answer, callsTool, memoryChat, memoryDatabase, memoryServer, textOf
+  APP_CONFIG, AVA, BEN, CARL, DANA, ELSEWHERE, answer, callsTool, contextOf, memoryChat, memoryDatabase, memoryServer, textOf
 } from "./support/assistantMemoryFixture.js";
 
 // A workspace's assistant memory: one revisioned note per workspace, which a surface that keeps it reads into every
@@ -84,6 +84,13 @@ test("a privacy-class surface never reaches the memory: its actions are refused 
   await assert.rejects(server.run(AVA, ACTION_READ_ASSISTANT_MEMORY, {}, { surface: "teacher" }), { code: "ACTION_SURFACE_FORBIDDEN" });
   await assert.rejects(server.run(AVA, ACTION_WRITE_ASSISTANT_MEMORY, { expectedRevision: 1, text: "From the private thread." },
     { surface: "teacher" }), { code: "ACTION_SURFACE_FORBIDDEN" });
+
+  // The memory service refuses such a surface itself, for a caller that reaches it past the actions' surface list.
+  const unavailable = { status: 404, code: "assistant.memory.unavailable", message: "This assistant keeps no memory." };
+  const context = contextOf(AVA, { surface: "teacher" });
+  await assert.rejects(server.memories.read({ workspaceSlug: "team" }, { context }), unavailable);
+  await assert.rejects(server.memories.write({ workspaceSlug: "team", expectedRevision: 1, text: "Private." }, { context }), unavailable);
+  assert.equal((await server.run(AVA, ACTION_READ_ASSISTANT_MEMORY)).text, "Team note.");
 });
 
 test("every turn of a surface that keeps the memory reads it in its system prompt, and its model rewrites it with a tool", async t => {

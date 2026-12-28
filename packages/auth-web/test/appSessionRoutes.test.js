@@ -55,8 +55,16 @@ test("the controller answers an app's new tokens and its sign-out from the auth 
   assert.deepEqual(calls, [["refresh", "r1", "203.0.113.9"], ["revoke", "r2"]]);
 });
 
-test("a provider without app sessions refuses an app's refresh and sign-out by name", async () => {
+test("a provider without an optional operation refuses it by name, as unsupported", async () => {
   const service = new AuthWebService({ authService: {}, devAuthBootstrapEnabled: false });
-  await assert.rejects(service.refreshAppSession({}, "r1"), /refreshAppSession/u);
-  await assert.rejects(service.revokeAppSession("r1"), /revokeAppSession/u);
+  const unsupported = (operation) => ({
+    status: 501,
+    code: "AUTH_OPERATION_UNSUPPORTED",
+    message: `Auth operation "${operation}" is not supported by the active provider.`
+  });
+  await assert.rejects(service.refreshAppSession({}, "r1"), unsupported("refreshAppSession"));
+  await assert.rejects(service.revokeAppSession("r1"), unsupported("revokeAppSession"));
+  await assert.rejects(service.signInWithPass({ pass: "p1" }, {}), unsupported("signInWithPass"));
+  await assert.rejects(service.appleNotification("signed-payload"), unsupported("appleNotification"));
+  await assert.rejects(service.startFrameSession({}), unsupported("startFrameSession"));
 });

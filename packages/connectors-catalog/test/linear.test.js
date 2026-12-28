@@ -6,7 +6,7 @@ import { createFileConnectionStore, createCredentialProtection } from "../../con
 import { linearProvider } from "../src/server/linear.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
 
-for (const perUser of [false, true]) test(`Linear OAuth ${perUser ? "per-user" : "shared rotating"} grants preserve protocol and ownership`, async (t) => {
+test("Linear OAuth shared rotating grants preserve its token protocol, MCP tools and reported permissions", async (t) => {
   const directory = await makeTestDirectory("linear-oauth-test-");
   t.after(() => rm(directory, { recursive: true, force: true }));
   const callback = "https://example.test/integrations/linear/callback";
@@ -21,7 +21,7 @@ for (const perUser of [false, true]) test(`Linear OAuth ${perUser ? "per-user" :
   const protection = createCredentialProtection({ keys: { current: new Uint8Array(32).fill(4) }, activeKeyId: "current" });
   const options = {
     configuration: { schemaVersion: 1, registrations: { linear: { source: "own", clientId: "client", clientSecretRef: "env:SECRET", callbackUrlRef: "env:CALLBACK", tokenEndpointAuthMethod: "client_secret_post" } }, integrations: {
-      linear: { provider: "linear", accountMode: perUser ? "per-user" : "shared", scopes: ["read", "write"], authentication: { method: "oauth2", registrationRef: "linear" } },
+      linear: { provider: "linear", accountMode: "shared", scopes: ["read", "write"], authentication: { method: "oauth2", registrationRef: "linear" } },
       personal: { provider: "linear", accountMode: "shared", scopes: ["read", "write"], authentication: { method: "api-key", secretRef: "env:TOKEN" } }
     } }, providers: [linearProvider], authorize: async owner => owner,
     store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }), now: () => time,
@@ -65,20 +65,9 @@ for (const perUser of [false, true]) test(`Linear OAuth ${perUser ? "per-user" :
       return Response.json({ data: { viewer: { id: "123", name: "Fixture" } } });
     }
   };
+  // Cancel, denial, replay, single refresh, restart and owner isolation (shared and per-user) are the shared OAuth
+  // flow, proved once in connectors-core's connectionService tests; this test keeps Linear's own protocol and grants.
   const service = createConnectionService({ appEnv: "test", ...options });
-  for (const outcome of ["cancel", "denied"]) {
-    const attempt = new URL((await service.beginAuthorization(input)).authorizationUrl);
-    const denied = new URL(callback);
-    denied.searchParams.set("state", attempt.searchParams.get("state"));
-    if (outcome === "cancel") {
-      await service.cancelAuthorization({ ...input, state: attempt.searchParams.get("state") });
-      denied.searchParams.set("code", "unused");
-    } else denied.searchParams.set("error", "access_denied");
-    await assert.rejects(service.completeAuthorization({ ...input, callbackUrl: denied.href }), {
-      code: outcome === "cancel" ? "connector_attempt_invalid" : "connector_consent_denied"
-    });
-  }
-  assert.equal(exchanges, 0);
   const { authorizationUrl } = await service.beginAuthorization(input);
   const url = new URL(authorizationUrl);
   assert.equal(url.origin + url.pathname, "https://linear.app/oauth/authorize");
@@ -89,19 +78,14 @@ for (const perUser of [false, true]) test(`Linear OAuth ${perUser ? "per-user" :
   returned.searchParams.set("code", "code");
   returned.searchParams.set("state", url.searchParams.get("state"));
   assert.equal((await service.completeAuthorization({ ...input, callbackUrl: returned.href })).status, "connected");
-  await assert.rejects(service.completeAuthorization({ ...input, callbackUrl: returned.href }), { code: "connector_attempt_invalid" });
   time += 40_000;
-  await Promise.all([service.invoke({ ...input, operation: "profile.read" }), service.invoke({ ...input, operation: "profile.read" })]);
+  await service.invoke({ ...input, operation: "profile.read" });
   assert.equal(exchanges, 2);
-  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
-  time += 40_000;
-  await restarted.invoke({ ...input, operation: "profile.read" });
-  assert.equal(exchanges, 3);
-  assert.equal((await restarted.connectApiKey({ context, integrationId: "personal" })).status, "connected");
-  assert.deepEqual(await restarted.invoke({ ...input, operation: "tools.list" }), { tools });
-  assert.deepEqual(await restarted.invoke({ context, integrationId: "personal", operation: "tools.list" }), { tools });
+  assert.equal((await service.connectApiKey({ context, integrationId: "personal" })).status, "connected");
+  assert.deepEqual(await service.invoke({ ...input, operation: "tools.list" }), { tools });
+  assert.deepEqual(await service.invoke({ context, integrationId: "personal", operation: "tools.list" }), { tools });
   for (const integrationId of ["linear", "personal"]) {
-    const call = (name, args) => restarted.invoke({ context, integrationId, operation: "tools.call", input: { name, arguments: args } });
+    const call = (name, args) => service.invoke({ context, integrationId, operation: "tools.call", input: { name, arguments: args } });
     const project = await call("fixture_create_project", { name: "Release", teamId: "team-1" });
     assert.equal(JSON.parse(project.content[0].text).id, "project-1");
     const issue = await call("fixture_save_issue", { projectId: "project-1", title: "Ship" });
@@ -117,19 +101,9 @@ for (const perUser of [false, true]) test(`Linear OAuth ${perUser ? "per-user" :
     await assert.rejects(guarded.invoke({ ...input, operation: "tools.call", input: args }), { code: "connector_access_denied" });
   }
   assert.equal(toolCalls.length, beforeDenied);
-  const otherApp = { context: { ...context, applicationId: "another-app" }, integrationId: "linear" };
-  assert.equal((await restarted.status(otherApp)).status, "disconnected");
-  if (perUser) {
-    const otherUser = { context: { ...context, subjectId: "another-user" }, integrationId: "linear" };
-    assert.equal((await restarted.status(otherUser)).status, "disconnected");
-    await assert.rejects(restarted.invoke({ ...otherUser, operation: "profile.read" }));
-    assert.equal((await restarted.status(input)).status, "connected");
-  }
   tokenScope = "write";
   time += 40_000;
-  await assert.rejects(restarted.invoke({ ...input, operation: "profile.read" }), { code: "connector_scope_missing" });
-  await restarted.disconnect(input);
-  assert.equal((await restarted.status(input)).status, "disconnected");
+  await assert.rejects(service.invoke({ ...input, operation: "profile.read" }), { code: "connector_scope_missing" });
 });
 
 test("Linear rejects malformed permission grants and preserves OAuth errors", async () => {

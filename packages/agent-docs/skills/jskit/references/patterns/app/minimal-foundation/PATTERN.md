@@ -151,13 +151,15 @@ components. Adapt its skeleton to the product without adding host branding.
 Vue replaces it on mount; the bootstrap failure handler retains an actionable
 error. A failed module download still leaves the static Reload link available.
 Preserve `tests/e2e/startup.spec.ts`: it holds JavaScript requests while proving
-visible loading feedback at three widths, then releases them and proves mounting.
-Run this check against the production build as part of the application's release
-verification, not only against Vite development mode.
+visible loading feedback, with its layout checked at three widths, then releases
+them and proves mounting. Like every browser test, it runs on the production
+build, which `browserTestConfig()` makes once and reuses while its inputs are
+unchanged.
 
 After adapting the example, install the declared packages once and run
 `npm run develop` for the live application. Then run the application's lint,
-server tests, client tests, production build, and focused browser smoke.
+server tests, client tests, and focused browser smoke; the browser tests build
+the frontend themselves, so no separate production build step is needed.
 Confirm `/api/health` and the first product route. The health route answers
 from the installed runtime's `health.check()` after `createInstalledRuntime`, so
 it returns `503` while a registered check, such as the database's, fails.

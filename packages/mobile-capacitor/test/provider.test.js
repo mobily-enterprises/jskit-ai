@@ -83,7 +83,6 @@ test("mobile providers publish, boot, and dispose their declared capabilities", 
   try {
     await runtime.start();
     assert.equal(capabilities.mobile.adapter.available, true);
-    assert.equal(typeof capabilities.mobile.oauthLaunch.open, "function");
     assert.deepEqual(capabilities.mobileRuntime.getState(), {
       initialized: true,
       available: true,

@@ -1,12 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { detectDialectFromClient } from "../src/shared/dialect.js";
 import {
   isDeadlockError,
   normalizeDbRecordId,
+  normalizeNullableString,
+  parseJsonObject,
   parseJsonValue,
   resolveInsertedRecordId,
   retryDeadlocks,
-  retryLostInsertRace
+  retryLostInsertRace,
+  stringifyJsonObject,
+  toDbJson
 } from "../src/shared/repositoryOptions.js";
 
 function deadlock() {
@@ -39,6 +44,60 @@ test("parseJsonValue parses stored JSON and falls back for empty, null or invali
   assert.equal(parseJsonValue("null", "fallback"), "fallback");
   assert.equal(parseJsonValue("null", "fallback", { allowNull: true }), null);
   assert.deepEqual(parseJsonValue(undefined, null, { fallback: [] }), []);
+});
+
+test("parseJsonObject answers a stored JSON object, and its fallback for anything else", () => {
+  assert.deepEqual(parseJsonObject(' {"a":1} '), { a: 1 });
+  for (const value of ["", "   ", null, undefined, "[1,2]", '"text"', "3", "null", "{", "not json"]) {
+    assert.deepEqual(parseJsonObject(value), {}, String(value));
+    assert.equal(parseJsonObject(value, "fallback"), "fallback", String(value));
+  }
+});
+
+test("stringifyJsonObject writes an object as JSON, and its fallback for anything else", () => {
+  assert.equal(stringifyJsonObject({ a: 1, b: [2] }), '{"a":1,"b":[2]}');
+  const cyclic = {};
+  cyclic.self = cyclic;
+  for (const value of [null, undefined, [1], "text", 3, cyclic]) {
+    assert.equal(stringifyJsonObject(value), "{}");
+    assert.equal(stringifyJsonObject(value, "fallback"), "fallback");
+  }
+});
+
+test("normalizeNullableString trims to null, and keeps spaces only when asked", () => {
+  assert.equal(normalizeNullableString(null), null);
+  assert.equal(normalizeNullableString(undefined), null);
+  assert.equal(normalizeNullableString("   "), null);
+  assert.equal(normalizeNullableString(""), null);
+  assert.equal(normalizeNullableString("  name  "), "name");
+  assert.equal(normalizeNullableString(42), "42");
+  assert.equal(normalizeNullableString("  name  ", { trim: false }), "  name  ");
+  assert.equal(normalizeNullableString("   ", { trim: false }), "   ");
+});
+
+test("toDbJson stores null as an empty object, a string as written, and anything else as its JSON", () => {
+  assert.equal(toDbJson(null), "{}");
+  assert.equal(toDbJson(undefined), "{}");
+  assert.equal(toDbJson('{"kept":true}'), '{"kept":true}');
+  assert.equal(toDbJson({ a: 1 }), '{"a":1}');
+  assert.equal(toDbJson([1, 2]), "[1,2]");
+  assert.equal(toDbJson(false), "false");
+});
+
+test("detectDialectFromClient names postgres or mysql from each place a Knex keeps its client", () => {
+  for (const [client, dialect] of [
+    [{ client: { config: { client: "pg" } } }, "postgres"],
+    [{ client: { config: { client: "postgresql" } } }, "postgres"],
+    [{ client: { dialect: "PostgreSQL" } }, "postgres"],
+    [{ client: { config: { client: "mysql2" } } }, "mysql"],
+    [{ client: { driverName: "mariadb" } }, "mysql"],
+    [{ client: { constructor: { name: "Client_MySQL2" } } }, "mysql"],
+    [{ client: { config: { client: " SQLite3 " } } }, "sqlite3"],
+    [null, ""],
+    [{}, ""]
+  ]) {
+    assert.equal(detectDialectFromClient(client), dialect, JSON.stringify(client));
+  }
 });
 
 test("isDeadlockError recognizes deadlock victims through causes, never a committed write", () => {

@@ -5,13 +5,24 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import test from 'node:test';
+import test, { after, before } from 'node:test';
+import { testEnvironment } from '../../../tooling/test-support/testEnvironment.mjs';
+import { refusedDownloads } from './support/environment.js';
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 const modelInstaller = path.join(repoRoot,'tooling/prepare-models.sh');
 const modelSources = path.join(repoRoot,'models/voice-models.json');
 const recognizerBpeVocab = path.join(repoRoot,'models/streaming-zipformer-en-2023-06-26.bpe.vocab');
 const recognizerHotwords = path.join(repoRoot,'models/voice-hotwords.txt');
 const voiceCli = path.join(repoRoot,'bin/jskit-assistant-voice.js');
+
+// Every preparation runs with a test-only environment whose curl fails at once: a reuse check that breaks then fails
+// fast instead of downloading the real archives.
+let noDownloads;
+before(async () => { noDownloads = await refusedDownloads(); });
+after(() => noDownloads.remove());
+function preparationEnv(home, variables = {}) {
+  return testEnvironment({ HOME: home, PATH: `${noDownloads.bin}${path.delimiter}${process.env.PATH}`, ...variables });
+}
 
 test("voice CLI runs when invoked through the active release symlink", async (context) => {
   const root = await mkdtemp(path.join(os.tmpdir(), "jskit-voice-cli-"));
@@ -20,7 +31,8 @@ test("voice CLI runs when invoked through the active release symlink", async (co
   await symlink(voiceCli, linkedCli);
 
   const result = spawnSync(process.execPath, [linkedCli, "--help"], {
-    encoding: "utf8"
+    encoding: "utf8",
+    env: preparationEnv(root)
   });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /JSKIT assistant voice service/u);
@@ -48,12 +60,11 @@ test("voice model installation reuses an exact verified pack without downloading
   await writeFile(path.join(root, "stt/bpe.vocab"), await readFile(recognizerBpeVocab));
   const result = spawnSync("bash", [modelInstaller], {
     encoding: "utf8",
-    env: {
-      ...process.env,
+    env: preparationEnv(root, {
       JSKIT_VOICE_DOWNLOAD_CACHE: path.join(root, "downloads"),
       JSKIT_VOICE_MODELS_ROOT: root,
       JSKIT_VOICE_NODE_BIN: process.execPath
-    }
+    })
   });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Verified 1 voice model file/u);
@@ -80,7 +91,7 @@ test("voice model CLI builds a repeatable manifest that the verifier checks agai
   await writeFile(manifestPath, "stale manifest\n");
   const builder = path.join(repoRoot, "tooling/build-voice-model-contract.mjs");
   const verifier = path.join(repoRoot, "tooling/verify-voice-models.mjs");
-  const built = spawnSync(process.execPath, [builder, root], { encoding: "utf8" });
+  const built = spawnSync(process.execPath, [builder, root], { encoding: "utf8", env: preparationEnv(root) });
   assert.equal(built.status, 0, built.stderr);
   assert.match(built.stdout, /Recorded 3 voice model files/u);
   const manifest = await readFile(manifestPath, "utf8");
@@ -93,15 +104,15 @@ test("voice model CLI builds a repeatable manifest that the verifier checks agai
     })),
     schema: "jskit.assistant-voice.models.v1"
   });
-  const rebuilt = spawnSync(process.execPath, [builder, root], { encoding: "utf8" });
+  const rebuilt = spawnSync(process.execPath, [builder, root], { encoding: "utf8", env: preparationEnv(root) });
   assert.equal(rebuilt.status, 0, rebuilt.stderr);
   assert.equal(await readFile(manifestPath, "utf8"), manifest);
 
-  const verified = spawnSync(process.execPath, [verifier, root], { encoding: "utf8" });
+  const verified = spawnSync(process.execPath, [verifier, root], { encoding: "utf8", env: preparationEnv(root) });
   assert.equal(verified.status, 0, verified.stderr);
   assert.match(verified.stdout, /Verified 3 voice model files/u);
   await writeFile(path.join(root, "stt/tokens.txt"), "other\n");
-  const corrupted = spawnSync(process.execPath, [verifier, root], { encoding: "utf8" });
+  const corrupted = spawnSync(process.execPath, [verifier, root], { encoding: "utf8", env: preparationEnv(root) });
   assert.notEqual(corrupted.status, 0);
   assert.match(corrupted.stderr, /Voice model file hash does not match its contract: stt\/tokens\.txt/u);
 });
@@ -117,7 +128,7 @@ test("voice model contracts and source manifests carry only the package's own sc
   context.after(() => rm(root, { force: true, recursive: true }));
   await writeFile(path.join(root, "voice-models.json"), JSON.stringify({ schema: "another.voice-models.v1", files: [] }));
   const verifier = path.join(repoRoot, "tooling/verify-voice-models.mjs");
-  const refused = spawnSync(process.execPath, [verifier, root], { encoding: "utf8" });
+  const refused = spawnSync(process.execPath, [verifier, root], { encoding: "utf8", env: preparationEnv(root) });
   assert.notEqual(refused.status, 0, "a prepared pack under any other schema name must be prepared again");
   assert.match(refused.stderr, /must use jskit\.assistant-voice\.models\.v1/u);
 });
@@ -132,7 +143,7 @@ test("voice model assets provide a bounded tokenizer-backed technical vocabulary
 
   assert.equal(sources.packRevision, 3);
   assert.equal(vocabulary.split("\n").filter(Boolean).length, 500);
-  assert.ok(phrases.length > 20 && phrases.length < 64);
+  assert.equal(phrases.length, 48);
   assert.ok(!phrases.includes("VIBE SIXTY FOUR"));
   assert.ok(phrases.includes("JSKIT"));
   assert.ok(phrases.includes("JAY ESS KIT"));
@@ -161,9 +172,9 @@ test("preparation installs every voice archive and preserves the old pack if an 
   const sources = path.join(root, "sources.json");
   await writeFile(sources, JSON.stringify(manifest));
   const installed = path.join(root, "installed");
-  const env = { ...process.env, JSKIT_VOICE_MODELS_ROOT: installed, JSKIT_VOICE_SOURCES_FILE: sources,
+  const env = preparationEnv(root, { JSKIT_VOICE_MODELS_ROOT: installed, JSKIT_VOICE_SOURCES_FILE: sources,
     JSKIT_VOICE_NODE_BIN: process.execPath, JSKIT_VOICE_ARCHIVE_SEED_ROOT: seed,
-    JSKIT_VOICE_DOWNLOAD_CACHE: path.join(root, "downloads"), JSKIT_VOICE_RETAIN_DOWNLOADS: "0" };
+    JSKIT_VOICE_DOWNLOAD_CACHE: path.join(root, "downloads"), JSKIT_VOICE_RETAIN_DOWNLOADS: "0" });
   const prepared = spawnSync("bash", [modelInstaller], { env, encoding: "utf8" });
   assert.equal(prepared.status, 0, prepared.stderr);
   for (const model of models) {
@@ -198,9 +209,9 @@ test("raw ONNX preparation preserves source bytes, adds declared metadata and CP
   const sources = path.join(root, "sources.json");
   await writeFile(sources, JSON.stringify(manifest));
   const installed = path.join(root, "installed");
-  const env = { ...process.env, JSKIT_VOICE_MODELS_ROOT: installed, JSKIT_VOICE_SOURCES_FILE: sources,
+  const env = preparationEnv(root, { JSKIT_VOICE_MODELS_ROOT: installed, JSKIT_VOICE_SOURCES_FILE: sources,
     JSKIT_VOICE_NODE_BIN: process.execPath, JSKIT_VOICE_ARCHIVE_SEED_ROOT: seed,
-    JSKIT_VOICE_DOWNLOAD_CACHE: path.join(root, "downloads"), JSKIT_VOICE_RETAIN_DOWNLOADS: "1" };
+    JSKIT_VOICE_DOWNLOAD_CACHE: path.join(root, "downloads"), JSKIT_VOICE_RETAIN_DOWNLOADS: "1" });
   // The production recognizer owns these directories in normal packs.
   const sourceDir = path.join(root, "recognizer");
   await mkdir(sourceDir);
@@ -262,7 +273,7 @@ test("model staging rejects unsafe metadata/configuration paths and never create
     const manifest = path.join(root, `manifest-${index}.json`);
     const staged = path.join(root, `staged-${index}`);
     await writeFile(manifest, JSON.stringify({ ...base, ...patch }));
-    const result = spawnSync(process.execPath, [path.join(repoRoot, "tooling/stage-voice-models.mjs"), manifest, extracted, staged], { encoding: "utf8" });
+    const result = spawnSync(process.execPath, [path.join(repoRoot, "tooling/stage-voice-models.mjs"), manifest, extracted, staged], { encoding: "utf8", env: preparationEnv(root) });
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, error);
   }
@@ -290,7 +301,7 @@ test("ONNX metadata rejects copied symlinks and symlinked parents without modify
   ]) {
     const manifest = path.join(root, `${id}.json`);
     await writeFile(manifest, JSON.stringify({ models: [{ id, files: mapping }], onnxMetadata: { [target]: { sample_rate: "24000" } } }));
-    const result = spawnSync(process.execPath, [path.join(repoRoot, "tooling/stage-voice-models.mjs"), manifest, extracted, path.join(root, id)], { encoding: "utf8" });
+    const result = spawnSync(process.execPath, [path.join(repoRoot, "tooling/stage-voice-models.mjs"), manifest, extracted, path.join(root, id)], { encoding: "utf8", env: preparationEnv(root) });
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, expected);
     assert.deepEqual(await readFile(path.join(external, "model.onnx")), original);
@@ -299,7 +310,7 @@ test("ONNX metadata rejects copied symlinks and symlinked parents without modify
     const manifest = path.join(root, `${id}.json`);
     await writeFile(manifest, JSON.stringify({ models: [{ id: "parent", files: { directory: "tts" } }],
       textFiles: { [relative]: "configuration\n" } }));
-    const result = spawnSync(process.execPath, [path.join(repoRoot, "tooling/stage-voice-models.mjs"), manifest, extracted, path.join(root, id)], { encoding: "utf8" });
+    const result = spawnSync(process.execPath, [path.join(repoRoot, "tooling/stage-voice-models.mjs"), manifest, extracted, path.join(root, id)], { encoding: "utf8", env: preparationEnv(root) });
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /inside their staged pack/u);
   }
@@ -334,9 +345,56 @@ test("combined preset reuses the original Piper and Kitten catalogue and adds na
   await writeFile(path.join(root, "voice-models.json"), JSON.stringify({ schema: "jskit.assistant-voice.models.v1",
     files: [{ bytes: bytes.length, path: "stt/tokens.txt", sha256: crypto.createHash("sha256").update(bytes).digest("hex") }] }));
   const result = spawnSync(process.execPath, [voiceCli, "prepare", "--models-root", root, "--pack", "piper-kitten-kokoro-q8f16"], {
-    encoding: "utf8", env: { ...process.env, JSKIT_VOICE_DOWNLOAD_CACHE: path.join(root, "downloads"), JSKIT_VOICE_SOURCES_FILE: "" }
+    encoding: "utf8", env: preparationEnv(root, { JSKIT_VOICE_DOWNLOAD_CACHE: path.join(root, "downloads") })
   });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Reusing verified voice models/u);
   assert.deepEqual(JSON.parse(await readFile(path.join(root, "sources.json"), "utf8")), expected);
+});
+
+test("preparation refuses an unsafe models root, a retain-downloads value other than 0 or 1, and a source format it does not know", async context => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "jskit-voice-refusals-"));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  const prepare = variables => spawnSync("bash", [modelInstaller], {
+    encoding: "utf8",
+    env: preparationEnv(root, { JSKIT_VOICE_NODE_BIN: process.execPath, JSKIT_VOICE_DOWNLOAD_CACHE: path.join(root, "downloads"), ...variables })
+  });
+  for (const unsafe of ["/", path.resolve(repoRoot)]) {
+    const refused = prepare({ JSKIT_VOICE_MODELS_ROOT: unsafe });
+    assert.equal(refused.status, 1, refused.stderr);
+    assert.equal(refused.stderr, `[assistant-voice] Refusing unsafe models root: ${unsafe}\n`);
+  }
+  const installed = path.join(root, "installed");
+  for (const retain of ["2", "yes", "01"]) {
+    const refused = prepare({ JSKIT_VOICE_MODELS_ROOT: installed, JSKIT_VOICE_RETAIN_DOWNLOADS: retain });
+    assert.equal(refused.status, 64, retain);
+    assert.equal(refused.stderr, "[assistant-voice] JSKIT_VOICE_RETAIN_DOWNLOADS must be 0 or 1.\n", retain);
+  }
+
+  const seed = path.join(root, "seed");
+  await mkdir(seed);
+  const archive = Buffer.from("not a zip\n");
+  await writeFile(path.join(seed, "model.zip"), archive);
+  const sources = path.join(root, "sources.json");
+  await writeFile(sources, JSON.stringify({ models: [{ id: "zipped", kind: "tts", format: "zip", archive: "model.zip",
+    archiveSha256: crypto.createHash("sha256").update(archive).digest("hex"), url: "https://invalid.example/model.zip",
+    files: { "model.onnx": "tts/model.onnx" } }] }));
+  const unsupported = prepare({ JSKIT_VOICE_MODELS_ROOT: installed, JSKIT_VOICE_SOURCES_FILE: sources, JSKIT_VOICE_ARCHIVE_SEED_ROOT: seed });
+  assert.equal(unsupported.status, 1, unsupported.stderr);
+  assert.match(unsupported.stderr, /^\[assistant-voice\] Unsupported model source format for zipped$/mu);
+  await assert.rejects(stat(installed), { code: "ENOENT" }, "nothing is installed");
+});
+
+test("the contract builder refuses a pack holding anything but files and folders, naming the entry", async context => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "jskit-voice-contract-link-"));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(path.join(root, "stt"));
+  await writeFile(path.join(root, "stt/tokens.txt"), "token\n");
+  await symlink(path.join(root, "stt/tokens.txt"), path.join(root, "stt/link.txt"));
+  const built = spawnSync(process.execPath, [path.join(repoRoot, "tooling/build-voice-model-contract.mjs"), root], {
+    encoding: "utf8", env: preparationEnv(root)
+  });
+  assert.notEqual(built.status, 0);
+  assert.match(built.stderr, /Voice model runtime pack contains a non-file entry: stt\/link\.txt\./u);
+  await assert.rejects(stat(path.join(root, "voice-models.json")), { code: "ENOENT" }, "no contract is written");
 });

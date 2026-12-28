@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { computed } from "vue";
 import {
+  ensureAccessModeCompatibility,
   isScopedOwnershipFilter,
+  normalizeAccessMode,
   normalizeOwnershipFilter,
   resolveApiSuffix,
   resolveResourceMessages
@@ -54,4 +56,26 @@ test("isScopedOwnershipFilter only matches scoped ownership levels", () => {
   assert.equal(isScopedOwnershipFilter("workspace_user"), true);
   assert.equal(isScopedOwnershipFilter("public"), false);
   assert.equal(isScopedOwnershipFilter("user"), false);
+});
+
+test("access must be auto, always or never, and never cannot stand beside permission requirements", () => {
+  assert.equal(normalizeAccessMode(), "auto");
+  assert.equal(normalizeAccessMode(" Always "), "always");
+  assert.throws(() => normalizeAccessMode("sometimes"), {
+    name: "TypeError",
+    message: "access must be one of: auto, always, never. Received: sometimes"
+  });
+  assert.throws(() => ensureAccessModeCompatibility({ accessMode: "never", hasPermissionRequirements: true, caller: "useList" }), {
+    name: "TypeError",
+    message: 'useList cannot use access:"never" when permission requirements are configured.'
+  });
+  assert.equal(ensureAccessModeCompatibility({ accessMode: "never" }), "never");
+  assert.equal(ensureAccessModeCompatibility({ accessMode: "always", hasPermissionRequirements: true }), "always");
+});
+
+test("ownershipFilter must be a route visibility level", () => {
+  assert.throws(() => normalizeOwnershipFilter("everyone"), {
+    name: "TypeError",
+    message: "ownershipFilter must be one of: public, user, workspace, workspace_user. Received: everyone"
+  });
 });

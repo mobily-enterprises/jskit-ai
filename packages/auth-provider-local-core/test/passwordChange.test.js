@@ -88,3 +88,25 @@ test("the file backend keeps a custom strategy's password record of any shape, a
   await confirming.confirmRegistration({ token, password: PASSWORD });
   assert.equal((await confirming.login({ email: "grace@example.com", password: PASSWORD })).actor.email, "grace@example.com");
 });
+
+test("a strategy that only verifies signs in a record it stored its own way, and hashes new passwords with scrypt", async (t) => {
+  const storeDir = await fs.mkdtemp(path.join(os.tmpdir(), "jskit-auth-local-password-verify-only-"));
+  t.after(() => fs.rm(storeDir, { recursive: true, force: true }));
+  const backend = createLocalFileBackend({ storeDir });
+  // An account brought over from another system, its password record in that system's format.
+  await backend.withTransaction((tx) => tx.users.create({
+    id: "usr_existing", email: "existing@example.com", displayName: "Existing User", password: "custom:existing@example.com:stored-password"
+  }));
+  const service = createLocalAuthService({
+    ...localServiceOptions(),
+    backend,
+    passwordStrategy: { verifyPassword: async (password, record) => record === `custom:existing@example.com:${password}` }
+  });
+
+  assert.equal((await service.login({ email: "existing@example.com", password: "stored-password" })).actor.providerUserId, "usr_existing");
+  await assert.rejects(service.login({ email: "existing@example.com", password: "another password" }), /Invalid email or password/u);
+
+  await service.register({ email: "new@example.com", password: "new-password", displayName: "New User" });
+  const stored = await backend.withTransaction((tx) => tx.users.findByEmail("new@example.com"));
+  assert.equal(stored.password.algorithm, "scrypt");
+});

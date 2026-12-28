@@ -6,6 +6,7 @@ const invoiceResource = defineTableResource({
   tableName: "invoices",
   ownership: "workspace",
   schema: {
+    workspaceId: { type: "id", required: true, hidden: true },
     status: { type: "string", required: true, search: true },
     amount: { type: "number", required: true },
     issuedAt: { type: "dateTime", required: true }

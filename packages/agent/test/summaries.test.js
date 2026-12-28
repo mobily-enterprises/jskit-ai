@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { SUMMARY_LIMITS as LIMITS, compactMessages, cutPoint, estimateTokens, transcriptText } from "../src/server/index.js";
+import { MockLanguageModelV4 } from "ai/test";
+import { REASONING, SUMMARY_LIMITS as LIMITS, compactMessages, cutPoint, estimateTokens, transcriptText, writeSummary } from "../src/server/index.js";
 
 // Compaction's pure parts: where to cut, what the summariser reads, and how an earlier reply's tool
 // calls are replayed.
@@ -101,4 +102,51 @@ test("compactMessages reads at most readTokens a piece, each piece on top of the
   assert.equal(result.summary, "Summary 3");
   assert.deepEqual(result.messages, messages.slice(6));
   assert.equal(result.saved.covers, 6);
+});
+
+// The summariser's own call: one request without tools or reasoning, its output capped at `summaryTokens`, folding the
+// messages into the summary so far when there is one; its answer comes back trimmed.
+const summarising = (answer) => new MockLanguageModelV4({
+  doGenerate: async () => ({ content: [{ type: "text", text: answer }], finishReason: { unified: "stop", raw: "stop" }, warnings: [],
+    usage: { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } } })
+});
+const asked = (call) => call.prompt.find((message) => message.role === "user").content.map((part) => part.text).join("");
+
+test("writeSummary asks once without reasoning, folds into the summary so far, and returns the summary trimmed", async () => {
+  const model = summarising("  Ada wants the report by Friday.\n");
+  assert.equal(await writeSummary({ model, app: "Acme", text: "Person: The report by Friday, please." }), "Ada wants the report by Friday.");
+  const [first] = model.doGenerateCalls;
+  assert.match(first.prompt[0].content, /^You keep the memory of a long conversation between a person and their assistant bot in Acme\./u);
+  assert.equal(asked(first), "The messages to fold in, oldest first:\n<<messages>>\nPerson: The report by Friday, please.\n<<end messages>>\n\nWrite the summary of these messages.");
+  assert.equal(first.maxOutputTokens, LIMITS.summaryTokens);
+  assert.deepEqual(first.providerOptions, REASONING.off);
+  assert.equal(first.tools, undefined);
+
+  await writeSummary({ model, app: "Acme", previous: "Ada is planning a trip.", text: "Person: Book it.", limits: { ...LIMITS, summaryTokens: 123 } });
+  const second = model.doGenerateCalls[1];
+  assert.equal(asked(second), [
+    "The summary so far, of everything before the messages below:\n<<summary>>\nAda is planning a trip.\n<<end summary>>",
+    "The messages to fold in, oldest first:\n<<messages>>\nPerson: Book it.\n<<end messages>>",
+    "Write the new summary: the summary so far brought up to date with these messages, keeping everything from it that still matters."
+  ].join("\n\n"));
+  assert.equal(second.maxOutputTokens, 123);
+});
+
+test("compactMessages summarises with the model by default, and refuses a summary that comes back empty", async () => {
+  const messages = [1, 2, 3, 4, 5].flatMap((n) => [said("user", n), said("assistant", n)]);
+  const limits = { ...LIMITS, compactAt: 500, keepTurns: 2, keepTokens: 1e9, readTokens: 1e9, summaryTokens: 321 };
+  const model = summarising(" Summary of turns one to three. ");
+  const result = await compactMessages({ model, app: "Acme", messages, previous: "Earlier: hello.", limits });
+  assert.equal(result.summary, "Summary of turns one to three.");
+  assert.deepEqual(result.messages, messages.slice(6));
+  assert.equal(model.doGenerateCalls.length, 1);
+  const [call] = model.doGenerateCalls;
+  assert.match(call.prompt[0].content, /assistant bot in Acme\./u);
+  assert.equal(asked(call), [
+    "The summary so far, of everything before the messages below:\n<<summary>>\nEarlier: hello.\n<<end summary>>",
+    `The messages to fold in, oldest first:\n<<messages>>\n${transcriptText(messages.slice(0, 6))}\n<<end messages>>`,
+    "Write the new summary: the summary so far brought up to date with these messages, keeping everything from it that still matters."
+  ].join("\n\n"));
+  assert.equal(call.maxOutputTokens, 321);
+  await assert.rejects(compactMessages({ model: summarising("  "), messages, limits }), { message: "The summary came back empty." });
 });

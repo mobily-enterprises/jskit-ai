@@ -1,18 +1,38 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 import { createCodexAppServerProviderOwner } from "../src/server/conversation/codexProviderOwner.js";
 import { createCodexConversationCommands } from "../src/server/conversation/codexConversations.js";
 import { createCodexSessionCleanup } from "../src/server/conversation/codexSessionCleanup.js";
-import { eventually } from "./fixtures/eventually.js";
 
 // A Codex app-server runs only while it is used: reading a conversation's
 // history or status, or stopping it, borrows the process; a running Temporary
 // turn or goal holds it; and closing a project stops every one of its own.
 
+// The idle stop runs on a fake clock: a test moves it on by exactly the idle period, and the provider work a stop
+// starts is promise work, all done within a few turns of the event loop.
+async function settled(check, message) {
+  for (let turn = 0; turn < 50; turn += 1) {
+    if (check()) return;
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.fail(message);
+}
+
+/** Whether the process is still running a moment before the idle period ends, and stopped once it has. */
+async function stopsAfterIdle(f, idleMs, message) {
+  // The release that starts the idle period follows the work that ended it within the same turn of the event loop.
+  await new Promise(resolve => setImmediate(resolve));
+  f.clock.tick(idleMs - 1);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.runtime.running, true, "the process stops at the end of its idle period, not before");
+  f.clock.tick(1);
+  await settled(() => !f.runtime.running, message);
+}
+
 // One native process per runtime directory, as the real app-server has per
 // account and runtime scope. Each provider connection reports its own thread.
 function codexFixture(t, { idleMs = 20 } = {}) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const runtimes = new Map();
   const listeners = new Set();
   const runtimeFor = runtimeDir => {
@@ -85,7 +105,8 @@ function codexFixture(t, { idleMs = 20 } = {}) {
     turnOutcomes: { USER_CANCELLED: "cancelled" }
   });
   const emit = notification => [...listeners].forEach(listener => listener(notification));
-  return { owner, commands, connection, emit, runtime: runtimeFor("/tmp/jskit-codex-release-session-1"), runtimeFor };
+  return { owner, commands, connection, emit, runtime: runtimeFor("/tmp/jskit-codex-release-session-1"), runtimeFor,
+    clock: t.mock.timers };
 }
 
 test("reading a Temporary chat's history leaves no Codex app-server running", async t => {
@@ -94,7 +115,7 @@ test("reading a Temporary chat's history leaves no Codex app-server running", as
   assert.equal(read.ok, true);
   assert.equal(read.status, "completed");
   assert.equal(f.runtime.running, true, "the read itself uses the process");
-  await eventually(() => !f.runtime.running, "an unused history read kept Codex running");
+  await stopsAfterIdle(f, 20, "an unused history read kept Codex running");
   assert.equal(f.runtime.stops, 1);
   assert.deepEqual([...f.owner.providers.keys()], []);
 });
@@ -102,10 +123,12 @@ test("reading a Temporary chat's history leaves no Codex app-server running", as
 test("consecutive Temporary chat reads share one Codex process and the last releases it", async t => {
   const f = codexFixture(t, { idleMs: 40 });
   for (let read = 0; read < 3; read += 1) {
+    // Each read comes within the idle period the read before it started.
+    if (read > 0) f.clock.tick(39);
     await f.commands.readCodexAppServerConversation("session-1", { conversationId: "chat-1", persistent: true });
   }
   assert.equal(f.runtime.starts, 1);
-  await eventually(() => !f.runtime.running, "the last read did not release Codex");
+  await stopsAfterIdle(f, 40, "the last read did not release Codex");
   assert.equal(f.runtime.stops, 1);
 });
 
@@ -113,7 +136,7 @@ test("stopping an idle Temporary chat leaves no Codex app-server running", async
   const f = codexFixture(t);
   const stopped = await f.commands.stopCodexAppServerConversation("session-1", { conversationId: "chat-1", persistent: true });
   assert.equal(stopped.status, "interrupted");
-  await eventually(() => !f.runtime.running, "a Stop of idle work kept Codex running");
+  await stopsAfterIdle(f, 20, "a Stop of idle work kept Codex running");
   assert.deepEqual([...f.owner.providers.keys()], []);
 });
 
@@ -126,12 +149,13 @@ test("a running Temporary turn keeps Codex; it stops a short idle after the turn
   // A history read while the turn runs must not release its process either.
   await f.commands.readCodexAppServerConversation("session-1", { conversationId: "chat-1", persistent: true });
   f.emit({ method: "turn/started", params: { threadId: "chat-1", turn: { id: "turn-2", status: "inProgress" } } });
-  // jskit-test: fixed-wait - past the fixture's 20 ms idle stop, in which the running turn's process must keep running
-  await delay(80);
+  // Well past the 20 ms idle stop, the running turn's process keeps running.
+  f.clock.tick(80);
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(f.runtime.running, true, "the running turn's process was stopped");
   assert.equal(f.runtime.stops, 0);
   f.emit({ method: "turn/completed", params: { threadId: "chat-1", turn: { id: "turn-2", status: "completed" } } });
-  await eventually(() => !f.runtime.running, "the finished turn kept Codex running");
+  await stopsAfterIdle(f, 20, "the finished turn kept Codex running");
   assert.equal(f.runtime.stops, 1);
 });
 
@@ -142,11 +166,12 @@ test("an active Temporary goal keeps Codex between its turns until the goal ends
   });
   f.emit({ method: "thread/goal/updated", params: { threadId: "chat-1", goal: { status: "active" } } });
   f.emit({ method: "turn/completed", params: { threadId: "chat-1", turn: { id: "turn-2", status: "completed" } } });
-  // jskit-test: fixed-wait - past the fixture's 20 ms idle stop, in which the active goal's process must keep running
-  await delay(80);
+  // Well past the 20 ms idle stop, the active goal's process keeps running between its turns.
+  f.clock.tick(80);
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(f.runtime.running, true, "the goal's process was stopped between its turns");
   f.emit({ method: "thread/goal/updated", params: { threadId: "chat-1", goal: { status: "complete" } } });
-  await eventually(() => !f.runtime.running, "the finished goal kept Codex running");
+  await stopsAfterIdle(f, 20, "the finished goal kept Codex running");
 });
 
 test("closing a project stops a Codex app-server its Temporary chat read, and only that project's", async t => {

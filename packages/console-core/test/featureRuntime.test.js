@@ -64,6 +64,25 @@ test("ConsoleFeature assembles owner access, settings, routes, actions, and boot
     actions.listDefinitions().map((definition) => definition.id),
     ["console.settings.read", "console.settings.update"]
   );
+  const [read, update] = actions.listDefinitions();
+  const assistantExclusion = "Application-owned console settings require an explicit assistant field allowlist; arbitrary configuration is not model-safe.";
+  for (const definition of [read, update]) {
+    assert.equal(definition.permission.require, "authenticated", definition.id);
+    assert.deepEqual(definition.surfaces, ["console"], definition.id);
+    assert.deepEqual(definition.channels, ["api", "automation", "internal"], definition.id);
+    assert.equal(definition.extensions.assistant.exclude, assistantExclusion, definition.id);
+  }
+  assert.deepEqual([read.kind, update.kind], ["query", "command"]);
+  assert.deepEqual(read.events, [], "a read announces nothing");
+  assert.equal(read.extensions.realtime, undefined);
+  assert.deepEqual(update.extensions.realtime, { event: "console.settings.changed", audience: "all_users" });
+  assert.equal(update.events.length, 1);
+  const changed = update.events[0]({ context: {} });
+  assert.deepEqual(
+    { type: changed.type, source: changed.source, entity: changed.entity, operation: changed.operation, entityId: changed.entityId, realtime: changed.realtime },
+    { type: "entity.changed", source: "console", entity: "settings", operation: "updated", entityId: "1", realtime: { event: "console.settings.changed", audience: "all_users" } },
+    "an update announces the settings changed to every user"
+  );
   assert.deepEqual(bootstrap.diagnostics().contributorIds, ["console.bootstrap"]);
   assert.deepEqual(authExtensions.diagnostics().serviceDecoratorIds, [
     "console.core.authServiceDecorator"

@@ -14,6 +14,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "../scripts/jskit.mjs";
 import { ciPassName, PASS_FOLDER, readVerifyConfig, recordedCiPass, runVerify, runVerifyPass } from "../scripts/verify.mjs";
+import { testEnvironment } from "./support/environment.js";
 
 const CLI_PATH = fileURLToPath(new URL("../scripts/jskit.mjs", import.meta.url));
 const { version: CATALOG_VERSION } = createRequire(import.meta.url)("../package.json");
@@ -402,7 +403,7 @@ test("the jskit verify command runs each part as npm run <part>, and the second 
     "package-lock.json": `${JSON.stringify({ name: "app", lockfileVersion: 3, packages: { "": { name: "app" } } }, null, 2)}\n`
   });
   const cli = (...args) => spawnSync(process.execPath, [CLI_PATH, "verify", ...args], {
-    cwd: app, encoding: "utf8", env: { ...process.env, PARTS_LOG: log }
+    cwd: app, encoding: "utf8", env: testEnvironment({ HOME: root, PARTS_LOG: log })
   });
   const first = cli();
   assert.equal(first.status, 0, first.stderr);
@@ -446,7 +447,7 @@ test("a jskitRelease.manifests folder without a package.json fails jskit check, 
       jskitVerify: { parts: ["first"] } }, null, 2)}\n`,
     "package-lock.json": `${JSON.stringify({ name: "app", lockfileVersion: 3, packages: { "": { name: "app" } } }, null, 2)}\n`
   });
-  const cli = (...args) => spawnSync(process.execPath, [CLI_PATH, ...args], { cwd: app, encoding: "utf8", env: { ...process.env, PARTS_LOG: log } });
+  const cli = (...args) => spawnSync(process.execPath, [CLI_PATH, ...args], { cwd: app, encoding: "utf8", env: testEnvironment({ HOME: root, PARTS_LOG: log }) });
   const refusal = /package\.json jskitRelease\.manifests names modules\/gone, which holds no package\.json: .*Remove the entry, or restore the module's package\.json\./u;
   const checked = cli("check");
   assert.equal(checked.status, 1);
@@ -474,7 +475,7 @@ test("jskit verify --list prints the files its parts would take and runs nothing
     }),
     "tests/server/a.test.js": ran, "tests/server/b.test.js": ran, "tests/other/c.test.js": ran
   });
-  const env = { ...process.env, RAN_LOG: log };
+  const env = testEnvironment({ HOME: root, RAN_LOG: log });
   const cli = (...args) => spawnSync(process.execPath, [CLI_PATH, "verify", ...args], { cwd: app, encoding: "utf8", env });
   // The live case: the part's own files and the named one, as a run of it would take them.
   const listed = cli("--list", "tests/server/a.test.js");
@@ -588,7 +589,7 @@ test("jskit verify-pass writes the pass's name and whether to reuse it, verifyin
 
   // On the command line, a commit a step could not resolve stops the run before anything is checked out.
   const cli = (...args) => spawnSync(process.execPath, [CLI_PATH, "verify-pass", ...args], {
-    cwd: where.app, encoding: "utf8", env: { PATH: process.env.PATH }
+    cwd: where.app, encoding: "utf8", env: testEnvironment()
   });
   const unresolved = cli("--commit", "other=");
   assert.equal(unresolved.status, 1);

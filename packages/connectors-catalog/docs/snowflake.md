@@ -256,11 +256,8 @@ returns connector_response_too_large; reduce the query projection/result or use
 Snowflake's native streaming facilities in the chosen framework. SQL is not
 resubmitted on that error. Keep the handle to reconcile existing execution.
 
-Controlled source and installed-package verification each pass 17 focused tests,
-including interrupted oversized response streams and application resource policy.
-Expanded configuration and compact configuration/lifecycle checks pass, including
-SQL-default persistence, rendered setup instructions and consent cancellation/
-disconnect. No live account, SQL compute or generated application was exercised.
+`test/snowflake.test.js` covers, among the rest, interrupted oversized response
+streams and application resource policy. No live account, SQL compute or generated application was exercised.
 
 
 For another framework, use its native OAuth client and Snowflake SQL client with

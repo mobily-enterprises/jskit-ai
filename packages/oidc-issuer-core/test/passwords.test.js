@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
@@ -19,12 +20,16 @@ test("hub and JSKIT local accounts accept each other's scrypt v1 passwords", asy
   assert.equal(await localVerifyPassword("shared passphrase", fromHub), true);
 });
 
+// npm publishes the paths package.json's `files` names, less what an .npmignore inside them leaves out; the release
+// check packs the package for real, so this reads the same rule without spawning npm.
 test("the published package carries the common-password list the hub reads", () => {
-  const [pack] = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], {
-    cwd: fileURLToPath(new URL("..", import.meta.url)),
-    encoding: "utf8"
-  }));
-  const files = pack.files.map(({ path }) => path);
-  assert.ok(files.includes("data/common-passwords.txt"), files.join(", "));
-  assert.ok(files.includes("migrations/oidc_issuer_initial.cjs"));
+  const packageRoot = fileURLToPath(new URL("..", import.meta.url));
+  const { files } = JSON.parse(readFileSync(path.join(packageRoot, "package.json"), "utf8"));
+  const published = (file) => files.some((entry) => file === entry || file.startsWith(`${entry.replace(/\/+$/u, "")}/`));
+  for (const file of ["data/common-passwords.txt", "migrations/oidc_issuer_initial.cjs"]) {
+    assert.equal(published(file), true, `${file} is under one of files: ${files.join(", ")}`);
+    assert.equal(existsSync(path.join(packageRoot, file)), true, `${file} exists`);
+    assert.equal(existsSync(path.join(packageRoot, path.dirname(file), ".npmignore")), false, `no .npmignore beside ${file}`);
+  }
+  assert.equal(existsSync(path.join(packageRoot, ".npmignore")), false, "no .npmignore at the package root");
 });

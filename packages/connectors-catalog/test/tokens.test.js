@@ -979,7 +979,9 @@ test("incident.io incident recovery covers follow-ups, alerts, schedules and cat
   await assert.rejects(invoke("alerts.resolve", { id: "other-user" }), { code: "connector_access_denied" });
   assert.equal(calls.length, before);
   rejected = true;
-  await assert.rejects(invoke("alerts.resolve", { id: "alert-one" }), error => !JSON.stringify(error).includes("Private fixture detail"));
+  await assert.rejects(invoke("alerts.resolve", { id: "alert-one" }), error => {
+    assert.equal(error.code, mappedCode(422), error.message); return !JSON.stringify(error).includes("Private fixture detail");
+  });
   assert.equal(calls.length, before + 1);
   for (const operation of ["incidents.create", "followUps.create", "alerts.resolve", "catalog.update"]) assert.equal(incidentIoProvider.operations[operation].validateResult({}), false);
 });
@@ -1050,6 +1052,13 @@ test("Pipedrive token CRM reads and writes use its configured company and preser
   await assert.rejects(denied.invoke({ ...input, operation: "deals.create", input: { title: "Denied" } }), { code: "connector_access_denied" });
   assert.equal(requests.length, count);
   for (const status of [403, 429, 500]) { state.status = status; const before = requests.length; await assert.rejects(invoke("deals.create", { title: "Explicit" }), { code: mappedCode(status) }); assert.equal(requests.length, before + 1); }
+  // An API-token connection with no Company domain refuses CRM operations before any request.
+  const bare = await fixture(t, entry);
+  await bare.service.connectApiKey(bare.input);
+  const connected = bare.requests.length;
+  await assert.rejects(bare.service.invoke({ ...bare.input, operation: "deals.list", input: {} }),
+    { code: "connector_binding_missing", message: "Set the Pipedrive Company domain for API-token CRM operations." });
+  assert.equal(bare.requests.length, connected);
 });
 
 test("Replicate submits, polls and cancels model predictions without losing media or text outputs", async t => {

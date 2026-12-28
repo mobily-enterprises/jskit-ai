@@ -793,6 +793,7 @@ Exports
 - `validateRemovedProps(packageJson)`
 - `validateCapabilityClosure(packages, { builtinCapabilities = BUILTIN_CAPABILITIES } = {})`
 - `validateMigrations(packageRecord, migrationOwners)`
+- `validatePackage(packageRecord, localVersions, migrationOwners)`
 - `validateProviderExport(value, label)`
 - `validateProviderList(packageRecord, side)`
 - `validateSingletonPeerDependencies(packages)`
@@ -804,7 +805,6 @@ Local functions
 - `staysInside(packageRoot, relativePath)`
 - `validateMigrationsAfter(packageJson)`
 - `validateMigrationDirectory(packageName, absoluteDirectory, relativeDirectory, migrationOwners)`
-- `validatePackage(packageRecord, localVersions, migrationOwners)`
 - `verifyTestRuns()`
 
 ### `scripts/verify.mjs`

@@ -13,13 +13,17 @@ import { createOpenCodeSharedRuntime } from "../src/server/conversation/openCode
 import { openCodeServerForDirectory } from "../src/server/conversation/openCodeNativeSession.js";
 
 // One shared server whose native directories record what OpenCode is asked to do.
-function sharedServer() {
+function sharedServer({ failingReloads = new Set(), stopProof = () => ({ exited: true }) } = {}) {
   const calls = [], rows = new Map(), loaded = new Set();
   const client = (directory = "/work/server") => ({
     async health() { return { healthy: true }; },
     async authenticateApiKey(providerId, key) { calls.push(["key", providerId, key]); },
     async removeAuthentication(providerId) { calls.push(["remove", providerId]); },
-    async disposeInstance() { calls.push(["reload", directory]); loaded.delete(directory); },
+    async disposeInstance() {
+      calls.push(["reload", directory]);
+      if (failingReloads.has(directory)) throw new Error("OpenCode could not dispose the instance.");
+      loaded.delete(directory);
+    },
     instanceDirectories: () => [...loaded],
     forDirectory(next) { loaded.add(next); return client(next); },
     async prompt(conversationId, input) {
@@ -33,15 +37,15 @@ function sharedServer() {
     async interrupt() { return true; }
   });
   const stops = [];
-  const server = { client: client(), async stop() { stops.push(server); return { exited: true }; } };
+  const server = { client: client(), async stop() { stops.push(server); return stopProof(); } };
   return { server, calls, rows, stops };
 }
 
 const deepseek = (fingerprint, apiKey) => ({ modelProviderId: "deepseek", canonicalUrl: "", endpointCode: "native", fingerprint, apiKey });
 
-async function startedRuntime(saved) {
+async function startedRuntime(saved, serverOptions) {
   const runtime = createOpenCodeSharedRuntime({});
-  const native = sharedServer();
+  const native = sharedServer(serverOptions);
   const shared = await runtime.ensure(saved[0], async () => ({ server: native.server, connections: [...saved] }), async () => saved);
   return { runtime, native, shared };
 }
@@ -84,7 +88,7 @@ function temporaryTurn(runtime, target, conversationId) {
     });
 }
 
-test("an OpenCode connection change leaves running work alone and reloads idle directories at once", { timeout: 15_000 }, async t => {
+test("an OpenCode connection change leaves running work alone and reloads idle directories at once", async t => {
   const saved = [deepseek("old", "old-key"), { ...deepseek("zai-account", "zai-key"), modelProviderId: "zai" }];
   const { runtime, native, shared } = await startedRuntime(saved);
   const running = runningTurn(t, runtime, shared, "/work/busy");
@@ -111,7 +115,7 @@ test("an OpenCode connection change leaves running work alone and reloads idle d
   assert.deepEqual(native.calls.slice(2), [["reload", "/work/busy"]], "The busy directory reloads once its turn ends.");
 });
 
-test("new work in a directory with a turn in flight starts after that turn ends and the directory reloads", { timeout: 15_000 }, async t => {
+test("new work in a directory with a turn in flight starts after that turn ends and the directory reloads", async t => {
   const saved = [deepseek("old", "old-key")];
   const { runtime, native, shared } = await startedRuntime(saved);
   const running = runningTurn(t, runtime, shared, "/work/busy");
@@ -144,7 +148,7 @@ test("a stale preparation cannot restore an older key, and a saved change reache
   assert.deepEqual(native.stops, []);
 });
 
-test("Disconnect removes the key, and a turn whose connection is gone ends with a reconnect message", { timeout: 15_000 }, async t => {
+test("Disconnect removes the key, and a turn whose connection is gone ends with a reconnect message", async t => {
   const saved = [deepseek("old", "old-key")];
   const { runtime, native, shared } = await startedRuntime(saved);
   const outcomes = [];
@@ -172,4 +176,41 @@ test("an open native terminal still refuses the change before anything is publis
   }), /Close OpenCode native terminals/u);
   assert.equal(published, false);
   assert.deepEqual(native.calls, []);
+});
+
+test("new work in a directory OpenCode could not reload is refused with a send-again message, and starts once the reload works", async () => {
+  const saved = [deepseek("old", "old-key")];
+  const failingReloads = new Set(["/work/idle"]);
+  const { runtime, native, shared } = await startedRuntime(saved, { failingReloads });
+  const target = { workdir: "/work/idle", abortController: new AbortController(), server: openCodeServerForDirectory(shared.server, "/work/idle") };
+  saved[0] = deepseek("new", "new-key");
+  await runtime.invalidateRuntimes({ modelProviderId: "deepseek", publish() {} }, { release: {}, connections: async () => saved });
+  await until(() => native.calls.some(([kind]) => kind === "reload"), "The idle directory was never reloaded.");
+  await assert.rejects(temporaryTurn(runtime, target, "temporary"), (error) => {
+    assert.equal(error.statusCode, 503);
+    assert.equal(error.code, "assistant_opencode_connection_reload_failed");
+    assert.equal(error.message, "OpenCode could not load the changed AI connection for this work. Send your message again.");
+    assert.equal(error.cause?.message, "OpenCode could not dispose the instance.");
+    return true;
+  });
+  assert.equal(native.calls.some(([kind]) => kind === "prompt"), false, "nothing is sent on credentials the server no longer holds");
+  failingReloads.clear();
+  assert.equal((await temporaryTurn(runtime, target, "again")).status, "inProgress");
+  const order = native.calls.map(call => call.join(" "));
+  assert.ok(order.lastIndexOf("reload /work/idle") < order.indexOf("prompt /work/idle again"), order.join("\n"));
+});
+
+test("a shared OpenCode stop whose exit is not proven is refused, and a later stop that proves it succeeds", async () => {
+  let proof = { exited: false };
+  const { runtime, native } = await startedRuntime([deepseek("old", "old-key")], { stopProof: () => proof });
+  for (const unproven of [{ exited: false }, {}, undefined]) {
+    proof = unproven;
+    await assert.rejects(runtime.stop(), { statusCode: 503, code: "assistant_opencode_stop_unverified",
+      message: "OpenCode process exit could not be verified." }, JSON.stringify(unproven ?? null));
+  }
+  assert.equal(native.stops.length, 3, "each stop asked the server again");
+  proof = { exited: true };
+  assert.deepEqual(await runtime.stop(), { exited: true });
+  assert.deepEqual(await runtime.stop("again"), { exited: true, reason: "again" }, "a stopped server has nothing left to stop");
+  assert.equal(native.stops.length, 4);
 });

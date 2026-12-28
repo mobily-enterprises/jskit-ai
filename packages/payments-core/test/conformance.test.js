@@ -81,7 +81,7 @@ test('portable account sequence defines actual credit, renewal, expiry and subje
       if (step.error) await assert.rejects(run(), { code: step.error });
       else compare(await run(), step.expect);
     }
-  } finally { await migration.down(db); await db.destroy(); }
+  } finally { await db.destroy(); }
 });
 
 test('portable top-up sequence defines when a top-up is credited, whichever door reports its payment', async () => {

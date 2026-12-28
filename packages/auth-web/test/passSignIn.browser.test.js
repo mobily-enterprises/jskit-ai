@@ -46,7 +46,6 @@ const test = base.extend({
   }, { scope: "worker" }]
 });
 test.use({ fixtureApp: { fixtureRoot: fileURLToPath(new URL("../fixtures/sign-in/", import.meta.url)), configFile: "vite.pass.config.mjs" } });
-test.describe.configure({ timeout: 120_000 });
 
 function cookieNames(header) {
   return String(header || "").split(";").map((pair) => pair.split("=")[0].trim()).filter(Boolean).sort();
@@ -56,8 +55,6 @@ function cookieNames(header) {
 async function openBrowser({ browser }) {
   const context = await browser.newContext();
   const page = await context.newPage();
-  page.setDefaultTimeout(15_000);
-  page.setDefaultNavigationTimeout(60_000);
   const documents = [];
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));

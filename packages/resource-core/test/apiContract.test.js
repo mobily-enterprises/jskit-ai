@@ -126,3 +126,38 @@ test("contract schema definitions follow the kernel's definition rules", () => {
   assert.throws(() => createSchemaDefinition(schema, "upsert", { context: "body" }), { message: kernelModeError });
   assert.throws(() => normalizeSchemaDefinitionLike({ schema, mode: "upsert" }, { context: "body" }), { message: kernelModeError });
 });
+
+test("defineApiContract gives a POST body create mode and a PUT body replace mode, and keeps an operation's own messages", () => {
+  const body = createSchema({ name: { type: "string", required: true } });
+  const ownMessages = { validation: "Name the assistant." };
+  const contract = defineApiContract({
+    namespace: "assistantConfig",
+    messages: { validation: "Fix invalid values." },
+    operations: {
+      create: { method: "post", body },
+      replace: { method: "PUT", body, messages: ownMessages },
+      search: { method: "GET", query: body }
+    }
+  });
+
+  assert.equal(contract.operations.create.body.mode, "create");
+  assert.equal(contract.operations.replace.body.mode, "replace");
+  assert.equal(contract.operations.search.query.mode, "patch");
+  assert.deepEqual(contract.operations.create.messages, { validation: "Fix invalid values." });
+  assert.deepEqual(contract.operations.replace.messages, ownMessages);
+});
+
+test("defineApiContract refuses a contract without a namespace and an operation that is not an object", () => {
+  for (const namespace of [undefined, "", "   "]) {
+    assert.throws(() => defineApiContract({ namespace, operations: {} }), {
+      name: "TypeError",
+      message: "defineApiContract namespace requires a non-empty namespace."
+    }, String(namespace));
+  }
+  for (const operation of [null, "view", ["GET"]]) {
+    assert.throws(() => defineApiContract({ namespace: "assistantConfig", operations: { view: operation } }), {
+      name: "TypeError",
+      message: "defineApiContract operations.view must be an object."
+    }, JSON.stringify(operation));
+  }
+});

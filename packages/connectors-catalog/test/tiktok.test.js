@@ -7,6 +7,7 @@ import { createFileConnectionStore, createCredentialProtection } from "../../con
 import { validateIntegrationConfiguration } from "../../connectors-core/src/shared/configuration.js";
 import { tiktokProvider as provider } from "../src/server/tiktok.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { holdProviderTimeout } from "./support/timeouts.js";
 
 const context = { applicationId: "tiktok-app", subjectId: "creator-one" };
 const input = { context, integrationId: "tiktok" };
@@ -30,6 +31,7 @@ async function fixture(t) {
       const url = new URL(String(address)); const headers = new Headers(init.headers);
       state.calls.push({ url, init, headers });
       if (state.stall) return new Promise((resolve, reject) => {
+        state.started?.();
         init.signal.throwIfAborted(); init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true });
       });
       if (url.href === "https://open.tiktokapis.com/v2/oauth/token/") {
@@ -218,10 +220,13 @@ test("TikTok distinguishes missing scopes from expired access and sanitizes prov
   state.stall = true;
   const controller = new AbortController(); controller.abort();
   await assert.rejects(service.invoke({ ...input, operation: "profile.read", signal: controller.signal }), { code: "connector_cancelled" });
+  // The provider's 20 ms timeout signal aborts once the request is out, with the TimeoutError AbortSignal.timeout gives.
+  const providerTimeout = holdProviderTimeout(t, 20);
   const timeoutService = createConnectionService({ appEnv: "test", ...options, providers: [{ ...provider, requestTimeoutMs: 20 }] });
-  const keepAlive = setTimeout(() => {}, 1000);
-  try { await assert.rejects(timeoutService.invoke({ ...input, operation: "profile.read" }), { code: "connector_provider_timeout" }); }
-  finally { clearTimeout(keepAlive); }
+  const sent = new Promise((resolve) => { state.started = resolve; });
+  const timing = timeoutService.invoke({ ...input, operation: "profile.read" });
+  await Promise.race([sent, timing]); providerTimeout.fire();
+  await assert.rejects(timing, { code: "connector_provider_timeout" }); providerTimeout.assertCreated();
   state.stall = false; state.status = 401; state.response = { error: { code: "access_token_invalid" } };
   await assert.rejects(service.invoke({ ...input, operation: "profile.read" }), { code: "connector_reconnect_required" });
   assert.equal((await service.status(input)).status, "reconnect-required");

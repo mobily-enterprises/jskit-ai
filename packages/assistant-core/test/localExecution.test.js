@@ -13,6 +13,7 @@ import {
 } from "../src/server/conversation/codexProcess.js";
 import { createCodexAppServerRuntime } from "../src/server/conversation/codexRuntime.js";
 import { createConversationProcessIdentity } from "../src/server/conversation/processIdentity.js";
+import { testEnvironment } from "../../../tooling/test-support/testEnvironment.mjs";
 
 const TOKEN_ENV = "JSKIT_EXECUTION_RUNTIME_TOKEN";
 const HASH_ENV = "JSKIT_EXECUTION_COMMAND_HASH";
@@ -173,22 +174,6 @@ test("a group caught mid-exit after SIGTERM is waited out, never reported as an 
   assert.deepEqual(seen.slice(-3), ["ambiguous", "ambiguous", "absent"]);
 });
 
-test("a group still ambiguous at the exit deadline is an unverified stop, never exit proof", async () => {
-  const { options, seen, signals } = scriptedStop(["exact", "exact", "ambiguous"]);
-  const stopped = await createConversationProcessIdentity().stop(metadata(), { ...options, termTimeoutMs: 300 });
-  assert.deepEqual(stopped, {
-    descendantProcessGroups: [],
-    identityStatus: "ambiguous",
-    pid: LEADER,
-    processExitVerified: false,
-    signaledProcessGroups: [LEADER],
-    stopped: false
-  });
-  // It inspected again until the deadline; an ambiguous group is neither proof of exit nor an exact group to kill.
-  assert.ok(seen.filter((status) => status === "ambiguous").length > 1, seen.join(", "));
-  assert.deepEqual(signals, [[LEADER, "SIGTERM"]]);
-});
-
 /**
  * Stop options on the test's mocked clock: after `n` signals the inspector answers each `[status, ms]` of
  * `phases[n]` in turn, keeping the last, and its inspection takes `ms`, as one that reads every process on a host
@@ -216,6 +201,26 @@ function clockedStop(t, ...phases) {
   };
   return { looks, options, seen, signals };
 }
+
+test("a group still ambiguous at the exit deadline is an unverified stop, never exit proof", async (t) => {
+  // After SIGTERM the settle look finds the group exact; then each exit look finds it ambiguous and takes 150 ms of
+  // the 300 ms window, until a look begun at the deadline still finds it ambiguous.
+  const { looks, options, seen, signals } = clockedStop(t, [["exact", 5]], [["exact", 5], ["ambiguous", 150]]);
+  const stopped = await createConversationProcessIdentity().stop(metadata(), { ...options, termTimeoutMs: 300 });
+  assert.deepEqual(stopped, {
+    descendantProcessGroups: [],
+    identityStatus: "ambiguous",
+    pid: LEADER,
+    processExitVerified: false,
+    signaledProcessGroups: [LEADER],
+    stopped: false
+  });
+  // Before SIGTERM, three settles; after it, a settle, then the exit wait's looks at 0, 150 and 300 ms. An ambiguous
+  // group is neither proof of exit nor an exact group to kill.
+  assert.deepEqual(looks, [3, 4]);
+  assert.deepEqual(seen, ["exact", "exact", "exact", "exact", "ambiguous", "ambiguous", "ambiguous"]);
+  assert.deepEqual(signals, [[LEADER, "SIGTERM"]]);
+});
 
 test("an inspection that outlasts the settle window is followed by one begun after it, so a group that left is not an unverified stop", async (t) => {
   // The one inspection began inside the 1000 ms window and took 1217 ms (seen on a CPU-starved host): its ambiguous
@@ -281,7 +286,7 @@ test("an exit wait looks once more after an inspection that outlasts its window,
 
 async function liveGroup(t, env) {
   const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
-    detached: true, stdio: "ignore", env: { ...process.env, ...env }
+    detached: true, stdio: "ignore", env: testEnvironment(env)
   });
   await new Promise((resolve, reject) => { child.once("spawn", resolve); child.once("error", reject); });
   t.after(() => { try { process.kill(-child.pid, "SIGKILL"); } catch {} });
@@ -519,7 +524,7 @@ test("a real process whose main thread called pthread_exit is stopped with its r
   }
   assert.ifError(compiled);
   const token = randomUUID();
-  const child = spawn(program, [], { detached: true, stdio: "ignore", env: { ...process.env, [TOKEN_ENV]: token, [HASH_ENV]: commandHash } });
+  const child = spawn(program, [], { detached: true, stdio: "ignore", env: testEnvironment({ [TOKEN_ENV]: token, [HASH_ENV]: commandHash }) });
   const exited = new Promise((resolve) => child.once("exit", (code, signal) => resolve(signal)));
   await new Promise((resolve, reject) => { child.once("spawn", resolve); child.once("error", reject); });
   t.after(() => { try { process.kill(-child.pid, "SIGKILL"); } catch {} });

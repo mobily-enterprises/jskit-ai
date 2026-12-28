@@ -190,8 +190,11 @@ test("Chargebee app billing uses indexed forms, explicit idempotency and verifie
   assert.equal(requests.length, before);
   const cancel = { resource: "sub-1", idempotencyKey: "same-intent" };
   state.response = { subscription: {} }; await assert.rejects(invoke("subscriptions.cancelAtTermEnd", cancel), { code: "connector_response_invalid" });
-  for (const status of [403, 409, 422, 429, 500]) { state.status = status; await assert.rejects(invoke("subscriptions.cancelAtTermEnd", cancel)); }
-  state.status = 200; state.fail = true; const uncertain = requests.length; await assert.rejects(invoke("subscriptions.cancelAtTermEnd", cancel)); assert.equal(requests.length, uncertain + 1);
+  for (const [status, code] of [[403, "connector_permission_denied"], [409, "connector_conflict"], [422, "connector_provider_failed"], [429, "connector_rate_limited"], [500, "connector_provider_failed"]]) {
+    state.status = status; await assert.rejects(invoke("subscriptions.cancelAtTermEnd", cancel), { code });
+  }
+  state.status = 200; state.fail = true; const uncertain = requests.length;
+  await assert.rejects(invoke("subscriptions.cancelAtTermEnd", cancel), { code: "connector_provider_failed" }); assert.equal(requests.length, uncertain + 1);
 });
 
 test("Chargebee takes a plain-http return URL on any loopback address, and refuses a DNS name that only starts with 127.", async t => {

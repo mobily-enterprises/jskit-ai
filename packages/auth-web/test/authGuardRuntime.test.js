@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DEFAULT_GUARD_EVALUATOR_KEY } from "@jskit-ai/kernel/client";
-import { createAuthGuardRuntime } from "../src/client/runtime/authGuardRuntime.js";
+import {
+  createAuthGuardRuntime,
+  getAuthGuardState,
+  initializeAuthGuardRuntime,
+  refreshAuthGuardState
+} from "../src/client/runtime/authGuardRuntime.js";
 import { completeOAuthCallbackFromUrl } from "../src/client/runtime/oauthCallbackRuntime.js";
 
 function createPlacementRuntimeStub(initialContext = {}) {
@@ -105,6 +110,41 @@ test("auth guard runtime keeps previous auth state on transient refresh failure"
   await runtime.refresh();
   assert.equal(runtime.getState().authenticated, true);
   assert.equal(placementRuntime.setCalls.length, setCallCountBeforeTransientFailure);
+});
+
+test("the guard runtime's wrappers take a runtime, or options naming it, and pass the options on", async () => {
+  const reads = [];
+  const runtime = createAuthGuardRuntime({
+    placementRuntime: createPlacementRuntimeStub(),
+    fetchImplementation: async (path) => {
+      reads.push(path);
+      return { ok: true, async json() { return { authenticated: true, username: `ada${reads.length}` }; } };
+    }
+  });
+
+  const initialized = await initializeAuthGuardRuntime({ runtime, sessionPath: "/api/custom-session" });
+  assert.equal(initialized.username, "ada1");
+  assert.equal((await refreshAuthGuardState(runtime)).username, "ada2");
+  assert.equal((await refreshAuthGuardState({ authGuardRuntime: runtime })).username, "ada3");
+  assert.deepEqual(reads, ["/api/custom-session", "/api/custom-session", "/api/custom-session"]);
+  assert.equal(getAuthGuardState(runtime).username, "ada3");
+  assert.equal(getAuthGuardState({ authGuardRuntime: runtime }).username, "ada3");
+  runtime.dispose();
+});
+
+test("the guard runtime's wrappers refuse input that is not options and options without a runtime", async () => {
+  const notOptions = { name: "TypeError", message: "Auth guard runtime API requires options with runtime/authGuardRuntime." };
+  const noRuntime = { name: "Error", message: "Auth guard runtime API requires runtime/authGuardRuntime from createAuthGuardRuntime()." };
+  for (const input of [null, "runtime", []]) {
+    await assert.rejects(initializeAuthGuardRuntime(input), notOptions);
+    await assert.rejects(refreshAuthGuardState(input), notOptions);
+    assert.throws(() => getAuthGuardState(input), notOptions);
+  }
+  for (const input of [{}, { runtime: { initialize() {} } }]) {
+    await assert.rejects(initializeAuthGuardRuntime(input), noRuntime);
+    await assert.rejects(refreshAuthGuardState(input), noRuntime);
+    assert.throws(() => getAuthGuardState(input), noRuntime);
+  }
 });
 
 test("auth guard runtime redirects callback hashes on non-login routes to /auth/login", async () => {

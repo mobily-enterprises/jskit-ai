@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { testEnvironment } from "../../../tooling/test-support/testEnvironment.mjs";
 
 // A server that closes, as an app's does on shutdown, waits for the agent's work to finish: its loops
 // get up to 20 seconds to drain (Mercbot gives them that). Once the waits are over, nothing of the
@@ -33,12 +34,12 @@ const unused = async () => { throw new Error("nothing is due, so no hook is call
 const server = http.createServer((request, response) => response.end("ok"));
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const closeServer = () => new Promise((resolve) => server.close(resolve));
-const report = (facts) => console.log(JSON.stringify({ ...facts, timers: process.getActiveResourcesInfo().filter((kind) => kind === "Timeout").length }));
+const report = (facts) => console.log(JSON.stringify({ ...facts, sawShellSecret: "AGENT_TEST_SHELL_SECRET" in process.env, timers: process.getActiveResourcesInfo().filter((kind) => kind === "Timeout").length }));
 `;
 
 // The child's report line, and how long after it the child exited, by itself or killed after `capMs`.
 async function runChild(body, { capMs = 10000 } = {}) {
-  const child = spawn(process.execPath, ["--input-type=module", "--eval", CHILD_SETUP + body], { stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, ["--input-type=module", "--eval", CHILD_SETUP + body], { stdio: ["ignore", "pipe", "pipe"], env: testEnvironment() });
   let output = "";
   let errors = "";
   let reportedAt;
@@ -67,7 +68,14 @@ function assertExitsPromptly({ report, code, signal, exitMs, errors }, what) {
   assert.ok(exitMs < PROMPTLY_MS, `${what}: the process exits ${exitMs} ms after, within ${PROMPTLY_MS} ms`);
 }
 
-test("a closed server's resumer, goal and summary loops drain and leave no timer to keep its process alive", async () => {
+test("a closed server's resumer, goal and summary loops drain and leave no timer to keep its process alive", async (context) => {
+  // A key in the shell that started the run never reaches the child.
+  const previous = process.env.AGENT_TEST_SHELL_SECRET;
+  process.env.AGENT_TEST_SHELL_SECRET = "a real key";
+  context.after(() => {
+    if (previous === undefined) delete process.env.AGENT_TEST_SHELL_SECRET;
+    else process.env.AGENT_TEST_SHELL_SECRET = previous;
+  });
   const outcome = await runChild(`
 // A reply a stopped server left is still being carried on when this server closes.
 let resumed = false;
@@ -82,6 +90,7 @@ const started = Date.now();
 await Promise.all(loops.map((loop) => loop.drain(20000)));
 report({ resumed, drainMs: Date.now() - started });
 `);
+  assert.equal(outcome.report.sawShellSecret, false, "the child gets a test-only environment");
   assert.equal(outcome.report.resumed, true, "the drain waits for the reply the resumer is carrying on");
   assert.ok(outcome.report.drainMs < PROMPTLY_MS, `the drains end with their work, after ${outcome.report.drainMs} ms`);
   assertExitsPromptly(outcome, "draining the loops");

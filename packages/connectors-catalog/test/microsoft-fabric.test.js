@@ -7,6 +7,7 @@ import { createFileConnectionStore, createCredentialProtection } from "../../con
 import { getProviderScopes, parseIntegrationConfiguration } from "../../connectors-core/src/shared/configuration.js";
 import { microsoftFabricProvider } from "../src/server/microsoft-fabric.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { holdProviderTimeout } from "./support/timeouts.js";
 
 const tenantId = "11111111-2222-3333-4444-555555555555";
 const clientId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
@@ -158,11 +159,14 @@ test("Fabric rejects unsupported inputs and non-JSON variables before transport"
 test("Fabric never treats GraphQL errors or malformed payloads as success and never replays mutations", async (t) => {
   const f = await fixture(t); await f.connect();
   const input = { query: "mutation Write { updateStock(id: 4) { id } }" };
-  for (const value of [null, [], {}, "not-json", { data: null }, { data: [] }, { data: {}, errors: "wrong" },
-    { errors: [{ message: "private-provider-error" }] }, { data: { updateStock: { id: 4 } }, errors: [{ message: "private-provider-error" }] }]) {
+  const invalid = "connector_response_invalid", failed = "connector_provider_failed";
+  for (const [value, code] of [[null, invalid], [[], invalid], [{}, invalid], ["not-json", invalid], [{ data: null }, invalid], [{ data: [] }, invalid],
+    [{ data: {}, errors: "wrong" }, invalid], [{ errors: [{ message: "private-provider-error" }] }, failed],
+    [{ data: { updateStock: { id: 4 } }, errors: [{ message: "private-provider-error" }] }, failed]]) {
     f.state.value = value; const before = f.requests.length;
-    await assert.rejects(f.service.invoke({ ...args, operation: "graphql.execute", input }), (error) =>
-      ["connector_response_invalid", "connector_provider_failed"].includes(error.code) && !error.message.includes("private"));
+    await assert.rejects(f.service.invoke({ ...args, operation: "graphql.execute", input }), (error) => {
+      assert.equal(error.code, code, JSON.stringify(value)); return !error.message.includes("private");
+    });
     assert.equal(f.requests.length, before + 1);
   }
   f.state.value = { data: {} }; await assert.rejects(f.service.invoke({ ...args, operation: "schema.types" }), { code: "connector_response_invalid" });
@@ -232,7 +236,12 @@ test("Fabric aborts hanging requests without replay and local disconnect removes
   const pending = f.service.invoke({ ...args, operation: "graphql.execute", input: { query: "mutation Write { updateStock(id: 4) { id } }" }, signal: controller.signal });
   await Promise.race([started, pending]); controller.abort();
   await assert.rejects(pending, { code: "connector_cancelled" }); assert.equal(f.requests.length, before + 1);
-  await assert.rejects(f.service.invoke({ ...args, operation: "connection.check" }), { code: "connector_provider_timeout" });
+  // The provider's 40 ms timeout signal aborts once the request is out, with the TimeoutError AbortSignal.timeout gives.
+  const providerTimeout = holdProviderTimeout(t, 40);
+  const timing = f.service.invoke({ ...args, operation: "connection.check" });
+  await Promise.race([new Promise((resolve) => { f.state.started = resolve; }), timing]);
+  providerTimeout.fire();
+  await assert.rejects(timing, { code: "connector_provider_timeout" }); providerTimeout.assertCreated();
   assert.equal(f.requests.length, before + 2);
   await f.service.disconnect(args); assert.equal((await f.service.status(args)).status, "disconnected");
 });

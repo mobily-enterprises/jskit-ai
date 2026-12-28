@@ -643,7 +643,11 @@ the application's `knexfile.js`:
   database's connection (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`); the
   rest of the `.env` that `knexfile.js` loads is read for the databases only.
   The run's settings, connection password included, are in a file only the
-  user can read; the runner's environment names only its directory.
+  user can read; the runner's environment names only its directory. So the
+  keys a developer's shell holds reach every test file and every process it
+  starts. The network guard is loaded into Node processes only: a test that
+  starts a program of another kind (`curl`, a Python script) gives it an
+  environment of its own, holding only what that program needs.
 - When that digest changes, the harness replays the migrations into the
   designated database once, outside the timed tests, and stores a new
   snapshot. Otherwise it restores the stored one.

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MockLanguageModelV4 } from "ai/test";
+import { MockLanguageModelV4, convertArrayToReadableStream } from "ai/test";
 import { z } from "zod";
 import { chatModel, compactMessages, createTool, runLoop } from "../src/server/index.js";
 
@@ -16,6 +16,11 @@ const failing = () => new MockLanguageModelV4({
     throw new Error("The model is down.");
   }
 });
+// The error lines a run logs, which the test asserts instead of printing.
+const errors = (t) => {
+  const logged = t.mock.method(console, "error", () => {});
+  return () => logged.mock.calls.map((call) => call.arguments.join(" "));
+};
 const loop = (options) => runLoop({ name: "Helper", instructions: "Help.", history: [{ role: "user", content: "Hello" }], maxSteps: 2, ...options });
 
 // A wrong callback would otherwise fail inside a model step, where the AI SDK drops the error.
@@ -31,18 +36,21 @@ test("a callback option given as null fails at runLoop entry with a TypeError na
   });
 });
 
-test("an omitted callback option takes its named default", async () => {
+test("an omitted callback option takes its named default", async (t) => {
+  const logged = errors(t);
   const answered = await loop({ model: answering("Hi there.") });
   assert.equal(answered.text, "Hi there.", "with no onStep or onSteps, the steps finish unheard");
   const stopped = await loop({ model: failing() });
   assert.match(stopped.text, /^I stopped before finishing, because something went wrong on my side\./u, "with no throwIf, a failed call ends with an account");
   await assert.rejects(loop({ model: failing(), throwIf: () => true }), { message: "The model is down." });
+  assert.deepEqual(logged(), ["Helper's reply stopped: The model is down."], "a run that ends with an account logs why; one that throws does not");
 });
 
 // A model call that fails before any step finished leaves nothing to account for: a summing-up given only the request
 // said the request back as if it were a finding ("My check for your birthday plans didn't actually run…"). So no model
 // is asked; the reply is the plain line.
-test("a turn cut off before any step finished ends with the plain line, without asking the model to sum up", async () => {
+test("a turn cut off before any step finished ends with the plain line, without asking the model to sum up", async (t) => {
+  const logged = errors(t);
   let calls = 0;
   const model = new MockLanguageModelV4({
     doGenerate: async () => {
@@ -54,6 +62,7 @@ test("a turn cut off before any step finished ends with the plain line, without 
   const stopped = await loop({ model });
   assert.equal(stopped.text, "I stopped before finishing, because something went wrong on my side. Ask me to carry on and I'll pick it up from where things are.");
   assert.equal(calls, 1, "no summing-up call");
+  assert.deepEqual(logged(), ["Helper's reply stopped: The model is down."]);
 });
 
 // A prompt cache reuses only an unchanged start, and the state note changes every turn (it
@@ -100,7 +109,8 @@ test("the next turn's request begins, byte for byte, with the previous turn's la
 });
 
 // A step finished (a look), then the model failed: the account sums up from the person's request and that step.
-test("the account of a reply that stopped early reads the person's request, not the state note", async () => {
+test("the account of a reply that stopped early reads the person's request, not the state note", async (t) => {
+  const logged = errors(t);
   let calls = 0;
   const model = new MockLanguageModelV4({
     doGenerate: async () => {
@@ -114,6 +124,7 @@ test("the account of a reply that stopped early reads the person's request, not 
   const stopped = await loop({ model, tools: lookTool([]), state: "Current state, from the system:\n- The time: 10:00 UTC." });
   assert.equal(stopped.account, "I looked, then couldn't reach the model.");
   assert.match(model.doGenerateCalls[2].prompt.at(-1).content[0].text, /^The request: Hello\n/u);
+  assert.deepEqual(logged(), ["Helper's reply stopped: The model is down."]);
 });
 
 // A model that asks for `perStep(step)` tool calls in each step it is offered tools, and answers
@@ -175,13 +186,15 @@ test("a reply that reaches its tool-call limit exactly at a step's end answers i
   assert.equal(result.text, "Here is what I found, and what I could not check.");
 });
 
-test("a final step that asks for tools anyway runs none of them, and ends the reply with throwIf's error or an account", async () => {
+test("a final step that asks for tools anyway runs none of them, and ends the reply with throwIf's error or an account", async (t) => {
+  const logged = errors(t);
   const runs = [];
   await assert.rejects(loop({ model: calling(() => 1, { obeys: false }), tools: lookTool(runs), maxSteps: 20, maxToolCalls: 2, throwIf: () => true }),
     { code: "agent_tool_call_limit" });
   assert.equal(runs.length, 2, "The final step's call does not run");
   const accounted = await loop({ model: calling(() => 1, { obeys: false }), tools: lookTool([]), maxSteps: 20, maxToolCalls: 2 });
   assert.match(accounted.text, /because I reached the most tool calls I make in one go/u);
+  assert.deepEqual(logged(), ["Helper's reply stopped: The reply reached its tool-call limit, and its final step asked for tools again instead of answering."]);
 });
 
 test("maxToolCalls is a whole number of calls, 0 answering at once without tools; anything else is refused", async () => {
@@ -229,11 +242,14 @@ const waiting = () => new MockLanguageModelV4({
 });
 
 // A reply that runs out of time is unfinished and carries on by itself; Stop ends the run at once.
-test("a reply past its deadline ends unfinished, with an account, and resumable", async () => {
+test("a reply past its deadline ends unfinished, with an account, and resumable", async (t) => {
+  const logged = errors(t);
   const stopped = await loop({ model: waiting(), deadlineMs: 20, carriesOn: true });
   assert.equal(stopped.unfinished, "it was taking too long");
   assert.equal(stopped.account, "I paused because it was taking too long, and I'm carrying on from where things are by myself now.");
   assert.equal(stopped.text, stopped.account);
+  assert.equal(logged().length, 1);
+  assert.match(logged()[0], /^Helper's reply stopped: /u);
 });
 
 test("aborting the given signal ends the run at once with the signal's reason, without an account", async () => {
@@ -242,4 +258,101 @@ test("aborting the given signal ends the run at once with the signal's reason, w
   const running = loop({ model: waiting(), signal: controller.signal, throwIf: () => false });
   setTimeout(() => controller.abort(reason), 5);
   await assert.rejects(running, (error) => error === reason);
+});
+
+// A model that looks something up in its first step and answers in its second.
+function lookingThenAnswering(answer = "Found it.") {
+  let calls = 0;
+  return new MockLanguageModelV4({
+    doGenerate: async () => {
+      calls++;
+      if (calls === 1) return { content: [{ type: "tool-call", toolCallId: "c1", toolName: "look", input: "{}" }],
+        finishReason: { unified: "tool-calls", raw: "tool_calls" }, usage: USAGE, warnings: [] };
+      return { content: [{ type: "text", text: answer }], finishReason: { unified: "stop", raw: "stop" }, usage: USAGE, warnings: [] };
+    }
+  });
+}
+
+test("onStep hears each finished step, and onSteps gets the cleaned transcript so far after each", async () => {
+  const steps = [];
+  const saved = [];
+  const result = await loop({ model: lookingThenAnswering(), tools: lookTool([]), maxSteps: 4,
+    onStep: (step) => steps.push({ calls: step.toolCalls.map((call) => call.toolName), text: step.text }),
+    onSteps: async (transcript) => saved.push(transcript) });
+  assert.equal(result.text, "Found it.");
+  assert.deepEqual(steps, [{ calls: ["look"], text: "" }, { calls: [], text: "Found it." }]);
+  assert.deepEqual(saved.map((transcript) => transcript.map((message) => message.role)), [["assistant", "tool"], ["assistant", "tool", "assistant"]]);
+  assert.deepEqual(saved.at(-1), result.transcript, "the last save is the reply's transcript");
+  assert.ok(saved.flat().every((message) => !Array.isArray(message.content) || message.content.every((part) => part.type === "reasoning" || !("providerOptions" in part))),
+    "saved without the provider's bookkeeping");
+});
+
+// Saving steps is the app's business: a save that fails is logged, and the reply still finishes.
+test("an onSteps that rejects is logged, and the reply still finishes", async (t) => {
+  const logged = errors(t);
+  const result = await loop({ model: lookingThenAnswering(), tools: lookTool([]), maxSteps: 4, onSteps: async () => {
+    throw new Error("The disk is full.");
+  } });
+  assert.equal(result.text, "Found it.");
+  assert.equal(result.account, undefined);
+  assert.deepEqual(logged(), ["Saving Helper's steps: The disk is full.", "Saving Helper's steps: The disk is full."], "one line for each step's save");
+});
+
+// A reply that ends with no words gets an account, unless it may only chime in (quietIfEmpty).
+test("a reply that writes nothing ends with an account, unless quietIfEmpty lets it say nothing", async () => {
+  const silent = () => {
+    let calls = 0;
+    return new MockLanguageModelV4({ doGenerate: async () => {
+      calls++;
+      return { content: [{ type: "text", text: calls === 1 ? "" : "I looked into it but had nothing to add." }], finishReason: { unified: "stop", raw: "stop" }, usage: USAGE, warnings: [] };
+    } });
+  };
+  const model = silent();
+  const accounted = await loop({ model });
+  assert.equal(accounted.text, "I looked into it but had nothing to add.");
+  assert.equal(accounted.account, "I looked into it but had nothing to add.");
+  assert.equal(accounted.unfinished, undefined, "an empty answer is not resumable");
+  assert.deepEqual(accounted.transcript.at(-1), { role: "assistant", content: "I looked into it but had nothing to add." });
+  assert.match(model.doGenerateCalls[1].prompt[0].content, /stopped early because I didn't write anything at the end\./u);
+
+  const quietModel = silent();
+  const quiet = await loop({ model: quietModel, quietIfEmpty: true });
+  assert.equal(quiet.text, "");
+  assert.equal(quiet.account, undefined);
+  assert.equal(quiet.unfinished, undefined);
+  assert.equal(quietModel.doGenerateCalls.length, 1, "nothing is summed up");
+});
+
+// A streaming model: each call answers with the next list of stream parts.
+function streaming(...calls) {
+  let index = 0;
+  return new MockLanguageModelV4({ doStream: async () => ({ stream: convertArrayToReadableStream(calls[index++]) }) });
+}
+const words = (id, ...deltas) => [{ type: "text-start", id }, ...deltas.map((delta) => ({ type: "text-delta", id, delta })), { type: "text-end", id }];
+const finish = (unified) => ({ type: "finish", finishReason: { unified, raw: unified }, usage: USAGE });
+
+test("with onText the reply streams each step's words so far, starting again at each step", async () => {
+  const heard = [];
+  const model = streaming(
+    [{ type: "stream-start", warnings: [] }, ...words("t1", "Let me ", "look."), { type: "tool-call", toolCallId: "c1", toolName: "look", input: "{}" }, finish("tool-calls")],
+    [{ type: "stream-start", warnings: [] }, ...words("t2", "Found ", "it."), finish("stop")]
+  );
+  const runs = [];
+  const result = await loop({ model, tools: lookTool(runs), maxSteps: 4, onText: (text) => heard.push(text) });
+  assert.deepEqual(heard, ["Let me ", "Let me look.", "Found ", "Found it."]);
+  assert.equal(runs.length, 1);
+  assert.equal(result.text, "Let me look.\n\nFound it.");
+  assert.equal(result.account, undefined);
+  assert.equal(result.unfinished, undefined);
+});
+
+test("a streamed reply whose stream fails ends with an account, or with the error when throwIf says so", async (t) => {
+  const logged = errors(t);
+  const broken = () => streaming([{ type: "stream-start", warnings: [] }, ...words("t1", "Let me "), { type: "error", error: new Error("The stream broke.") }]);
+  const heard = [];
+  const stopped = await loop({ model: broken(), onText: (text) => heard.push(text) });
+  assert.deepEqual(heard, ["Let me "]);
+  assert.equal(stopped.text, "I stopped before finishing, because something went wrong on my side. Ask me to carry on and I'll pick it up from where things are.");
+  assert.deepEqual(logged(), ["Helper's reply stopped: The stream broke."]);
+  await assert.rejects(loop({ model: broken(), onText: () => {}, throwIf: () => true }), { message: "The stream broke." });
 });

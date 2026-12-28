@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { after, before, test } from "node:test";
 import Fastify from "fastify";
 import { catalogMessage, formatMessage, messageKeyForCode, mergeCatalogs } from "@jskit-ai/kernel/shared/i18n";
 import kernelEnglish from "@jskit-ai/kernel/locales/en.json" with { type: "json" };
@@ -82,7 +82,8 @@ const invoicesContract = defineCrudContract(invoices, {
   }
 });
 
-// The orders and invoices features serve their records; another feature owns the tables their includes reach.
+// The orders and invoices features serve their records; another feature owns the tables their includes reach. Started,
+// seeded and served over Fastify once for the file: every test below only reads.
 async function startOrders(t) {
   const knex = await createPackageTestKnex(t, { environment: process.env });
   const router = createRouter();
@@ -104,8 +105,22 @@ async function startOrders(t) {
   await knex("tags").insert({ label: "Urgent" });
   await knex("orders").insert({ reference: "A-1", customer_id: 1 });
   await knex("invoices").insert({ number: "INV-1", customer_id: 1 });
-  return { actions: started.capabilities.actions, router };
+  const actions = started.capabilities.actions;
+  const app = Fastify();
+  t.after(() => app.close());
+  registerApiErrorHandler(app);
+  registerRoutes(app, { routes: router.list(), actions });
+  return { actions, router, app };
 }
+
+let shared;
+const cleanups = [];
+before(async () => {
+  shared = await startOrders({ after: (cleanup) => cleanups.push(cleanup) });
+});
+after(async () => {
+  for (const cleanup of cleanups.reverse()) await cleanup();
+});
 
 function includedOf(document) {
   return document.included
@@ -118,8 +133,8 @@ function assertCatalogRenders({ code, params }, sentEnglish) {
   assert.equal(formatMessage(catalogMessage(english, messageKeyForCode(code)), params), sentEnglish, code);
 }
 
-test("a list or view narrows a record its include reaches two levels down with fields[<type>], to fields the include shows", async (t) => {
-  const { actions } = await startOrders(t);
+test("a list or view narrows a record its include reaches two levels down with fields[<type>], to fields the include shows", async () => {
+  const { actions } = shared;
   const read = (actionId, fields, input = {}) => actions.execute({
     actionId,
     input: { ...input, include: INCLUDE, ...(fields ? { fields } : {}) },
@@ -154,12 +169,8 @@ test("a list or view narrows a record its include reaches two levels down with f
   }
 });
 
-test("over HTTP, fields[<type>] narrows a record two include levels down and refuses unshown fields and unreached types", async (t) => {
-  const { actions, router } = await startOrders(t);
-  const app = Fastify();
-  t.after(() => app.close());
-  registerApiErrorHandler(app);
-  registerRoutes(app, { routes: router.list(), actions });
+test("over HTTP, fields[<type>] narrows a record two include levels down and refuses unshown fields and unreached types", async () => {
+  const { app, router } = shared;
   const { path } = router.list().find((route) => route.method === "GET" && route.path.endsWith("/orders"));
   const get = (query) => app.inject({ method: "GET", url: `${path}?include=${INCLUDE}&${query}` });
 
@@ -184,8 +195,8 @@ const BAD_KEYS = Object.freeze([
   [{ nosuch: ["name"] }, "fields.nosuch"]
 ]);
 
-test("a fieldset keyed by a relationship alias or by no type is refused as the action input refuses one, whether the includes reach nested types or not", async (t) => {
-  const { actions } = await startOrders(t);
+test("a fieldset keyed by a relationship alias or by no type is refused as the action input refuses one, whether the includes reach nested types or not", async () => {
+  const { actions } = shared;
   const refusal = (actionId, fields) => actions.execute({ actionId, input: { include: "customer", fields }, context: API }).then(
     () => assert.fail(`${actionId} took fields ${JSON.stringify(fields)}`),
     (error) => error
@@ -214,12 +225,8 @@ test("a fieldset keyed by a relationship alias or by no type is refused as the a
   }
 });
 
-test("over HTTP, a fieldset keyed by a relationship alias or by no type answers alike whether the includes reach nested types or not", async (t) => {
-  const { actions, router } = await startOrders(t);
-  const app = Fastify();
-  t.after(() => app.close());
-  registerApiErrorHandler(app);
-  registerRoutes(app, { routes: router.list(), actions });
+test("over HTTP, a fieldset keyed by a relationship alias or by no type answers alike whether the includes reach nested types or not", async () => {
+  const { app, router } = shared;
   const listPath = (namespace) => router.list().find((route) => route.method === "GET" && route.path.endsWith(`/${namespace}`)).path;
 
   for (const [fields, field] of BAD_KEYS) {

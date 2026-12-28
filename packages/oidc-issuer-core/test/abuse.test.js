@@ -56,6 +56,29 @@ test("14. an IPv6 client counts by its /64 network, and an IPv4-mapped address a
   }
 });
 
+test("maintenance removes the rate-limit windows that have ended and keeps the running ones", async () => {
+  const knex = await createDatabase();
+  try {
+    let at = Date.parse("2026-12-01T10:00:00Z");
+    const limiter = createRateLimiter({ knex, now: () => new Date(at) });
+    await limiter.signIn("198.51.100.1");
+    await limiter.email("ada@example.test", "198.51.100.2");
+    const buckets = async () => (await knex("oidc_issuer_rate_limits").orderBy("bucket")).map((row) => row.bucket);
+    assert.deepEqual(await buckets(), ["email-ip:198.51.100.2", "email:ada@example.test", "sign-in:198.51.100.1"]);
+
+    at += 59 * 1000;
+    assert.equal(await limiter.deleteExpired(), 0, "a sign-in window still running is kept");
+    at += 1000;
+    assert.equal(await limiter.deleteExpired(), 1, "the sign-in window ends at its 60th second");
+    assert.deepEqual(await buckets(), ["email-ip:198.51.100.2", "email:ada@example.test"], "the hour-long email windows stay");
+    at += 3600 * 1000;
+    assert.equal(await limiter.deleteExpired(), 2);
+    assert.deepEqual(await buckets(), []);
+  } finally {
+    await knex.destroy();
+  }
+});
+
 // Every test of one Playwright worker reaches its browser test server from the same address, 127.0.0.1, as a different
 // person each time: that server counts no address's attempts, and still each account's failures.
 test("14. a browser test server's hub counts no address's sign-ins or emails", async () => {
@@ -64,7 +87,7 @@ test("14. a browser test server's hub counts no address's sign-ins or emails", a
     const people = Array.from({ length: 12 }, (_, index) => `person${index}@example.test`);
     for (const email of people) {
       const { response } = await createAccount(createBrowser(), testHub.url, { email, password: PASSWORD });
-      assert.ok(response.ok, `${email}'s account is created from the worker's address: ${response.status}`);
+      assert.equal(response.status, 200, `${email}'s account is created from the worker's address`);
     }
     const browser = createBrowser();
     for (const email of people) {
@@ -73,7 +96,8 @@ test("14. a browser test server's hub counts no address's sign-ins or emails", a
     }
     for (let index = 0; index < 22; index += 1) {
       const response = await browser.api(`${testHub.url}/hub/api/recovery/start`, { body: { email: `nobody${index}@example.test` } });
-      assert.notEqual(response.status, 429, `recovery email ${index + 1} from the worker's address`);
+      assert.equal(response.status, 200, `recovery email ${index + 1} from the worker's address`);
+      assert.deepEqual(await response.json(), { ok: true });
     }
   } finally {
     await testHub.stop();

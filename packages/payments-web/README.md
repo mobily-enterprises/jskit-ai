@@ -193,13 +193,16 @@ URL cases against stand-in windows; neither runs a real browser. A separate brow
 component inputs, without a generated application or provider connection:
 
 ```sh
-npx playwright test packages/payments-web/test/paymentAccount.browser.test.js
+npx playwright test --grep @payments-web-browser-integration
 ```
 
-Run that command from the JSKIT repository root with its prepared browser tools.
+Run that command from the JSKIT repository root with its prepared browser tools:
+it runs this package's browser group alone, while `npm run test:browser` runs
+every group, as CI's browser job does (the root README's Common commands).
 It checks 390, 768, 1024 and 1440 pixel widths plus a short desktop viewport,
-unclipped invoice references, 48-pixel controls, keyboard checkout/portal events,
-history pagination/retry, denied and pending actions, overdue subscriptions,
-account retry and initial loading. This verifies the component's presentation
-and emitted events; the consuming app still owns authorized routes, provider
-requests and payment completion. It is not live-provider acceptance.
+unclipped invoice references, 48-pixel controls, keyboard checkout and portal
+events, and the history page event. The component test above covers the pending,
+denied, overdue, history, load error and loading states. This verifies the
+component's presentation and emitted events; the consuming app still owns
+authorized routes, provider requests and payment completion. It is not
+live-provider acceptance.

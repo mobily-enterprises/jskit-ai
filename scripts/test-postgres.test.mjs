@@ -67,6 +67,14 @@ test("test:postgres runs its files with TEST_DB_NAME as their DB_NAME, whatever 
     assert.equal(given.TEST_DB_NAME, "jskit_test");
     assert.equal(given.DB_CLIENT, "pg");
   }
+  // Only the test-only part of the caller's environment: a key in the shell that started the run never reaches a file.
+  assert.deepEqual(testPostgres.postgresRunEnvironment({
+    DB_CLIENT: "pg", DB_HOST: "127.0.0.1", TEST_DB_NAME: "jskit_test", PATH: "/usr/bin", NODE_OPTIONS: "--no-warnings",
+    V64_TEST_CONCURRENCY: "2", OPENAI_API_KEY: "sk-real", AWS_SECRET_ACCESS_KEY: "real", NPM_TOKEN: "real"
+  }), {
+    DB_CLIENT: "pg", DB_HOST: "127.0.0.1", TEST_DB_NAME: "jskit_test", PATH: "/usr/bin", NODE_OPTIONS: "--no-warnings",
+    V64_TEST_CONCURRENCY: "2", DB_NAME: "jskit_test"
+  });
   assert.throws(() => testPostgres.postgresRunEnvironment({ DB_CLIENT: "pg", DB_NAME: "jskit_test" }),
     /set DB_CLIENT=pg and TEST_DB_NAME/u);
 });

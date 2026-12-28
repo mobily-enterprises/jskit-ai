@@ -1180,6 +1180,44 @@ async function receiptFixture(options = {}) {
   return f;
 }
 
+// A turn typed in Codex's own terminal has no chat request: its items are mirrored into the conversation.
+for (const inputSource of ["terminal", "chat"]) {
+  test(`a ${inputSource} turn's typed message and agent answer are mirrored ${inputSource === "terminal" ? "once per item" : "only as the chat owns them"}`, async () => {
+    const f = await receiptFixture();
+    f.run = { ...f.run, inputSource };
+    f.observe();
+    const item = value => ({ method: "item/completed", params: { threadId: f.threadId, turnId: f.turnId, item: value } });
+    const typed = item({ type: "userMessage", id: "terminal-user", content: [{ type: "text", text: "Typed in the terminal." }] });
+    const answer = item({ type: "agentMessage", id: "terminal-answer", text: "Answered in the terminal:\nall done." });
+    // The store does not save the first answer it is given, so the same item is mirrored when Codex repeats it.
+    const write = f.store.writeConversationAssistantMessage;
+    let unsaved = 0;
+    f.store.writeConversationAssistantMessage = async (...args) => {
+      if (args[1].text === "Answered in the terminal:\nall done." && unsaved++ === 0) return null;
+      return write(...args);
+    };
+    const shown = async () => (await f.store.readConversationLog(f.sessionId))
+      .flatMap(row => [row.user && ["user", row.user.text], row.assistant && ["assistant", row.assistant.text]]).filter(Boolean);
+    const mirrored = () => f.publications.map(event => event.reason).filter(reason => reason.startsWith("codex-app-server-terminal-"));
+    f.emit(typed);
+    f.emit(answer);
+    await f.drain();
+    assert.deepEqual(await shown(), [["user", "Work"], ["user", "Typed in the terminal."]]);
+    f.emit(typed);
+    f.emit(answer);
+    f.emit(answer);
+    await f.drain();
+    if (inputSource === "chat") {
+      assert.deepEqual(await shown(), [["user", "Work"], ["user", "Typed in the terminal."]], "A chat turn's answer belongs to its chat request");
+      assert.deepEqual(mirrored(), ["codex-app-server-terminal-user-message"]);
+      return;
+    }
+    assert.deepEqual(await shown(), [["user", "Work"], ["user", "Typed in the terminal."], ["assistant", "Answered in the terminal:\nall done."]]);
+    assert.deepEqual(mirrored(), ["codex-app-server-terminal-user-message", "codex-app-server-terminal-assistant-message"]);
+    assert.equal(unsaved, 2, "The unsaved answer was mirrored again once, and the saved one never");
+  });
+}
+
 // The owner, 2026-11-26: a question typed while a pass worked was answered in
 // the turn, but shown only as progress, never as a reply. Codex records a
 // message steered into its running turn as a user item of that turn, reads it
@@ -1502,8 +1540,10 @@ test("original goal command rejects stale identity and pauses or resumes without
   f.provider.resumeThread = async () => assert.fail("Ordinary goal Resume must keep its current conversation");
   const input = { action: "pause", threadId: goal.threadId, objective: goal.objective, createdAt: goal.createdAt };
   const options = { context: await goalCommandContext(f) };
-  for (const stale of [{ threadId: "another-thread" }, { objective: "older goal" }, { createdAt: 9 }]) {
-    assert.equal((await f.owner.updateGoal(f.sessionId, { ...input, ...stale }, options)).ok, false);
+  for (const [stale, messageCode] of [[{ threadId: "another-thread" }, "assistant.codex.goalConversationChanged"],
+    [{ objective: "older goal" }, "assistant.codex.goalChanged"], [{ createdAt: 9 }, "assistant.codex.goalChanged"]]) {
+    const refused = await f.owner.updateGoal(f.sessionId, { ...input, ...stale }, options);
+    assert.deepEqual([refused.ok, refused.messageCode], [false, messageCode], JSON.stringify(stale));
   }
   assert.deepEqual(calls, []);
   const paused = await f.owner.updateGoal(f.sessionId, input, options);
@@ -1515,10 +1555,13 @@ test("original goal command rejects stale identity and pauses or resumes without
   assert.equal(resumed.goal.tokensUsed, 99);
   assert.deepEqual(calls, ["paused", "active"]);
   assert.equal(f.subscriptions, 1, "Goal controls added another listener for the same provider");
-  for (const status of ["complete", "budgetLimited"]) {
+  for (const [status, resumeCode, pauseCode] of [["complete", "assistant.codex.goalChanged", "assistant.codex.goalChanged"],
+    ["budgetLimited", "assistant.codex.goalNotResumable", "assistant.codex.goalAlreadyStopped"]]) {
     goal.status = status;
-    assert.equal((await f.owner.updateGoal(f.sessionId, { ...input, action: "resume" }, options)).ok, false);
-    assert.equal((await f.owner.updateGoal(f.sessionId, input, options)).ok, false);
+    const resume = await f.owner.updateGoal(f.sessionId, { ...input, action: "resume" }, options);
+    assert.deepEqual([resume.ok, resume.messageCode], [false, resumeCode], `Resume of a ${status} goal`);
+    const pause = await f.owner.updateGoal(f.sessionId, input, options);
+    assert.deepEqual([pause.ok, pause.messageCode], [false, pauseCode], `Pause of a ${status} goal`);
   }
   await f.drain();
   assert.deepEqual(calls, ["paused", "active"]);
@@ -2956,6 +2999,37 @@ for (const policy of ["short-late-final", "short-expired", "default-late-final"]
 }
 
 
+for (const [detail, saved] of [
+  ["Codex history read failed", "Codex completed, but its response could not be processed: Codex history read failed."],
+  ["Codex history read failed!", "Codex completed, but its response could not be processed: Codex history read failed!"],
+  ["Is the Codex history readable?", "Codex completed, but its response could not be processed: Is the Codex history readable?"]
+]) {
+  test(`native finalizing expiry saves the history read's failure as its detail: ${detail}`, async t => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-10-07T00:00:00Z") });
+    const f = await settlementFixture();
+    const { sessionId, threadId, turnId } = f;
+    const owner = createCodexAppServerRunOwner({
+      finalizingGraceMs: 500,
+      createRuntime: async () => ({ store: f.store, getSession: async () => ({ sessionId, agentRuns: [structuredClone(f.run)] }) }),
+      createStore: async () => f.store,
+      acquireProvider: async () => f.provider,
+      checkpoint: async (id, input) => { f.checkpoints.push({ sessionId: id, ...input }); }
+    });
+    t.after(() => owner.clearSessionRecoveryTimers(sessionId));
+    f.run = { ...f.run, state: "finalizing", providerStatus: "completed", finishedAt: new Date().toISOString() };
+    f.history = [turn(turnId, "completed")];
+    t.mock.timers.tick(500);
+    // The final answer never arrived, and reading Codex's history for it fails once the grace has expired.
+    f.historyError = new Error(detail);
+    const ended = await owner.completeTurn(sessionId, threadId, turnId, { verifyInactive: false });
+    assert.deepEqual(ended, { ok: false, error: saved, status: "completed" });
+    assert.equal(f.run.state, "completed");
+    assert.equal(f.run.error, saved);
+    assert.deepEqual(f.checkpoints, [{ sessionId, threadId, turnId, status: "completed", turnOutcome: "response_delivery_failure" }]);
+    assert.deepEqual(await f.replies(), []);
+  });
+}
+
 test("native after-history grace rejects nonboolean owner policy", () => {
   for (const finalizingGraceAfterHistoryRead of [0, 1, "true", null]) {
     assert.throws(() => createCodexAppServerRunOwner({ finalizingGraceAfterHistoryRead }), /Invalid Codex finalizing grace clock/);
@@ -3182,18 +3256,26 @@ test("native after-history grace retries a rejected expiry read without granting
 
 for (const status of ["failed", "interrupted"]) {
   test(`original detached ${status} notification retains the late exact provider detail`, async t => {
+    // The 500 ms detail grace runs on a fake clock, and the detail arrives a millisecond before it ends.
+    t.mock.timers.enable({ apis: ["setTimeout"] });
     const f = fixture([turn("turn-1", "inProgress")]);
     const pending = waitForCodexAppServerTurn(f.provider, "thread-1", turn("turn-1"), { timeoutMs: 2000 });
+    let outcome = null;
     const rejected = assert.rejects(pending, { message: "Exact later native failure detail." });
+    pending.catch(() => {}).finally(() => { outcome = "settled"; });
     // Finish the original initial history reread before terminal notification.
     await Promise.resolve();
     const emit = notification => { for (const listener of f.listeners) listener(notification); };
     emit({ method: "turn/completed", params: { threadId: "thread-1", turn: { id: "turn-1", status } } });
+    // The grace starts once the completed turn's history is reread, within this turn of the event loop.
+    await new Promise(resolve => setImmediate(resolve));
+    t.mock.timers.tick(499);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(outcome, null, "the turn's failure waits out the detail grace");
     assert.equal(f.listeners.size, 1, "The original 500ms detail wait retains observation");
-    const detail = setTimeout(() => emit({ method: "error", params: {
+    emit({ method: "error", params: {
       threadId: "thread-1", turnId: "turn-1", error: { message: "Exact later native failure detail." }, willRetry: false
-    } }), 100);
-    t.after(() => clearTimeout(detail));
+    } });
     await rejected;
     assert.equal(f.listeners.size, 0);
     assert.equal(f.operations.filter(operation => operation === "unsubscribe").length, 1);
@@ -3639,7 +3721,8 @@ test("initial native seed options refuse invalid limits before delivery", async 
   const { createConversationChangeover } = await import("../src/server/conversation/continuity.js");
   for (const name of ["maximumInitialMessages", "maximumInitialMessageCharacters"]) {
     for (const value of [...(name === "maximumInitialMessageCharacters" ? [0] : []), -1, 1.5, "24", NaN]) {
-      assert.throws(() => createConversationChangeover({ [name]: value }), /non-negative message limit and a positive text limit/);
+      assert.throws(() => createConversationChangeover({ [name]: value }),
+        { name: "TypeError", message: "Initial native history requires a non-negative message limit and a positive text limit." });
     }
   }
 });
@@ -3960,9 +4043,11 @@ test("native history byte budget bounds returning corrections and retains exact 
 test("native history byte budget rejects invalid bounds and an oversized removal envelope before dispatch", async () => {
   const { createConversationChangeover } = await import("../src/server/conversation/continuity.js");
   for (const maximumHistoryBytes of [0, -1, 1.5, "100", NaN]) {
-    assert.throws(() => createConversationChangeover({ maximumHistoryBytes }), /history.*byte.*limit/i);
+    assert.throws(() => createConversationChangeover({ maximumHistoryBytes }),
+      { name: "TypeError", message: "Native history requires a positive byte limit for unbounded message selection." });
   }
-  assert.throws(() => createConversationChangeover({ maximumInitialMessages: Infinity }), /bounded.*history|history.*byte.*limit/i);
+  assert.throws(() => createConversationChangeover({ maximumInitialMessages: Infinity }),
+    { name: "TypeError", message: "Native history requires a positive byte limit for unbounded message selection." });
   let writes = 0;
   let sends = 0;
   const changeover = createConversationChangeover({ maximumHistoryBytes: 10,
@@ -3972,7 +4057,7 @@ test("native history byte budget rejects invalid bounds and an oversized removal
     agent: { async sendMessage() { sends++; } }
   });
   await assert.rejects(changeover.send({ engineId: "codex", messages: [], input: { messageId: "too-small", message: "Words" } }),
-    /history.*budget/i);
+    { name: "Error", message: "Conversation history removal records exceed the available history budget." });
   assert.equal(writes, 0);
   assert.equal(sends, 0);
 });
@@ -4209,7 +4294,7 @@ test("native history budget rejects unavailable dynamic limits before pending de
       agent: { async sendMessage() { sends++; } }
     });
     await assert.rejects(changeover.send({ engineId: "codex", messages: [], input: { messageId: "unavailable", message: "Words" } }),
-      /history.*byte.*limit/i);
+      { name: "TypeError", message: "Native history requires an available positive byte limit." });
     assert.equal(writes, 0);
     assert.equal(sends, 0);
   }
@@ -4250,11 +4335,28 @@ test("an interrupted Main turn without the shutdown's mark keeps the plain inter
   f.provider.interruptionOutcome = () => "";
   // A mark left by an earlier turn does not apply to this one.
   f.run = { ...f.run, stoppedByShutdownTurnId: "an-earlier-turn" };
-  await f.owner.stopTurnWithProviderFailure(f.sessionId, f.threadId, f.turnId, {
+  const result = await f.owner.stopTurnWithProviderFailure(f.sessionId, f.threadId, f.turnId, {
     status: "interrupted", provider: f.provider, verifyInactive: false
   });
+  assert.equal(result.error, "Codex app-server was interrupted before completing this turn.");
   assert.deepEqual(notices, ["interrupted"]);
   assert.deepEqual(checkpoints.map(({ turnOutcome }) => turnOutcome), ["interrupted"]);
+});
+
+test("a Main turn Codex failed reads as failed before completing, with the provider's detail after it", async () => {
+  for (const [error, expected] of [
+    ["", "Codex app-server failed before completing this turn."],
+    ["The model is overloaded.", "Codex app-server failed before completing this turn. The model is overloaded."]
+  ]) {
+    const f = await receiptFixture();
+    f.provider.interruptionOutcome = () => "";
+    const result = await f.owner.stopTurnWithProviderFailure(f.sessionId, f.threadId, f.turnId, {
+      status: "failed", error, provider: f.provider, verifyInactive: false
+    });
+    assert.equal(result.status, "failed");
+    assert.equal(result.error, expected);
+    assert.equal(f.run.error, expected);
+  }
 });
 
 test("a Main turn that ends once shutdown has begun is left to the next server, with no checkpoint now", async () => {

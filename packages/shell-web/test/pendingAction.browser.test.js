@@ -7,15 +7,21 @@ import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 // or `loading`, and any button with v-pending, read as unavailable, ignore a second activation and never hand focus to
 // the page body, which is where a focused button that becomes `disabled` sends it in Chromium. Each test reaches the
 // button with Tab, presses Enter, holds the action, then settles it.
-test.describe.configure({ timeout: 120_000 });
 const options = { tag: "@shell-web-browser-integration" };
 const FIXTURE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../fixtures/adaptive-shell");
 test.use({ fixtureApp: { fixtureRoot: FIXTURE_ROOT, configFile: "vite.config.mjs" } });
 const COMPACT = Object.freeze({ width: 390, height: 844 });
 const EXPANDED = Object.freeze({ width: 1280, height: 900 });
 
+// Each page a test opens has a context of its own (browser.newPage), closed with the page once the test ends.
+const openedPages = [];
+test.afterEach(async () => {
+  await Promise.all(openedPages.splice(0).map((page) => page.close()));
+});
+
 async function openPage({ browser, vite }, viewport, url) {
   const page = await browser.newPage({ baseURL: vite.baseURL, viewport, reducedMotion: "reduce" });
+  openedPages.push(page);
   await page.goto(url);
   return page;
 }

@@ -7,6 +7,7 @@ import { createFileConnectionStore, createCredentialProtection } from "../../con
 import { validateIntegrationConfiguration } from "../../connectors-core/src/shared/configuration.js";
 import { wixProvider as provider } from "../src/server/wix.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { configurationRefusedFor } from "./support/refusals.js";
 
 const accountId = "01234567-89ab-cdef-0123-456789abcdef";
 const siteId = "12345678-9abc-def0-1234-56789abcdef0";
@@ -15,6 +16,10 @@ const input = { context, integrationId: "wix" };
 // What a person sees for Wix's stale revision (409), unmet precondition such as a taken slot or short stock (428) and missing record (404).
 const staleRevision = { code: "connector_conflict", statusCode: 409 };
 const unavailable = { code: "connector_precondition_failed", statusCode: 409 };
+// A provider failure refused as connector_provider_failed without the provider's own text.
+const providerFailedWithout = (text) => (error) => {
+  assert.equal(error.code, "connector_provider_failed", error.message); return !error.message.includes(text);
+};
 const notFound = { code: "connector_resource_not_found", statusCode: 404 };
 const sites = { sites: [{ id: siteId, displayName: "Fixture site", published: false }], metadata: { count: 1, cursors: { next: "fixture +/cursor==" } } };
 
@@ -352,7 +357,9 @@ test("Wix creates appointment, class and course bookings without payment or poli
   }
   assert.equal(requests.length, before);
   state.status = 428; state.response = { message: "private-unavailable" };
-  await assert.rejects(service.invoke({ ...input, operation: "bookings.create", input: appointment }), error => !error.message.includes("private-unavailable"));
+  await assert.rejects(service.invoke({ ...input, operation: "bookings.create", input: appointment }), error => {
+    assert.deepEqual({ code: error.code, statusCode: error.statusCode }, unavailable); return !error.message.includes("private-unavailable");
+  });
   assert.equal(requests.length, before + 1);
 });
 
@@ -504,7 +511,7 @@ test("Wix V3 product edits preserve omitted fields and reject stale or uncertain
   await assert.rejects(service.invoke({ ...input, operation: "productsV3.update", input: change }), staleRevision);
   assert.equal(requests.length, count + 1);
   state.status = 503; state.response = { message: "Unavailable" };
-  await assert.rejects(service.invoke({ ...input, operation: "productsV3.update", input: change }));
+  await assert.rejects(service.invoke({ ...input, operation: "productsV3.update", input: change }), providerFailedWithout(state.response.message));
   assert.equal(requests.length, count + 2);
   state.status = 200; state.response = { product: { id: siteId, name: "Wrong", revision: "2" } };
   await assert.rejects(service.invoke({ ...input, operation: "productsV3.update", input: change }), { code: "connector_response_invalid" });
@@ -530,7 +537,7 @@ test("Wix V1 updates use the write endpoint and retain zero price and false visi
   state.response = { product: { id: siteId, name: "Wrong" } };
   await assert.rejects(service.invoke({ ...input, operation: "productsV1.update", input: { productId: accountId, visible: false } }), { code: "connector_response_invalid" });
   state.status = 503; state.response = { message: "Unavailable" };
-  await assert.rejects(service.invoke({ ...input, operation: "productsV1.update", input: { productId: accountId, price: 12.5 } }));
+  await assert.rejects(service.invoke({ ...input, operation: "productsV1.update", input: { productId: accountId, price: 12.5 } }), providerFailedWithout(state.response.message));
   assert.equal(requests.length, before + 2);
 });
 
@@ -617,7 +624,7 @@ test("Wix runtime site selection is bounded by project configuration and host au
   assert.equal(requests.length, before);
   for (const selectableSiteIds of ["", "bad-id", `${accountId},${accountId}`, `${accountId},`]) {
     const bad = structuredClone(configuration); bad.integrations.wix.settings.selectableSiteIds = selectableSiteIds;
-    assert.throws(() => validateIntegrationConfiguration(bad, { providers: [provider] }));
+    assert.throws(() => validateIntegrationConfiguration(bad, { providers: [provider] }), configurationRefusedFor(["integrations.wix.settings.selectableSiteIds"]));
   }
 });
 
@@ -726,7 +733,7 @@ test("Wix location writes use native bodies, exact revisions and site-scoped sin
   await assert.rejects(service.invoke({ ...input, operation: "locations.update", input: update }), staleRevision);
   assert.equal(requests.length, count + 1);
   state.status = 503; count = requests.length;
-  await assert.rejects(service.invoke({ ...input, operation: "locations.create", input: values }));
+  await assert.rejects(service.invoke({ ...input, operation: "locations.create", input: values }), providerFailedWithout(state.response.message));
   assert.equal(requests.length, count + 1);
   state.status = 200; state.response = { location: { ...location, id: siteId } };
   await assert.rejects(service.invoke({ ...input, operation: "locations.update", input: update }), { code: "connector_response_invalid" });
@@ -868,7 +875,7 @@ test("Wix service locations require an explicit session decision and opt-in noti
   state.response.service.id = siteId;
   await assert.rejects(service.invoke({ ...input, operation: "bookingServices.setLocations", input: values }), { code: "connector_response_invalid" });
   state.status = 503; state.response = { message: "Uncertain location change" }; count = requests.length;
-  await assert.rejects(service.invoke({ ...input, operation: "bookingServices.setLocations", input: values }));
+  await assert.rejects(service.invoke({ ...input, operation: "bookingServices.setLocations", input: values }), providerFailedWithout(state.response.message));
   assert.equal(requests.length, count + 1);
 });
 
@@ -914,7 +921,7 @@ test("Wix forwards duration and add-on availability choices and mutually exclusi
   }
   assert.equal(requests.length, count);
   state.status = 400; state.response = { message: "Invalid service choice" };
-  await assert.rejects(service.invoke({ ...input, operation: "bookings.create", input: booking }));
+  await assert.rejects(service.invoke({ ...input, operation: "bookings.create", input: booking }), providerFailedWithout(state.response.message));
   assert.equal(requests.length, count + 1);
 });
 

@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { routeParamsValidator, workspaceSlugParamsValidator } from "../src/server/common/validators/routeParamsValidator.js";
+import { workspaceMembersContract } from "../src/shared/resources/workspaceMembersResource.js";
+import { workspacePendingInvitationsContract } from "../src/shared/resources/workspacePendingInvitationsResource.js";
+import { workspaceCrud } from "../src/shared/resources/workspaceResource.js";
+import { workspaceSettingsCrud } from "../src/shared/resources/workspaceSettingsResource.js";
 import { registerWorkspaceDirectoryRoutes } from "../src/server/workspaceDirectory/workspaceDirectoryRoutes.js";
 import { registerWorkspaceMembersRoutes } from "../src/server/workspaceMembers/workspaceMembersRoutes.js";
 import { registerWorkspacePendingInvitationsRoutes } from "../src/server/workspacePendingInvitations/workspacePendingInvitationsRoutes.js";
@@ -94,14 +99,16 @@ test("workspace and settings routes attach only shared schema definitions on raw
     path: "/api/workspace/invitations/resolve"
   });
 
-  assert.equal(typeof workspaceSettings?.params?.schema, "object");
-  assert.equal(typeof workspacePatch?.body?.schema, "object");
-  assert.equal(typeof workspaceSettingsPatch?.body?.schema, "object");
-  assert.equal(typeof workspaceMemberRole?.params?.schema, "object");
-  assert.equal(typeof workspaceMemberRole?.body?.schema, "object");
-  assert.equal(typeof workspaceMemberDelete?.params?.schema, "object");
-  assert.equal(typeof workspaceInviteDelete?.params?.schema, "object");
-  assert.equal(typeof workspaceInviteResolve?.query?.schema, "object");
+  assert.equal(workspaceSettings.params, workspaceSlugParamsValidator);
+  assert.equal(workspacePatch.params, workspaceSlugParamsValidator);
+  assert.equal(workspacePatch.body, workspaceCrud.operations.patch.body);
+  assert.equal(workspaceSettingsPatch.params, workspaceSlugParamsValidator);
+  assert.equal(workspaceSettingsPatch.body, workspaceSettingsCrud.operations.patch.body);
+  assert.equal(workspaceMemberRole.params, routeParamsValidator);
+  assert.equal(workspaceMemberRole.body, workspaceMembersContract.operations.updateMemberRole.body);
+  assert.equal(workspaceMemberDelete.params, routeParamsValidator);
+  assert.equal(workspaceInviteDelete.params, routeParamsValidator);
+  assert.equal(workspaceInviteResolve.query, workspacePendingInvitationsContract.operations.resolve.query);
 });
 
 test("workspace core/settings routes mount one canonical workspace endpoint", async () => {

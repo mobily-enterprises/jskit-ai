@@ -26,7 +26,7 @@
     "agent-docs:build": "node ./scripts/build-agent-docs.mjs",
     "generated:refs:check": "node ./scripts/check-generated-reference-paths.mjs",
     "generated:check": "node ./scripts/check-generated-files.mjs",
-    "test:release-npm": "jskit test ./tooling/jskit-release/test/*.test.mjs",
+    "test:release-npm": "npm test -w tooling/jskit-release --",
     "test:material-baselines": "JSKIT_MATERIAL_BASELINES=1 playwright test --grep @material-baselines",
     "material-baselines:accept": "JSKIT_UPDATE_VISUAL_BASELINES=1 npm run test:material-baselines",
     "security:audit": "npm audit --audit-level=low",

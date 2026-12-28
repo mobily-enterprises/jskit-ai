@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { createConversationHookBridge, createConversationRuntime } from "../src/server/conversation/index.js";
 import { createClaudeConversationTurn } from "../src/server/conversation/claudeNativeTurn.js";
+import { createClaudeConversationAdapter } from "../src/server/conversation/providers/claude.js";
 import { createCodexConversationAdapter } from "../src/server/conversation/providers/codex.js";
 import { createOpenCodeConversationAdapter } from "../src/server/conversation/providers/opencode.js";
 import { readPersistentConversation } from "../src/server/conversation/providers/scoped.js";
@@ -169,7 +170,7 @@ function codexHost({ readInstructions } = {}) {
   const requests = [];
   const client = { isOpen: () => true, async request(method, input) {
     requests.push({ method, input });
-    if (method === "thread/read") return { thread: { historyMode: "paginated", status: state.status, modelProvider: state.provider } };
+    if (method === "thread/read") return { thread: { historyMode: state.historyMode || "paginated", status: state.status, modelProvider: state.provider } };
     if (method === "thread/goal/get") return { goal: state.goal ? { ...state.goal } : null };
     if (method === "thread/goal/set") {
       state.goal = { ...state.goal, status: input.status, updatedAt: state.goal.updatedAt + 1 };
@@ -183,6 +184,8 @@ function codexHost({ readInstructions } = {}) {
     if (method === "thread/resume") {
       if (state.fail) throw new Error("resume failed");
       state.status = "idle";
+      // Another subscriber that keeps the thread loaded keeps its provider.
+      if (state.retainedProvider) return { modelProvider: state.provider };
       state.provider = input.modelProvider || state.provider;
       return { modelProvider: state.provider };
     }
@@ -205,6 +208,42 @@ function codexHost({ readInstructions } = {}) {
   });
   return { runtime, state, requests, client };
 }
+
+test("Codex refuses a thread without paginated history, a provider change during a running turn, and a provider another subscriber keeps", async () => {
+  let sent = 0;
+  const send = () => { sent += 1; };
+  for (const historyMode of ["legacy", undefined]) {
+    const legacy = codexHost();
+    legacy.state.historyMode = historyMode ?? "none";
+    await assert.rejects(legacy.runtime.withThreadContext("native-history", {}, send), (error) => {
+      assert.equal(error.code, "assistant_codex_history_unsupported");
+      assert.equal(error.messageCode, "assistant.codex.historyFormatUnsupported");
+      assert.match(error.message, /^This conversation uses an unsupported Codex history format\./u);
+      return true;
+    }, String(historyMode));
+    assert.equal(legacy.requests.some(r => r.method === "thread/resume"), false, "a thread without paginated history is not resumed");
+  }
+
+  const busy = codexHost();
+  busy.state.status = "active";
+  await assert.rejects(busy.runtime.withThreadContext("native-history", { modelProvider: "deepseek" }, send),
+    { code: "assistant_codex_provider_switch_busy", message: "Stop the current turn before immediately changing model providers." });
+  assert.equal(busy.requests.some(r => ["turn/interrupt", "thread/unsubscribe", "thread/resume"].includes(r.method)), false,
+    "the running turn is neither interrupted nor detached");
+
+  const retained = codexHost();
+  retained.state.retainedProvider = true;
+  await assert.rejects(retained.runtime.withThreadContext("native-history", { modelProvider: "deepseek" }, send), (error) => {
+    assert.equal(error.code, "assistant_agent_control_recovery_failed");
+    assert.equal(error.message, "Another native subscriber retained the previous model provider. Close the native assistant terminal and retry. Your conversation and work are preserved.");
+    assert.equal(error.cause.code, "assistant_codex_provider_binding_retained");
+    assert.equal(error.retryable, true);
+    assert.equal(Object.hasOwn(error, "messageCode"), false, "the retained provider's own sentence is shown, not the generic one");
+    return true;
+  });
+  assert.equal(retained.runtime.bindingCount, 0);
+  assert.equal(sent, 0, "no operation runs on a thread that was not verified");
+});
 
 test("a standalone Codex consumer installs developer instructions and recovers the same thread without replay", async () => {
   const f = codexHost();
@@ -232,9 +271,8 @@ test("a standalone Codex consumer installs developer instructions and recovers t
   assert.equal(sent, 3);
   assert.equal(f.runtime.bindingCount, 0);
   f.state.fail = false;
-  await f.runtime.withThreadContext("native-history", {}, () => { sent += 1; throw new Error("ambiguous send"); }).catch(error => {
-    assert.match(error.message, /ambiguous send/);
-  });
+  await assert.rejects(f.runtime.withThreadContext("native-history", {}, () => { sent += 1; throw new Error("ambiguous send"); }),
+    { message: "ambiguous send" });
   assert.equal(sent, 4, "an uncertain caller operation is never replayed");
 });
 
@@ -322,6 +360,79 @@ test("hook delivery distinguishes unclaimed sessions, native placement and a mis
   assert.deepEqual(await native({ scope: "session" }), { kind: "delivery", text: "" });
   const missing = createConversationHookBridge({ resolveConversation: () => ({ delivery: "hook" }) });
   await assert.rejects(missing({ scope: "session" }), /instruction resolver/);
+});
+
+test("hook delivery refuses an unknown delivery mode and managed instructions that are blank, without reading them", async () => {
+  let reads = 0;
+  let answer = "   ";
+  const deliver = createConversationHookBridge({
+    resolveConversation: async ({ providerSessionId }) => ({ delivery: providerSessionId === "other" ? "system-field" : "hook" }),
+    readInstructions: async () => { reads += 1; return answer; }
+  });
+  await assert.rejects(deliver({ scope: "session", providerSessionId: "other" }),
+    { name: "TypeError", message: "Unknown conversation instruction delivery mode." });
+  assert.equal(reads, 0, "an unknown mode reads no instructions");
+  for (const blank of ["   ", "", 42, null]) {
+    answer = blank;
+    await assert.rejects(deliver({ scope: "session", providerSessionId: "managed" }),
+      { name: "TypeError", message: "Managed conversation instructions are unavailable." }, JSON.stringify(blank));
+  }
+  answer = "Current instructions";
+  assert.deepEqual(await deliver({ scope: "session", providerSessionId: "managed" }), { kind: "delivery", text: "Current instructions" });
+});
+
+test("Claude refuses an invalid instruction mode before starting its process, and blank instructions before stopping one", async () => {
+  const trace = [];
+  const native = { client: { request: async request => { trace.push(request.subtype); } } };
+  const adapter = createClaudeConversationAdapter({ getProcess: () => null, isActive: () => false,
+    startProcess: async input => { trace.push(["start", input.instructionArguments]); return native; },
+    stopProcess: async () => { trace.push("stop"); } });
+  const input = { systemPrompt: "Project rules", settings: {}, model: "claude-test", contextIdentity: "one" };
+  await assert.rejects(adapter.prepare({ ...input, instructionMode: "other" }), { name: "TypeError", message: "Invalid instruction mode." });
+  assert.deepEqual(trace, ["stop"], "no process starts on an invalid mode");
+  trace.length = 0;
+  for (const systemPrompt of ["   ", ""]) {
+    await assert.rejects(adapter.prepare({ ...input, systemPrompt }),
+      { name: "TypeError", message: "Conversation systemPrompt must be a non-empty string." }, JSON.stringify(systemPrompt));
+  }
+  assert.deepEqual(trace, [], "blank instructions neither stop nor start a process");
+  // A native turn builds its process arguments from the adapter's own instruction arguments.
+  for (const systemPrompt of ["   ", "", undefined, 42]) {
+    assert.throws(() => adapter.instructionArguments({ systemPrompt }),
+      { name: "TypeError", message: "Claude instructions must contain text." }, JSON.stringify(systemPrompt));
+  }
+  assert.throws(() => adapter.instructionArguments({ systemPrompt: "Project rules", instructionMode: "other" }),
+    { name: "TypeError", message: "Invalid instruction mode." });
+  assert.deepEqual(adapter.instructionArguments({ systemPrompt: "Project rules" }),
+    ["--append-system-prompt", "Project rules", "--system-prompt-snapshot", "off"]);
+  assert.equal(await adapter.prepare({ ...input, instructionMode: "replace" }), native);
+  assert.deepEqual(trace, ["stop", ["start", ["--system-prompt", "Project rules", "--system-prompt-snapshot", "off"]],
+    "apply_flag_settings", "set_model"]);
+});
+
+test("OpenCode refuses a malformed instruction source and rereads instructions after its session is deleted", async () => {
+  let source = { identity: "", read: () => "Rules" };
+  const refused = createOpenCodeConversationAdapter({ resolveInstructions: async () => source });
+  for (const malformed of [{ identity: "", read: () => "Rules" }, { identity: 7, read: () => "Rules" }, { identity: "one" },
+    { identity: "one", read: () => "Rules", placement: "prepend" }]) {
+    source = malformed;
+    await assert.rejects(refused.transformSystem({ sessionID: "calendar" }, { system: [] }),
+      { name: "TypeError", message: "Conversation instructions require read() and an optional non-empty identity." }, JSON.stringify(malformed));
+  }
+  let reads = 0;
+  const runtime = createOpenCodeConversationAdapter({ resolveInstructions: async () => ({
+    identity: "same", read: () => { reads += 1; return `Calendar ${reads}`; } }) });
+  const output = { system: [] };
+  await runtime.transformSystem({ sessionID: "calendar" }, output);
+  await runtime.transformSystem({ sessionID: "calendar" }, output);
+  assert.equal(reads, 1, "an unchanged identity keeps its instructions");
+  runtime.event({ event: { type: "session.deleted", properties: { info: { id: "calendar" } } } });
+  await runtime.transformSystem({ sessionID: "calendar" }, output);
+  assert.equal(reads, 2, "a deleted session's instructions are read again");
+  assert.deepEqual(output.system, ["Calendar 2"]);
+  runtime.event({ event: { type: "session.updated", properties: { info: { id: "calendar" } } } });
+  await runtime.transformSystem({ sessionID: "calendar" }, output);
+  assert.equal(reads, 2, "another event keeps them");
 });
 
 test("OpenCode retries invalid content and rejects an invalidated in-flight read", async () => {
@@ -627,7 +738,15 @@ for (const action of ["continue", "pause", "cancel", "complete", "close", "inval
     if (action === "invalidate") f.runtime.invalidateThread(id);
     f.state.status = "idle";
     if (["close", "invalidate", "failure"].includes(action)) {
-      await assert.rejects(task);
+      // Close and invalidation abort the wait for the running turn; a failed reload is the connection's own refusal.
+      await assert.rejects(task, action === "failure"
+        ? error => {
+          assert.equal(error.code, "assistant_agent_control_recovery_failed");
+          assert.equal(error.messageCode, "assistant.codex.connectionUnverified");
+          assert.equal(error.cause.message, "resume failed");
+          return true;
+        }
+        : { name: "AbortError" });
       assert.deepEqual(applied, []);
       assert.equal(f.runtime.projectGoal(id, f.state.goal).status, "paused");
     } else {

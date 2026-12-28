@@ -574,7 +574,7 @@ capitals with no space (`"7KQ2M9XD"`), which the email may show grouped, as
 signed-in account's address confirmation goes through the same sender with no
 `code`. JSKIT renders no email of its own: the sender writes it. With a sender,
 `APP_PUBLIC_URL` is required and the link and code are never returned or
-logged. In development without one, the link and code are in the
+logged. In development and test without one, the link and code are in the
 registration's answer (`confirmationUrl`, `confirmationCode`) and the log, and the sign-in page
 shows the code as the code field's hint. In staging or production (`APP_ENV`)
 without one, while anyone may register, the server refuses to start, naming
@@ -678,9 +678,12 @@ the `auth_local_registrations` table (run `npm run db:migrate`; migration
 `auth_local_db_registrations_codes` adds the code's columns, and a registration
 from before confirms by its link only). A custom `auth.local.backend`
 implements the `registrations` collection, `lock(email)` included. Tests that
-register and expect a session either confirm with the answer's
-`confirmationUrl` and the password they registered with, or set
-`AUTH_LOCAL_EMAIL_CONFIRMATION=false`.
+register and expect a session, in an app with no `auth.local.confirmation-sender`,
+either confirm with the answer's `confirmationUrl` and the password they
+registered with, or set `AUTH_LOCAL_EMAIL_CONFIRMATION=false`. With a sender
+installed the answer carries no link, in test too, so a test sets
+`AUTH_LOCAL_EMAIL_CONFIRMATION=false` or installs a stand-in sender that
+records the `confirmationUrl` it is given.
 
 ### The sign-in page while an email is confirmed
 

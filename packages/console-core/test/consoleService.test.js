@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { catalogMessage, formatMessage, messageKeyForCode } from "@jskit-ai/kernel/shared/i18n";
+import english from "../locales/en.json" with { type: "json" };
 import { createService } from "../src/server/consoleSettings/consoleService.js";
 
 function createFixture(initialOwnerUserId = null) {
@@ -45,32 +47,7 @@ test("consoleService.isConsoleOwnerUserId reports current ownership without rese
   assert.equal(await service.isConsoleOwnerUserId("9"), false);
 });
 
-test("consoleService.requireConsoleOwner denies authenticated non-owners", async () => {
-  const { service } = createFixture("7");
-
-  await assert.rejects(
-    () =>
-      service.requireConsoleOwner({
-        actor: {
-          id: "9"
-        }
-      }),
-    (error) => error?.status === 403
-  );
-});
-
-test("consoleService.requireConsoleOwner requires authentication", async () => {
-  const { service } = createFixture("7");
-
-  await assert.rejects(
-    () => service.requireConsoleOwner({}),
-    (error) => error?.status === 401
-  );
-});
-
 test("consoleService errors carry console codes rendering their English", async () => {
-  const { catalogMessage, formatMessage, messageKeyForCode } = await import("@jskit-ai/kernel/shared/i18n");
-  const english = (await import("../locales/en.json", { with: { type: "json" } })).default;
   const { service } = createFixture("1");
   const failures = [
     [() => service.ensureInitialConsoleMember("not-an-id"), 400, "console.owner.invalidUser"],

@@ -5,7 +5,6 @@ import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 import { materialThemes } from "../src/client/index.js";
 
 const options = { tag: "@material-web-browser" };
-test.describe.configure({ timeout: 120_000 });
 const AXE_PATH = createRequire(import.meta.url).resolve("axe-core/axe.min.js");
 test.use({
   fixtureApp: { fixtureRoot: fileURLToPath(new URL("./fixtures/tonal-alerts", import.meta.url)), configFile: "vite.config.js" }

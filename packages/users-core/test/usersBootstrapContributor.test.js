@@ -155,3 +155,47 @@ test("users bootstrap contributor emits anonymous bootstrap payload without work
   });
   assert.equal(payload.userSettings, null);
 });
+
+function contributorWithCookies(cookieCalls) {
+  return createUsersBootstrapContributor({
+    avatars: resolveAvatarPolicy({}),
+    userProfilesRepository: { async findById() { return null; } },
+    userSettingsRepository: { async ensureForUserId() { return createUserSettings(); } },
+    authService: {
+      clearSessionCookies(reply) { cookieCalls.push(["clear", reply]); },
+      writeSessionCookies(reply) { cookieCalls.push(["write", reply]); }
+    }
+  });
+}
+
+test("a session the auth provider ends clears its cookies and bootstraps anonymously", async () => {
+  const cookieCalls = [];
+  const reply = {};
+  const payload = await contributorWithCookies(cookieCalls).contribute({
+    request: { async executeAction() { return { authenticated: false, clearSession: true }; } },
+    payload: {},
+    reply
+  });
+  assert.deepEqual(cookieCalls, [["clear", reply]]);
+  assert.deepEqual(payload.session, { authenticated: false, oauthProviders: [], oauthDefaultProvider: null });
+  assert.equal(payload.profile, null);
+});
+
+test("an auth provider that cannot answer for now refuses the bootstrap with 503 users.bootstrap.authUnavailable", async () => {
+  const cookieCalls = [];
+  await assert.rejects(
+    contributorWithCookies(cookieCalls).contribute({
+      request: { async executeAction() { return { authenticated: false, transientFailure: true }; } },
+      payload: {},
+      reply: {}
+    }),
+    (error) => {
+      assert.equal(error.statusCode, 503);
+      assert.equal(error.code, "users.bootstrap.authUnavailable");
+      assert.equal(error.message, "Authentication service temporarily unavailable. Please retry.");
+      return true;
+    }
+  );
+  // The session is kept: only a provider that ends it clears its cookies.
+  assert.deepEqual(cookieCalls, []);
+});

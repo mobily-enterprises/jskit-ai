@@ -144,6 +144,7 @@ test("member operations deny execution after permissions change, even with a pre
     const response = await catalog.executeToolCall({ toolName: toolSet.tools[0].name, toolSet,
       argumentsText: JSON.stringify(fixtures[id][0]), context: { ...context, permissions: [] } });
     assert.equal(response.ok, false);
+    assert.equal(response.error.code, "assistant_action_unknown", id);
     assert.equal(calls, 0);
   }
 });
@@ -153,7 +154,8 @@ test("excluded actions cannot be discovered or executed even when their HTTP out
     const catalog = catalogFor({ ...spec, output: specifications[0].input }, null, () => assert.fail("Excluded action executed"));
     const toolSet = catalog.resolveToolSet(context);
     assert.equal(toolSet.tools.length, 0, spec.id);
-    assert.equal((await catalog.executeToolCall({ toolName: spec.id, context, toolSet })).ok, false);
+    assert.deepEqual(await catalog.executeToolCall({ toolName: spec.id, context, toolSet }),
+      { ok: false, error: { code: "assistant_tool_unknown", message: "Unknown tool." } }, spec.id);
   }
 });
 

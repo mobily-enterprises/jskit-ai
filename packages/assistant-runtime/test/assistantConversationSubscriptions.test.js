@@ -263,7 +263,7 @@ for (const phase of ["conversation-open", "observer-attach"]) {
   });
 }
 
-test("subscription timings identify a blocked snapshot and abandoned observation without stopping work", { timeout: 20_000 }, async t => {
+test("subscription timings identify a blocked snapshot and abandoned observation without stopping work", async t => {
   const f = await fixture(t);
   const socket = await f.connect();
   const id = f.ids[0];
@@ -402,7 +402,7 @@ test("subscription diagnostics never serialize unvalidated client identifiers", 
   assert.equal(JSON.stringify(f.subscriptionTimings).includes(privateText), false);
 });
 
-test("five chats share one authenticated socket and release independently without stopping turns", { timeout: 20_000 }, async t => {
+test("five chats share one authenticated socket and release independently without stopping turns", async t => {
   const f = await fixture(t);
   const socket = await f.connect();
   const views = f.ids.map(id => f.view(socket, id));
@@ -435,7 +435,7 @@ test("five chats share one authenticated socket and release independently withou
   assert.ok(views.every(view => view.errors.length === 0));
 });
 
-test("Reload recovers a failed initial subscription on the same connected socket without repeating native work", { timeout: 20_000 }, async t => {
+test("Reload recovers a failed initial subscription on the same connected socket without repeating native work", async t => {
   const f = await fixture(t);
   const socket = await f.connect();
   const socketId = socket.id;
@@ -535,7 +535,7 @@ for (const failure of ["rejection", "timeout"]) {
   });
 }
 
-test("reconnect reauthorizes and reads current state without repeating an admitted submission", { timeout: 20_000 }, async t => {
+test("reconnect reauthorizes and reads current state without repeating an admitted submission", async t => {
   const f = await fixture(t);
   const socket = await f.connect("owner-session", { recovery: true });
   const view = f.view(socket, f.ids[0]);
@@ -577,7 +577,7 @@ test("reconnect reauthorizes and reads current state without repeating an admitt
   assert.deepEqual(view.errors, []);
 });
 
-test("a completed answer in the initial read cannot be replaced by buffered partial output", { timeout: 20_000 }, async t => {
+test("a completed answer in the initial read cannot be replaced by buffered partial output", async t => {
   const f = await fixture(t);
   const socket = await f.connect();
   const barrier = f.holdNextRead(f.ids[0]);
@@ -832,7 +832,7 @@ test("authenticated presentation updates retain one interim reply beside exact o
   assert.equal(reads, 1);
 });
 
-test("subscription identity and surface checks reject forged bodies and honor conversation and session revocation", { timeout: 20_000 }, async t => {
+test("subscription identity and surface checks reject forged bodies and honor conversation and session revocation", async t => {
   const f = await fixture(t);
   const owner = await f.connect();
   const other = await f.connect("other-session");
@@ -876,7 +876,7 @@ test("subscription identity and surface checks reject forged bodies and honor co
 // Production: a tab missed every chat message for eight hours while its socket stayed connected, because one failed
 // per-event check removed its subscription without a word. Now the check's failure ends the subscription out loud, and
 // the page subscribes again and goes on receiving the reply.
-test("a subscriber check that fails mid-reply ends the subscription, and the page subscribes again and receives the reply", { timeout: 20_000 }, async t => {
+test("a subscriber check that fails mid-reply ends the subscription, and the page subscribes again and receives the reply", async t => {
   const f = await fixture(t);
   const owner = await f.connect();
   const view = f.view(owner, f.ids[2]);
@@ -904,7 +904,7 @@ test("a subscriber check that fails mid-reply ends the subscription, and the pag
 
 // The socket owner releases a subscription once its end is sent, whether or not its page hears it: this client never
 // subscribes again, and nothing more is sent for that subscription.
-test("the socket owner releases a subscription the conversation ended, even when its client ignores the end", { timeout: 20_000 }, async t => {
+test("the socket owner releases a subscription the conversation ended, even when its client ignores the end", async t => {
   const f = await fixture(t, { diagnostics: true });
   const socket = await f.connect();
   const id = f.ids[3];
@@ -927,7 +927,7 @@ test("the socket owner releases a subscription the conversation ended, even when
   assert.deepEqual(sentTo(), ["subscription-ended"], "nothing follows the end");
 });
 
-test("removing the integration releases every observer and callback while the shared socket stays available", { timeout: 20_000 }, async t => {
+test("removing the integration releases every observer and callback while the shared socket stays available", async t => {
   const f = await fixture(t);
   const socket = await f.connect();
   const view = f.view(socket, f.ids[0]);
@@ -1091,11 +1091,12 @@ test("host subscription policy retains authenticated actor metadata and per-even
   await disconnected;
   await until(f.changes, () => f.listeners.size === 0);
   assert.deepEqual(packets.map(packet => packet.event.phase), ["working"]);
-  assert.ok(cookies.length >= 5);
+  // The connection's handshake, the subscription, and each of the three events' authorization.
+  assert.equal(cookies.length, 5);
   assert.ok(cookies.every(value => value === "host-session"));
 });
 
-test("a streamed delta authorizeEvent refuses is recovered by one whole stream, and every delivery is still authorized", { timeout: 20_000 }, async t => {
+test("a streamed delta authorizeEvent refuses is recovered by one whole stream, and every delivery is still authorized", async t => {
   const authorized = [];
   const f = await hostSubscriptionFixture(t, {
     realtime: { requireAuthentication: true, authorizeEvent: ({ actor, event }) => {
@@ -1501,7 +1502,7 @@ test("denied Reload before the initial acknowledgement retires only that pending
 });
 
 
-test("retargeting a retained logical observer uses the current engine namespace and original same-ID subscription owner", { timeout: 20_000 }, async t => {
+test("retargeting a retained logical observer uses the current engine namespace and original same-ID subscription owner", async t => {
   let selected = "opencode";
   let allowed = true;
   const states = new Map(["opencode", "codex"].map(engine => [engine, {

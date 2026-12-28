@@ -6,7 +6,7 @@ import { createFileConnectionStore, createCredentialProtection } from "../../con
 import { hubspotProvider } from "../src/server/hubspot.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
 
-for (const perUser of [false, true]) test(`HubSpot OAuth ${perUser ? "per-user" : "shared rotating"} grants preserve protocol and ownership`, async (t) => {
+test("HubSpot OAuth shared rotating grants preserve its token protocol and reported permissions", async (t) => {
   const directory = await makeTestDirectory("hubspot-oauth-test-");
   t.after(() => rm(directory, { recursive: true, force: true }));
   const callback = "https://example.test/integrations/hubspot/callback";
@@ -17,7 +17,7 @@ for (const perUser of [false, true]) test(`HubSpot OAuth ${perUser ? "per-user" 
   const protection = createCredentialProtection({ keys: { current: new Uint8Array(32).fill(4) }, activeKeyId: "current" });
   const options = {
     configuration: { schemaVersion: 1, registrations: { hubspot: { source: "own", clientId: "client", clientSecretRef: "env:SECRET", callbackUrlRef: "env:CALLBACK", tokenEndpointAuthMethod: "client_secret_post" } }, integrations: {
-      hubspot: { provider: "hubspot", accountMode: perUser ? "per-user" : "shared", scopes: ["oauth", "crm.objects.contacts.read"], authentication: { method: "oauth2", registrationRef: "hubspot" } },
+      hubspot: { provider: "hubspot", accountMode: "shared", scopes: ["oauth", "crm.objects.contacts.read"], authentication: { method: "oauth2", registrationRef: "hubspot" } },
       personal: { provider: "hubspot", accountMode: "shared", scopes: ["oauth", "crm.objects.contacts.read"], authentication: { method: "api-key", secretRef: "env:TOKEN" } }
     } }, providers: [hubspotProvider], authorize: async owner => owner,
     store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }), now: () => time,
@@ -46,20 +46,9 @@ for (const perUser of [false, true]) test(`HubSpot OAuth ${perUser ? "per-user" 
       return Response.json({ results: [{ id: "123" }] });
     }
   };
+  // Cancel, denial, replay, single refresh, restart and owner isolation (shared and per-user) are the shared OAuth
+  // flow, proved once in connectors-core's connectionService tests; this test keeps HubSpot's own protocol and grants.
   const service = createConnectionService({ appEnv: "test", ...options });
-  for (const outcome of ["cancel", "denied"]) {
-    const attempt = new URL((await service.beginAuthorization(input)).authorizationUrl);
-    const denied = new URL(callback);
-    denied.searchParams.set("state", attempt.searchParams.get("state"));
-    if (outcome === "cancel") {
-      await service.cancelAuthorization({ ...input, state: attempt.searchParams.get("state") });
-      denied.searchParams.set("code", "unused");
-    } else denied.searchParams.set("error", "access_denied");
-    await assert.rejects(service.completeAuthorization({ ...input, callbackUrl: denied.href }), {
-      code: outcome === "cancel" ? "connector_attempt_invalid" : "connector_consent_denied"
-    });
-  }
-  assert.equal(exchanges, 0);
   const { authorizationUrl } = await service.beginAuthorization(input);
   const url = new URL(authorizationUrl);
   assert.equal(url.origin + url.pathname, "https://app.hubspot.com/oauth/authorize");
@@ -69,28 +58,13 @@ for (const perUser of [false, true]) test(`HubSpot OAuth ${perUser ? "per-user" 
   returned.searchParams.set("code", "code");
   returned.searchParams.set("state", url.searchParams.get("state"));
   assert.equal((await service.completeAuthorization({ ...input, callbackUrl: returned.href })).status, "connected");
-  await assert.rejects(service.completeAuthorization({ ...input, callbackUrl: returned.href }), { code: "connector_attempt_invalid" });
   time += 40_000;
-  await Promise.all([service.invoke({ ...input, operation: "contacts.list" }), service.invoke({ ...input, operation: "contacts.list" })]);
+  await service.invoke({ ...input, operation: "contacts.list" });
   assert.equal(exchanges, 2);
-  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
-  time += 40_000;
-  await restarted.invoke({ ...input, operation: "contacts.list" });
-  assert.equal(exchanges, 3);
-  assert.equal((await restarted.connectApiKey({ context, integrationId: "personal" })).status, "connected");
-  const otherApp = { context: { ...context, applicationId: "another-app" }, integrationId: "hubspot" };
-  assert.equal((await restarted.status(otherApp)).status, "disconnected");
-  if (perUser) {
-    const otherUser = { context: { ...context, subjectId: "another-user" }, integrationId: "hubspot" };
-    assert.equal((await restarted.status(otherUser)).status, "disconnected");
-    await assert.rejects(restarted.invoke({ ...otherUser, operation: "contacts.list" }));
-    assert.equal((await restarted.status(input)).status, "connected");
-  }
+  assert.equal((await service.connectApiKey({ context, integrationId: "personal" })).status, "connected");
   tokenScope = "oauth";
   time += 40_000;
-  await assert.rejects(restarted.invoke({ ...input, operation: "contacts.list" }), { code: "connector_scope_missing" });
-  await restarted.disconnect(input);
-  assert.equal((await restarted.status(input)).status, "disconnected");
+  await assert.rejects(service.invoke({ ...input, operation: "contacts.list" }), { code: "connector_scope_missing" });
 });
 
 test("HubSpot rejects malformed permission grants and preserves OAuth errors", async () => {

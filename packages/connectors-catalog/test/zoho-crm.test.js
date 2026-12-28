@@ -7,6 +7,7 @@ import { createFileConnectionStore, createCredentialProtection } from "../../con
 import { parseIntegrationConfiguration } from "../../connectors-core/src/shared/configuration.js";
 import { zohoCrmProvider } from "../src/server/zoho-crm.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { configurationRefusedFor } from "./support/refusals.js";
 
 const context = { applicationId: "application-one", subjectId: "user-one" };
 const args = { context, integrationId: "crm" };
@@ -49,6 +50,7 @@ async function fixture(t, settings = { region: "us", environment: "production" }
       assert.equal(new Headers(init.headers).get("authorization"), `Zoho-oauthtoken fixture-access-${state.count}`);
       assert.equal(url.searchParams.has("access_token"), false);
       if (state.hang) return new Promise((_, reject) => {
+        state.started?.();
         const timer = setTimeout(() => reject(new Error("Missing abort")), 1000);
         const abort = () => { clearTimeout(timer); reject(init.signal.reason); };
         if (init.signal.aborted) abort(); else init.signal.addEventListener("abort", abort, { once: true });
@@ -89,14 +91,25 @@ test("Zoho CRM uses regional code consent, PKCE, offline access and encrypted re
   assert.deepEqual(await restarted.invoke({ ...args, operation: "users.current" }), profile);
 });
 
-test("Zoho CRM routes all seven data centers and three environments to fixed selected hosts", async (t) => {
-  for (const region of Object.keys(regions)) for (const environment of ["production", "sandbox", "developer"]) {
-    const f = await fixture(t, { region, environment }); const started = await f.start();
-    assert.equal(started.url.origin, f.accounts);
-    await f.service.completeAuthorization({ ...args, callbackUrl: started.callbackUrl });
-    await f.service.invoke({ ...args, operation: "accounts.list" });
-    assert.equal(f.requests.at(-1).url.origin, f.api);
+test("Zoho CRM routes all seven data centers and three environments to fixed selected hosts", async () => {
+  const token = (api_domain) => Response.json({ access_token: "fixture-access", token_type: "Bearer", api_domain, expires_in: 60 });
+  for (const [region, [accounts, suffix]] of Object.entries(regions)) for (const [environment, host] of [["production", "www"], ["sandbox", "sandbox"], ["developer", "developer"]]) {
+    const settings = { region, environment }, api = `https://${host}.zohoapis.${suffix}`, label = `${region} ${environment}`;
+    assert.deepEqual(zohoCrmProvider.oauth(settings), { issuer: accounts, authorization_endpoint: `${accounts}/oauth/v2/auth`, token_endpoint: `${accounts}/oauth/v2/token` }, label);
+    assert.deepEqual(zohoCrmProvider.apiOrigins(settings), [api], label);
+    assert.equal(new URL(zohoCrmProvider.operations["accounts.list"].request({}, settings).url).origin, api, label);
+    assert.equal((await zohoCrmProvider.normalizeTokenResponse(token(api), { settings })).ok, true, label);
+    await assert.rejects(zohoCrmProvider.normalizeTokenResponse(token(`https://${host}.zohoapis.example`), { settings }), { code: "connector_response_invalid" }, label);
   }
+});
+
+test("Zoho CRM connects end to end through a selected data center and environment", async (t) => {
+  const f = await fixture(t, { region: "au", environment: "sandbox" }); const started = await f.start();
+  assert.equal(started.url.origin, "https://accounts.zoho.com.au");
+  await f.service.completeAuthorization({ ...args, callbackUrl: started.callbackUrl });
+  assert.equal(f.requests[0].url.href, "https://accounts.zoho.com.au/oauth/v2/token");
+  await f.service.invoke({ ...args, operation: "accounts.list" });
+  assert.equal(f.requests.at(-1).url.origin, "https://sandbox.zohoapis.com.au");
 });
 
 test("Zoho CRM reads typed field selections and bounded pages without following cursors automatically", async (t) => {
@@ -135,7 +148,9 @@ test("Zoho CRM honors reduced scopes and full-module grants without cross-user c
   await assert.rejects(denied.invoke({ ...args, operation: "users.current" }), { code: "connector_access_denied" });
   assert.equal(f.requests.length, 2);
   const all = await fixture(t, { region: "us", environment: "production" }, ["ZohoCRM.users.ALL", "ZohoCRM.modules.ALL"]);
-  await all.connect(); await all.service.invoke({ ...args, operation: "deals.list" });
+  await all.connect();
+  const deals = await all.service.invoke({ ...args, operation: "deals.list" });
+  assert.equal(deals.data[0].id, "5725767000000411002"); assert.equal(all.requests.at(-1).url.pathname, "/crm/v8/Deals");
 });
 
 test("Zoho CRM refresh retains the original refresh token and scopes across restart and failed reads", async (t) => {
@@ -202,8 +217,9 @@ test("Zoho CRM maps provider errors and rejects malformed successes without leak
 
 test("Zoho CRM delivers cancellation and timeout to the provider without replay", async (t) => {
   const f = await fixture(t); await f.connect(); f.state.hang = true;
+  const started = new Promise((resolve) => { f.state.started = resolve; });
   const abort = new AbortController(); const result = f.service.invoke({ ...args, operation: "leads.list", signal: abort.signal });
-  setTimeout(() => abort.abort(), 10);
+  await Promise.race([started, result]); abort.abort();
   await assert.rejects(result, { code: "connector_cancelled" });
   await assert.rejects(f.service.invoke({ ...args, operation: "leads.list" }), { code: "connector_provider_timeout" });
   assert.equal(f.requests.length, 4);
@@ -214,10 +230,13 @@ test("Zoho CRM guide uses the shared configuration schema and rejects invalid re
   const json = guide.match(/```json\n([\s\S]*?)\n```/u)[1];
   const configuration = parseIntegrationConfiguration(json, { providers: [zohoCrmProvider] });
   assert.equal(configuration.integrations.crm.settings.region, "eu");
-  for (const [field, value] of [["region", "attacker.test"], ["environment", "anything"]]) {
+  // Zoho Books accepts "sa", but the Zoho CRM region list removes it.
+  for (const [field, value] of [["region", "attacker.test"], ["region", "sa"], ["environment", "anything"]]) {
     const invalid = JSON.parse(json); invalid.integrations.crm.settings[field] = value;
-    assert.throws(() => parseIntegrationConfiguration(JSON.stringify(invalid), { providers: [zohoCrmProvider] }));
+    assert.throws(() => parseIntegrationConfiguration(JSON.stringify(invalid), { providers: [zohoCrmProvider] }),
+      configurationRefusedFor([`integrations.crm.settings.${field}`]), `${field}: ${value}`);
   }
   const invalid = JSON.parse(json); invalid.registrations.zoho.clientSecretRef = "raw-secret";
-  assert.throws(() => parseIntegrationConfiguration(JSON.stringify(invalid), { providers: [zohoCrmProvider] }));
+  assert.throws(() => parseIntegrationConfiguration(JSON.stringify(invalid), { providers: [zohoCrmProvider] }),
+    configurationRefusedFor(["registrations.zoho.clientSecretRef"]));
 });

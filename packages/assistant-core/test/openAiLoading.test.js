@@ -21,8 +21,13 @@ test("the OpenAI SDK loads with an OpenAI-compatible client's first completion, 
   assert.deepEqual(openAiSdkModules(), []);
 
   const aborted = AbortSignal.abort();
-  await assert.rejects(client.createChatCompletion({ messages: [{ role: "user", content: "Hello" }], signal: aborted }));
-  assert.ok(openAiSdkModules().length > 0);
+  const refusal = await client.createChatCompletion({ messages: [{ role: "user", content: "Hello" }], signal: aborted })
+    .then(() => assert.fail("an aborted completion resolved"), error => error);
+  assert.ok(openAiSdkModules().some((url) => url.endsWith("/node_modules/openai/index.mjs")), "the SDK's own entry module loaded");
+  // The SDK itself refused the aborted request: the error is its own abort, not one raised before it loaded.
+  const { APIUserAbortError } = await import("openai");
+  assert.ok(refusal instanceof APIUserAbortError, String(refusal));
+  assert.equal(refusal.message, "Request was aborted.");
 });
 
 test("an OpenAI-compatible stream with no tools sends no tools field, as a completion without tools does", async t => {

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { after, before, test } from "node:test";
 import Fastify from "fastify";
 import { AuthExtensionsProvider } from "@jskit-ai/auth-core/server/providers/AuthExtensionsProvider";
 import { AuthPolicyProvider } from "@jskit-ai/auth-core/server/providers/AuthPolicyProvider";
@@ -46,6 +46,8 @@ const headerAuthService = Object.freeze({
   }
 });
 
+// The app, started and seeded once for the file: the tests below only read what it seeds, and a test that writes
+// does so in a workspace of its own.
 async function membersApp(t) {
   const knex = await createPackageTestKnex(t, { environment: process.env });
   const app = Fastify();
@@ -104,8 +106,23 @@ async function membersApp(t) {
     query,
     headers: user ? { "x-test-user": user.id } : {}
   });
-  return { get, owner, member, guest, outsider, workspace, workspaces };
+  // A workspace of its own for a test that writes, owned by a new person.
+  const ownWorkspace = async (name) => {
+    const owner = await person(name);
+    return { owner, workspace: await workspaces.services.directory.ensurePersonalWorkspaceForUser(owner) };
+  };
+  const inject = (request) => app.inject(request);
+  return { get, inject, owner, member, guest, outsider, workspace, workspaces, ownWorkspace };
 }
+
+let shared;
+const cleanups = [];
+before(async () => {
+  shared = await membersApp({ after: (cleanup) => cleanups.push(cleanup) });
+});
+after(async () => {
+  for (const cleanup of cleanups.reverse()) await cleanup();
+});
 
 // A page's query as the JSON:API transport sends it: http-web's useList names its limit (20 unless the screen says
 // otherwise) and, from the second page on, the previous page's nextCursor.
@@ -128,8 +145,38 @@ function listAttributes(response, type, workspace) {
 const displayNames = (attributes) => attributes.members.map(({ displayName }) => displayName);
 const inviteEmails = (attributes) => attributes.invites.map(({ email }) => email).sort();
 
-test("the members list answers its first page and each next page through its route", async (t) => {
-  const { get, owner, member, workspace } = await membersApp(t);
+test("the role catalog route answers the configured roles to a member who may view them, and refuses the others", async () => {
+  const { get, owner, member, guest, outsider, workspace } = shared;
+  const response = await get(owner, "roles");
+  assert.equal(response.statusCode, 200, response.body);
+  const { data } = response.json();
+  assert.equal(data.type, "workspace-role-catalogs", response.body);
+  assert.equal(data.id, workspace.slug, response.body);
+  assert.deepEqual(data.attributes, {
+    collaborationEnabled: true,
+    defaultInviteRole: "member",
+    roles: [
+      { id: "owner", assignable: false, permissions: ["*"] },
+      { id: "member", assignable: true, permissions: ["workspace.members.view"] },
+      { id: "guest", assignable: true, permissions: [] }
+    ],
+    assignableRoleIds: ["member", "guest"]
+  });
+
+  for (const [label, user, statusCode, code] of [
+    ["signed out", null, 401, "auth.session.required"],
+    ["not a member", outsider, 404, "workspaces.workspace.notFound"],
+    ["a member without workspace.roles.view", member, 403, "ACTION_PERMISSION_DENIED"],
+    ["a guest without workspace.roles.view", guest, 403, "ACTION_PERMISSION_DENIED"]
+  ]) {
+    const refused = await get(user, "roles");
+    assert.equal(refused.statusCode, statusCode, `${label}: ${refused.body}`);
+    assert.equal(refused.body.includes(code), true, `${label}: ${refused.body}`);
+  }
+});
+
+test("the members list answers its first page and each next page through its route", async () => {
+  const { get, owner, member, workspace } = shared;
 
   // The members screen's first page, and a caller that names no page at all.
   for (const user of [owner, member]) {
@@ -139,7 +186,7 @@ test("the members list answers its first page and each next page through its rou
       assert.deepEqual(all.members.map(({ invitedEmail }) => invitedEmail), ["guest.work@example.com", "", ""]);
       assert.equal(all.nextCursor, null);
       assert.equal(all.workspace.slug, workspace.slug);
-      assert.ok(all.roleCatalog.roles.length > 0);
+      assert.deepEqual(all.roleCatalog.roles.map(({ id }) => id), ["owner", "member", "guest"]);
     }
   }
 
@@ -151,8 +198,8 @@ test("the members list answers its first page and each next page through its rou
   assert.equal(last.nextCursor, null);
 });
 
-test("the invites list answers its first page and each next page through its route", async (t) => {
-  const { get, owner, member, workspace } = await membersApp(t);
+test("the invites list answers its first page and each next page through its route", async () => {
+  const { get, owner, member, workspace } = shared;
 
   // The members screen's first page, and a caller that names no page at all.
   for (const user of [owner, member]) {
@@ -174,8 +221,8 @@ test("the invites list answers its first page and each next page through its rou
     ["ivy@example.com", "jon@example.com", "kim@example.com"]);
 });
 
-test("the members and invites list routes refuse as strictly as before", async (t) => {
-  const { get, owner, guest, outsider } = await membersApp(t);
+test("the members and invites list routes refuse as strictly as before", async () => {
+  const { get, owner, guest, outsider } = shared;
 
   for (const path of ["members", "invites"]) {
     const refusals = [
@@ -199,30 +246,44 @@ test("the members and invites list routes refuse as strictly as before", async (
 
 // The invites list's includeDeclined, which the route's query declares, reaches the list: the members screen asks for
 // the invitations declined lately with it, and without it the list shows the pending ones only.
-test("the invites list shows the invitations declined lately only when its route is asked for them", async (t) => {
-  const { get, owner, outsider, workspace, workspaces } = await membersApp(t);
+test("the invites list shows the invitations declined lately only when its route is asked for them", async () => {
+  const { get, inject, outsider, workspaces, ownWorkspace } = shared;
+  const { owner, workspace } = await ownWorkspace("decliner-host");
+  await workspaces.services.members.createInvite(workspace, owner, { email: "pat@example.com", roleSid: "member" });
   const sent = await workspaces.services.members.createInvite(workspace, owner, { email: outsider.email, roleSid: "member" });
   await workspaces.services.pendingInvitations.refuseInviteByToken({
     user: { ...outsider, emailVerified: true },
     token: sent.value.inviteTokenPreview
   });
 
-  const pendingOnly = listAttributes(await get(owner, "invites", page(20)), "workspace-invites", workspace);
-  assert.deepEqual(inviteEmails(pendingOnly), ["ivy@example.com", "jon@example.com", "kim@example.com"]);
+  const pendingOnly = listAttributes(await get(owner, "invites", { ...page(20), slug: workspace.slug }), "workspace-invites", workspace);
+  assert.deepEqual(inviteEmails(pendingOnly), ["pat@example.com"]);
 
   const withDeclined = listAttributes(await get(owner, "invites", {
-    query: { "page[limit]": "20", "filter[includeDeclined]": "true" }
+    query: { "page[limit]": "20", "filter[includeDeclined]": "true" },
+    slug: workspace.slug
   }), "workspace-invites", workspace);
-  assert.deepEqual(inviteEmails(withDeclined), ["ivy@example.com", "jon@example.com", "kim@example.com", outsider.email]);
+  assert.deepEqual(inviteEmails(withDeclined), [outsider.email, "pat@example.com"]);
   const declined = withDeclined.invites.find(({ email }) => email === outsider.email);
   assert.equal(declined.status, "declined");
   assert.equal(typeof declined.declinedAt, "string");
+
+  // The invitation's link, opened again by the person who declined it, says it was declined.
+  const resolved = await inject({
+    method: "GET",
+    url: "/api/workspace/invitations/resolve",
+    query: { "filter[token]": sent.value.inviteTokenPreview },
+    headers: { "x-test-user": outsider.id }
+  });
+  assert.equal(resolved.statusCode, 200, resolved.body);
+  assert.equal(resolved.json().data.attributes.status, "declined", resolved.body);
 });
 
 // A settings manager turns a workspace's invitations off (workspace_settings.invites_enabled): the server refuses a new
 // one, whoever asks, through the same service its route, the assistant and automation call.
-test("a workspace whose settings turn invitations off refuses a new invitation and saves none", async (t) => {
-  const { owner, workspace, workspaces } = await membersApp(t);
+test("a workspace whose settings turn invitations off refuses a new invitation and saves none", async () => {
+  const { workspaces, ownWorkspace } = shared;
+  const { owner, workspace } = await ownWorkspace("closed-host");
   await workspaces.repositories.workspaceSettings.updateSettingsByWorkspaceId(workspace.id, { invitesEnabled: false });
 
   await assert.rejects(

@@ -36,9 +36,11 @@ function accountingRead(resource, fields, scopes, validateResult) {
     scopes, validateResult,
     request(input) {
       const { tenantId, ...values } = validateSchemaPayload({ schema, mode: "replace" }, input, { statusCode: 422 });
-      if (values.fromDate && values.toDate && values.fromDate > values.toDate ||
-          values.DateFrom && values.DateTo && values.DateFrom > values.DateTo) {
+      if (values.fromDate && values.toDate && values.fromDate > values.toDate) {
         throw new ConnectorError("connector_input_invalid", "The report start date must not follow its end date.", { statusCode: 422, messageCode: "connectors.xero.reportDatesOrder" });
+      }
+      if (values.DateFrom && values.DateTo && values.DateFrom > values.DateTo) {
+        throw new ConnectorError("connector_input_invalid", "The budget start date must not follow its end date.", { statusCode: 422, messageCode: "connectors.xero.budgetDatesOrder" });
       }
       const url = new URL(`https://api.xero.com/api.xro/2.0/${resource}`);
       for (const [name, value] of Object.entries(values)) url.searchParams.set(name, String(value));

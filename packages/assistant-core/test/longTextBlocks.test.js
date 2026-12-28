@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { parseLongTextReviewBlocks } from "../src/shared/conversation/longTextBlocks.js";
+import { parseLongTextInlineParts, parseLongTextReviewBlocks } from "../src/shared/conversation/longTextBlocks.js";
 import { parseNumberedQuestionPrompt } from "../src/shared/conversation/numberedQuestionSugar.js";
 
 const message = readFileSync(new URL("./fixtures/nestedListQuestionMessage.md", import.meta.url), "utf8");
@@ -98,5 +98,19 @@ test("nested lists follow item content indentation and return to the parent leve
       items: [{ text: "too shallow for the ordered item, so a sibling list item" }],
       type: "ul"
     }
+  ]);
+});
+
+test("inline Markdown links to script and data URLs stay text, and web links stay links", () => {
+  for (const href of ["javascript:alert(1)", "JavaScript:alert(1)", "java\tscript:alert(1)", " \u0001javascript:alert(1)", "vbscript:msgbox(1)",
+    "data:text/html,<b>x</b>", "<javascript:alert(1)>"]) {
+    const text = `see [x](${href}) now`;
+    assert.deepEqual(parseLongTextInlineParts(text), [{ text, type: "text" }], href);
+  }
+  assert.deepEqual(parseLongTextInlineParts("see [the docs](https://example.com/a?b=1) and [mail](<mailto:a@example.com>)"), [
+    { text: "see ", type: "text" },
+    { href: "https://example.com/a?b=1", text: "the docs", type: "link" },
+    { text: " and ", type: "text" },
+    { href: "mailto:a@example.com", text: "mail", type: "link" }
   ]);
 });

@@ -207,7 +207,8 @@ test("local auth service works end to end with DB backend", async (t) => {
   authService.writeSessionCookies(secondReply, secondNormalLogin.session);
 
   const signOutResult = await authService.signOutOtherSessions({ cookies: secondReply.cookies });
-  assert.equal(signOutResult.revokedSessions >= 1, true);
+  // The password reset revoked every earlier session; of the three sign-ins since, all but this one are revoked.
+  assert.equal(signOutResult.revokedSessions, 2);
   assert.equal((await authService.authenticateRequest({ cookies: firstReply.cookies })).authenticated, false);
 
   await authService.changePassword(

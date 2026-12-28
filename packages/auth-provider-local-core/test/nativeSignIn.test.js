@@ -44,7 +44,8 @@ test("a wrong audience, issuer, nonce, signature, an expired token, an unverifie
     ["github", await idToken(base), "n"]
   ];
   for (const [provider, token, nonce] of refused) {
-    await assert.rejects(verifier.verify(provider, token, nonce), { status: 401 }, `${provider} ${nonce}`);
+    await assert.rejects(verifier.verify(provider, token, nonce),
+      { status: 401, code: "auth.local.oauth.unverified", message: "Your sign-in could not be verified. Start again." }, `${provider} ${nonce}`);
   }
 });
 

@@ -162,7 +162,7 @@ one:
 Prove each behaviour at the cheapest level, never against development data
 and never against Stripe itself.
 
-- **Server tests** (`jskit test`, on `TEST_DB_NAME`): each `authorize` action
+- **Server tests** (`npm test`, which is `jskit test --databases`, each file on its own copy of `TEST_DB_NAME`): each `authorize` action
   for owner, member and another workspace; checkout refused for a subject the
   actor can't manage; `requireFeature` refusing without the plan and allowing
   with it; the webhook refusing a bad signature and a parsed (not raw) body;

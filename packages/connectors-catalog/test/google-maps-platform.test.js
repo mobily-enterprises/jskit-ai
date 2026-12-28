@@ -7,6 +7,7 @@ import { createFileConnectionStore, createCredentialProtection } from "../../con
 import { parseIntegrationConfiguration } from "../../connectors-core/src/shared/configuration.js";
 import { googleMapsPlatformProvider } from "../src/server/google-maps-platform.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { refusedFor } from "./support/refusals.js";
 
 const context = { applicationId: "app-one", subjectId: "team-one" };
 const input = { context, integrationId: "maps" };
@@ -179,9 +180,9 @@ test("Maps Places and Routes use bounded inputs, billing masks and only the serv
   assert.equal(body.polylineEncoding, "GEO_JSON_LINESTRING"); assert.equal(body.travelMode, "WALK");
   state.response = {}; assert.deepEqual(await invoke("routes.compute", routeInput), {});
   const before = requests.length;
-  await assert.rejects(invoke("routes.compute", { ...routeInput, destinationLatitude: 91 }));
-  await assert.rejects(invoke("places.get", { placeId: "../keys" }));
-  await assert.rejects(invoke("places.search", { textQuery: "Perth", pageSize: 21 }));
+  await assert.rejects(invoke("routes.compute", { ...routeInput, destinationLatitude: 91 }), refusedFor(["destinationLatitude"]));
+  await assert.rejects(invoke("places.get", { placeId: "../keys" }), refusedFor(["placeId"]));
+  await assert.rejects(invoke("places.search", { textQuery: "Perth", pageSize: 21 }), refusedFor(["pageSize"]));
   assert.equal(requests.length, before);
   state.status = 403;
   await assert.rejects(invoke("places.search", { textQuery: "Perth" }), { code: "connector_permission_denied" });

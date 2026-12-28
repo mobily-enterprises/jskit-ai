@@ -262,3 +262,81 @@ test("createManagedImageAssetRuntime holds refs a caller can read through reacti
   assert.equal(runtime.assetUrl, "/api/pets/1/photo");
   assert.equal(runtime.isDeleting, false);
 });
+
+const SOURCE = "uploads-image-web.managed-image-asset";
+
+test("createManagedImageAssetRuntime shows a banner when a change handler throws, its own message or the default", async () => {
+  const createdRuntimes = [];
+  const feedbackEvents = [];
+  const runtime = createManagedImageAssetRuntime({
+    uploadEndpoint: "/api/pets/1/photo",
+    resolveRequestHeaders: async () => ({}),
+    onUploadSuccess() {
+      throw new Error("The gallery could not reload.");
+    },
+    onDeleteSuccess() {
+      throw new Error("");
+    },
+    reportFeedback: (payload) => feedbackEvents.push(payload),
+    dependencies: {
+      createImageUploadRuntimeFactory: createFakeUploadRuntimeFactory(createdRuntimes),
+      fetchImpl: async () => createJsonResponse({ ok: true })
+    }
+  });
+
+  runtime.openEditor();
+  await createdRuntimes[0].options.onUploadSuccess({ data: {}, uppy: { getPlugin() {} } });
+  await runtime.deleteAsset();
+
+  assert.deepEqual(feedbackEvents, [
+    { message: "Image uploaded.", severity: "success", channel: "snackbar", dedupeKey: `${SOURCE}:upload-success` },
+    { message: "The gallery could not reload.", severity: "error", channel: "banner", dedupeKey: `${SOURCE}:change-error` },
+    { message: "Image removed.", severity: "success", channel: "snackbar", dedupeKey: `${SOURCE}:delete-success` },
+    { message: "Image updated, but the page could not refresh.", severity: "error", channel: "banner", dedupeKey: `${SOURCE}:change-error` }
+  ]);
+});
+
+test("createManagedImageAssetRuntime reports an invalid upload answer and an unavailable editor as banners", () => {
+  const createdRuntimes = [];
+  const feedbackEvents = [];
+  const runtime = createManagedImageAssetRuntime({
+    uploadEndpoint: "/api/pets/1/photo",
+    resolveRequestHeaders: async () => ({}),
+    onUploadSuccess() {},
+    reportFeedback: (payload) => feedbackEvents.push(payload),
+    dependencies: { createImageUploadRuntimeFactory: createFakeUploadRuntimeFactory(createdRuntimes) }
+  });
+
+  runtime.openEditor();
+  createdRuntimes[0].options.onInvalidResponse({ response: { body: "<html>" } });
+  createdRuntimes[0].options.onUnavailable();
+
+  assert.deepEqual(feedbackEvents, [
+    { message: "Image uploaded, but the response payload was invalid.", severity: "error", channel: "banner", dedupeKey: `${SOURCE}:upload-invalid-response` },
+    { message: "Image editor is unavailable in this environment.", severity: "error", channel: "banner", dedupeKey: `${SOURCE}:editor-unavailable` }
+  ]);
+});
+
+test("createManagedImageAssetRuntime refuses a delete with no endpoint, sending nothing", async () => {
+  const feedbackEvents = [];
+  const deleteCalls = [];
+  const runtime = createManagedImageAssetRuntime({
+    hasAsset: true,
+    resolveRequestHeaders: async () => ({}),
+    onUploadSuccess() {},
+    reportFeedback: (payload) => feedbackEvents.push(payload),
+    deleteRequest: async (request) => {
+      deleteCalls.push(request);
+      return { body: null, response: { ok: true } };
+    },
+    dependencies: { createImageUploadRuntimeFactory: createFakeUploadRuntimeFactory([]) }
+  });
+
+  await runtime.deleteAsset();
+
+  assert.deepEqual(deleteCalls, []);
+  assert.equal(runtime.isDeleting.value, false);
+  assert.deepEqual(feedbackEvents, [
+    { message: "Image removal is unavailable.", severity: "error", channel: "banner", dedupeKey: `${SOURCE}:delete-unavailable` }
+  ]);
+});

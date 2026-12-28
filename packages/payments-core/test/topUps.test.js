@@ -192,6 +192,33 @@ test("the return page's confirmation reads the session from Stripe with the serv
   }
 });
 
+test("a provider that does not answer is a 502 the person may retry, and the top-up stays retryable", async (t) => {
+  const { stripe, service, knex, session } = await topUpApp(t);
+  const request = { ...subject("tenant-a"), amount: 500, requestId: "outage" };
+  const unavailable = (error) => {
+    assert.equal(error.name, "PaymentError");
+    assert.equal(error.code, "payment_provider_unavailable");
+    assert.equal(error.statusCode, 502);
+    assert.equal(error.message, "The payment provider did not answer. Try again: repeating this request is safe.");
+    assert.ok(error.cause instanceof Stripe.errors.StripeError, "the provider's own error stays the cause");
+    assert.equal(error.cause.statusCode, 500);
+    return true;
+  };
+  stripe.outage(true);
+  await assert.rejects(service.topUp(request), unavailable);
+  assert.equal(JSON.parse((await knex("payment_top_ups"))[0].payload).status, "starting", "the top-up is written down, still starting");
+  stripe.outage(false);
+  const started = await service.topUp(request);
+  assert.equal(started.status, "open", "the same request starts it once the provider answers");
+  assert.equal(sessionPosts(stripe).filter(({ idempotencyKey }) => idempotencyKey === `top-up-${started.topUpId}`).length, 2, "under the same idempotency key");
+
+  stripe.outage(true);
+  await assert.rejects(service.confirmTopUp({ ...subject("tenant-a"), topUpId: started.topUpId }), unavailable);
+  stripe.outage(false);
+  stripe.pay(session(started.topUpId).id);
+  assert.equal((await service.confirmTopUp({ ...subject("tenant-a"), topUpId: started.topUpId })).credited, true, "and the confirmation, retried, settles it");
+});
+
 test("a live Stripe key is refused unless APP_ENV is production; test keys work everywhere", async () => {
   const options = { webhookSecret: "whsec_fixture", environment: "sandbox", providerAccountId: "acct_fixture", priceBindings: {} };
   for (const appEnv of ["development", "test", "staging"]) {

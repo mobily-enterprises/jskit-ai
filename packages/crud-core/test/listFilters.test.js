@@ -799,3 +799,13 @@ test("a custom filter apply can serialize or await its own filters", () => {
 
   assert.deepEqual(seen, ['{"status":"open"}', undefined]);
 });
+
+test("createCrudListFilters.applyQuery refuses a missing query builder", () => {
+  const filters = createCrudListFilters({ status: { type: "enum", label: "Status", options: [{ value: "open", label: "Open" }] } });
+  for (const queryBuilder of [null, {}]) {
+    assert.throws(() => filters.applyQuery(queryBuilder, { status: "open" }), {
+      name: "TypeError",
+      message: "createCrudListFilters.applyQuery requires query builder."
+    });
+  }
+});

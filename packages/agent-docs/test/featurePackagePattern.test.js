@@ -119,6 +119,28 @@ test("the feature package example shows each typed-features shape", async () => 
 });
 
 const variation = (name) => import(path.join(patternRoot, "example/variations", name));
+const bookingServer = (name) => import(path.join(patternRoot, "example/booking-engine/src/server", name));
+
+test("the booking engine reports its scope, whether it takes bookings, and who asked", async () => {
+  const [{ createBookingEngine }, { everyScopeOpen }] = await Promise.all([
+    bookingServer("bookingEngine.js"),
+    bookingServer("bookingAvailability.js")
+  ]);
+  const asked = [];
+  const closed = createBookingEngine({ availability: async (scope) => (asked.push(scope), scope !== "north") });
+  const context = { actor: { id: 7 } };
+
+  assert.deepEqual(await closed.readStatus({ scope: "north", verbose: true }, { context }), {
+    ok: true, feature: "booking-engine", scope: "north", verbose: true, open: false, requestedBy: "7"
+  });
+  assert.deepEqual(await closed.readStatus({}, { context: {} }), {
+    ok: true, feature: "booking-engine", scope: "default", verbose: false, open: true, requestedBy: null
+  });
+  assert.deepEqual(asked, ["north", "default"], "Availability is asked for the query's scope, else the default one.");
+
+  const open = createBookingEngine({ availability: everyScopeOpen });
+  assert.equal((await open.readStatus({ scope: "south" }, { context })).open, true, "Without a provider every scope is open.");
+});
 
 test("the invoice rollup reads its monthly totals one page of groups at a time, never every group at once", async () => {
   const [{ createInvoiceRollup }, { createInvoiceRollupActions }] = await Promise.all([
@@ -133,7 +155,7 @@ test("the invoice rollup reads its monthly totals one page of groups at a time, 
   const context = { requestMeta: {} };
 
   assert.equal(await action.execute({ page: 2 }, context), answer);
-  assert.ok(Number.isInteger(specs[0].page?.size) && specs[0].page.size > 0, "Each read names its page size.");
+  assert.equal(specs[0].page.size, 50, "Each read names its page size: 50 groups.");
   assert.equal(specs[0].page.number, 2);
   assert.deepEqual(specs[0].sort, ["month", "status"], "Groups page in one fixed order.");
 

@@ -71,8 +71,11 @@ test("validateUploadMimeType keeps the default image types when a policy names n
     assert.throws(
       () => validateUploadMimeType("application/pdf", policy),
       (error) => {
-        assert.equal(error?.details?.fieldErrorCodes?.file?.code, "uploads.file.typeNotAllowed");
-        assert.match(String(error?.details?.fieldErrors?.file), /^File must be one of: image\//);
+        assert.deepEqual(error?.details?.fieldErrorCodes?.file, {
+          code: "uploads.file.typeNotAllowed",
+          params: { label: "File", types: "image/jpeg, image/png, image/webp" }
+        });
+        assert.equal(error?.details?.fieldErrors?.file, "File must be one of: image/jpeg, image/png, image/webp.");
         return true;
       }
     );

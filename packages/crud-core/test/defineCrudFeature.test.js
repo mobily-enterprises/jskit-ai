@@ -15,7 +15,7 @@ import { defineCrudFeature } from "../src/server/defineCrudFeature.js";
 import { CrudContractsProvider } from "../src/server/crudContracts.js";
 import { createCrudJsonApiActions } from "../src/server/jsonApiModule/actions.js";
 import { crudJsonApiActionOptions, crudJsonApiRouteOptions } from "./support/crudJsonApiActionOptions.js";
-import { registerCrudJsonApiRoutes } from "../src/server/jsonApiModule/routes.js";
+import { createCrudJsonApiRoutes, registerCrudJsonApiRoutes } from "../src/server/jsonApiModule/routes.js";
 
 function bookTable(ownership) {
   return defineTableResource({
@@ -1420,4 +1420,209 @@ test("registerCrudJsonApiRoutes forwards scope, record, query, and body values t
     { actionId: "crud.books.create", input: { workspaceSlug: "library", title: "Kindred" } }
   ]);
   assert.equal(reply.statusCode, 201);
+});
+
+/**
+ * Composes a feature on stand-in dependencies, answering its routes and action definitions.
+ * @param {object} feature A feature defineCrudFeature returned.
+ */
+async function composeFeature(feature) {
+  const routes = [];
+  let actions;
+  const observer = defineProvider({
+    id: "test.compose-observer",
+    requires: { actions: "runtime.actions" },
+    setup(dependencies) {
+      actions = dependencies.actions;
+      return {};
+    }
+  });
+  const runtime = createCapabilityRuntime({
+    inputs: { "runtime.logger": silentLogger },
+    providers: [EventProvider, ActionProvider, ...createFeatureDependencies(routes), feature, observer]
+  });
+  await runtime.start();
+  const definitions = actions.listDefinitions();
+  await runtime.shutdown();
+  return { routes, definitions };
+}
+
+test("a CRUD feature composed twice reuses the routes and action definitions it built the first time, and a build that throws throws again", async () => {
+  // The custom action's definition counts each read of its input and route: the builds read them, a reuse does not.
+  const reads = { input: 0, route: 0 };
+  const input = schemaDefinition({});
+  const route = { method: "POST", path: "/:recordId/archive", contract: {} };
+  const feature = defineCrudFeature({
+    crud: createBookResource(),
+    surface: "app",
+    actions: {
+      archive: {
+        get input() { reads.input += 1; return input; },
+        get route() { reads.route += 1; return route; },
+        execute: () => null
+      }
+    }
+  });
+  const first = await composeFeature(feature);
+  const builtReads = { ...reads };
+  assert.ok(builtReads.input > 0 && builtReads.route > 0, JSON.stringify(builtReads));
+  const second = await composeFeature(feature);
+  assert.deepEqual(reads, builtReads, "the second composition builds nothing again");
+  assert.deepEqual(second.routes.map(({ method, path }) => `${method} ${path}`), first.routes.map(({ method, path }) => `${method} ${path}`));
+  first.routes.forEach((entry, index) => assert.equal(second.routes[index].handler, entry.handler, `${entry.method} ${entry.path}`));
+  assert.deepEqual(second.definitions.map(({ id }) => id), first.definitions.map(({ id }) => id));
+
+  // A custom action route the build refuses keeps nothing: every composition fails as the first did.
+  const refused = defineCrudFeature({
+    crud: createBookResource(),
+    surface: "app",
+    actions: { archive: { input: schemaDefinition({}), execute: () => null, route: { method: "TRACE", path: "/archive", contract: {} } } }
+  });
+  for (const attempt of ["first", "second"]) {
+    await assert.rejects(composeFeature(refused), /CRUD custom action "archive" route\.method is unsupported\./u, attempt);
+  }
+});
+
+test("a CRUD feature's permission named as text requires that permission, and a public feature's actions require none", async () => {
+  const { definitions } = await composeFeature(defineCrudFeature({
+    crud: createBookResource({ apiAccess: "public", ownership: "public" }),
+    surface: "home",
+    permissions: { list: " books.read ", delete: { require: "all", permissions: ["books.remove"] } }
+  }));
+  assert.deepEqual(definitions.map(({ id, permission }) => [id, permission]), [
+    ["crud.books.list", { require: "all", permissions: ["books.read"], code: "", message: "" }],
+    ["crud.books.view", { require: "none", permissions: [], code: "", message: "" }],
+    ["crud.books.create", { require: "none", permissions: [], code: "", message: "" }],
+    ["crud.books.update", { require: "none", permissions: [], code: "", message: "" }],
+    ["crud.books.delete", { require: "all", permissions: ["books.remove"], code: "", message: "" }]
+  ]);
+});
+
+test("defineCrudFeature refuses each option it cannot serve, naming the option", () => {
+  const base = { crud: createBookResource(), surface: "app" };
+  for (const [options, message] of [
+    [null, "defineCrudFeature takes an options object."],
+    [[], "defineCrudFeature takes an options object."],
+    [{ ...base, crud: { namespace: "books" } }, "defineCrudFeature requires crud, a CRUD contract from defineCrudContract."],
+    [{ crud: base.crud }, "defineCrudFeature requires surface."],
+    [{ ...base, surface: "  " }, "defineCrudFeature requires surface."],
+    [{ ...base, crud: createBookResource({ apiAccess: "private" }) }, 'defineCrudFeature crud apiAccess must be "authenticated" or "public".'],
+    [{ ...base, scope: [] }, "defineCrudFeature scope must be an object."],
+    [{ ...base, scope: null }, "defineCrudFeature scope must be an object."],
+    [{ ...base, requires: [] }, "defineCrudFeature requires must be an object."],
+    [{ ...base, ownerRepository: 7 }, "defineCrudFeature ownerRepository must be the capability of the table owner's repository."],
+    [{ ...base, owns: {} }, "defineCrudFeature owns must be an array of table resources or { resource, ...extras } entries."],
+    [{ ...base, operations: [] }, "defineCrudFeature operations must be a non-empty array."],
+    [{ ...base, operations: "list" }, "defineCrudFeature operations must be a non-empty array."],
+    [{ ...base, operationInputs: [] }, "defineCrudFeature operationInputs must be an object."],
+    [{ ...base, operationInputs: null }, "defineCrudFeature operationInputs must be an object."],
+    [{ ...base, actions: [] }, "defineCrudFeature actions must be an object."],
+    [{ ...base, actions: null }, "defineCrudFeature actions must be an object."],
+    [{ ...base, operationLifecycle: [] }, "CRUD operationLifecycle must be an object."],
+    [{ ...base, operationLifecycle: { update: null } }, "CRUD operationLifecycle.update must be an object."],
+    [{ ...base, operationLifecycle: { update: { before: "audit" } } }, "CRUD operationLifecycle.update.before must be a function."]
+  ]) {
+    assert.throws(() => defineCrudFeature(options), { name: "TypeError", message }, JSON.stringify(options));
+  }
+});
+
+test("a CRUD custom action named after an operation, or without execute() or an input schema, is refused", () => {
+  const actionsWith = (actions) => createCrudJsonApiActions(crudJsonApiActionOptions({
+    namespace: "books",
+    resource: createBookResource(),
+    service: {},
+    surface: "app",
+    permissionForOperation: () => ({ require: "authenticated" }),
+    operations: [],
+    actions
+  }));
+  const input = schemaDefinition({});
+  for (const [actions, message] of [
+    [{ list: { input, execute: () => null } }, 'CRUD custom action name "list" is reserved.'],
+    [{ archive: null }, 'CRUD custom action "archive" must be an object.'],
+    [{ archive: { input } }, 'CRUD custom action "archive" requires execute().'],
+    [{ archive: { execute: () => null } }, 'CRUD custom action "archive" requires an input schema.'],
+    [{ archive: { input: [], execute: () => null } }, 'CRUD custom action "archive" requires an input schema.']
+  ]) {
+    assert.throws(() => actionsWith(actions), { name: "TypeError", message }, Object.keys(actions)[0]);
+  }
+});
+
+test("a CRUD custom action route is refused for an unsupported method, a relative path, a missing contract, an input that is no function or an invalid status", () => {
+  const routesWith = (route) => createCrudJsonApiRoutes(crudJsonApiRouteOptions({
+    namespace: "books",
+    resource: createBookResource(),
+    relativePath: "/books",
+    surface: "app",
+    ownershipFilter: "user",
+    access: "authenticated",
+    actions: { archive: { input: schemaDefinition({}), execute: () => null, route } }
+  }));
+  const route = { method: "POST", path: "/:recordId/archive", contract: {} };
+  for (const [overrides, message] of [
+    [{ method: "TRACE" }, 'CRUD custom action "archive" route.method is unsupported.'],
+    [{ path: ":recordId/archive" }, 'CRUD custom action "archive" route.path must start with "/".'],
+    [{ path: "" }, 'CRUD custom action "archive" route.path must start with "/".'],
+    [{ contract: null }, 'CRUD custom action "archive" route.contract must be an object.'],
+    [{ contract: [] }, 'CRUD custom action "archive" route.contract must be an object.'],
+    [{ input: "body" }, 'CRUD custom action "archive" route.input must be a function.'],
+    [{ statusCode: 99 }, 'CRUD custom action "archive" route.statusCode must be a valid HTTP status.'],
+    [{ statusCode: 600 }, 'CRUD custom action "archive" route.statusCode must be a valid HTTP status.'],
+    [{ statusCode: 201.5 }, 'CRUD custom action "archive" route.statusCode must be a valid HTTP status.']
+  ]) {
+    assert.throws(() => routesWith({ ...route, ...overrides }), { name: "TypeError", message }, JSON.stringify(overrides));
+  }
+  assert.throws(() => routesWith([]), { name: "TypeError", message: 'CRUD custom action "archive" route must be an object.' });
+});
+
+test("a CRUD custom route answering 204 sends no body, and a scope input or route input that is no object is refused", async () => {
+  const routes = createCrudJsonApiRoutes(crudJsonApiRouteOptions({
+    namespace: "books",
+    resource: createBookResource(),
+    relativePath: "/books",
+    surface: "app",
+    ownershipFilter: "user",
+    access: "authenticated",
+    operations: ["list"],
+    scopeInput: (request) => request.scope,
+    actions: {
+      archive: {
+        input: schemaDefinition({}),
+        execute: () => null,
+        route: { method: "POST", path: "/:recordId/archive", contract: {}, statusCode: 204 }
+      },
+      pin: {
+        input: schemaDefinition({}),
+        execute: () => null,
+        route: { method: "POST", path: "/:recordId/pin", contract: {}, input: (request) => request.pinInput }
+      }
+    }
+  }));
+  const byPath = Object.fromEntries(routes.map((route) => [route.path, route]));
+  const reply = () => ({
+    sent: [],
+    code(statusCode) { this.statusCode = statusCode; return this; },
+    send(...payload) { this.sent.push(payload); return this; }
+  });
+  const executeAction = () => ({ archived: true });
+
+  const archived = reply();
+  await byPath["/api/books/:recordId/archive"].handler({ scope: {}, input: { params: { recordId: "4" } }, executeAction }, archived);
+  assert.equal(archived.statusCode, 204);
+  assert.deepEqual(archived.sent, [[]]);
+
+  for (const scope of [null, [], "w1"]) {
+    await assert.rejects(
+      byPath["/api/books/:recordId/archive"].handler({ scope, input: { params: { recordId: "4" } }, executeAction }, reply()),
+      { name: "TypeError", message: "CRUD scopeInput must return an object." },
+      JSON.stringify(scope)
+    );
+  }
+  for (const pinInput of [null, [], "4"]) {
+    await assert.rejects(
+      byPath["/api/books/:recordId/pin"].handler({ scope: {}, pinInput, input: { params: { recordId: "4" } }, executeAction }, reply()),
+      { name: "TypeError", message: "CRUD custom action route.input() must return an object." },
+      JSON.stringify(pinInput)
+    );
+  }
 });

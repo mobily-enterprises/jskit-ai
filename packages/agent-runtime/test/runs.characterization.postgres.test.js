@@ -93,6 +93,8 @@ test("takeOverStalled answers whole rows, at most `count`, of stale runs with st
   assert.deepEqual(all.find((run) => run.conversation_id === "12").steps, []);
   assert.deepEqual(all.find((run) => run.conversation_id === "10").steps, steps);
   assert.deepEqual(all.find((run) => run.conversation_id === "10").input, { human: true });
+  assert.equal(await runs.claim(13), true, "a stale run without steps is claimed afresh, not taken over");
+  assert.equal(await runs.claim(14), false, "a beating run stays its server's");
 });
 
 test("the staleness limit is the runs' own", { skip: OTHER_DATABASE }, async (context) => {
@@ -122,8 +124,16 @@ test("resumable(query) narrows takeOverStalled and the resumer with the store's 
   // Callers narrow with Knex query-builder methods today (whereRaw on the jsonb input).
   const resumable = (query) => query.whereRaw("input->>'human' = 'false'");
   const resumed = [];
-  const resumer = startResumer({ runs, resumable, resume: async (run) => resumed.push(run.conversation_id) });
-  for (let tries = 0; tries < 40 && !resumed.length; tries += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+  const firstResume = Promise.withResolvers();
+  const resumer = startResumer({ runs, resumable, resume: async (run) => {
+    resumed.push(run.conversation_id);
+    firstResume.resolve();
+  } });
+  // A cap that only a hang reaches.
+  let cap;
+  await Promise.race([firstResume.promise, new Promise((_resolve, reject) => {
+    cap = setTimeout(() => reject(new Error("the resumer took over nothing within 5 s")), 5000);
+  })]).finally(() => clearTimeout(cap));
   await resumer.drain(1000);
   assert.deepEqual(resumed, ["31"], "the resumer hands resume() the whole taken-over row");
   assert.deepEqual((await runs.takeOverStalled()).map((run) => run.conversation_id), ["30"]);

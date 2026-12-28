@@ -4,7 +4,9 @@ import test from "node:test";
 import { nextTick } from "vue";
 
 // The reads, the route and the actions stand in for http-web's, shell-web's and this package's own, so the test sets
-// the pages each list answers and sees what the invite form holds afterwards. `reads` holds each read by its suffix.
+// the pages each list answers and sees what the invite form holds afterwards. `reads` holds each read by its suffix and
+// `refreshes` each reload or refresh by its suffix; `granted` is the person's permissions, and `routeWorkspaceSlug` the
+// workspace the route names.
 const listUrl = import.meta.resolve("@jskit-ai/http-web/client/composables/useList");
 const viewUrl = import.meta.resolve("@jskit-ai/http-web/client/composables/useView");
 const accessUrl = import.meta.resolve("@jskit-ai/http-web/client/composables/useAccess");
@@ -17,10 +19,11 @@ const readSource = (kind) =>
   [
     `import { reactive } from ${JSON.stringify(vueUrl)};`,
     "export const reads = globalThis.__workspaceMembersPageReads ||= {};",
+    "export const refreshes = globalThis.__workspaceMembersPageRefreshes ||= [];",
     `export const ${kind} = ({ apiSuffix }) => (reads[apiSuffix] = reactive({`,
     "  record: null, pages: [], items: [], loadError: '', isLoading: false, isInitialLoading: false,",
     "  isRefetching: false, isFetching: false, hasMore: false, isLoadingMore: false,",
-    "  async reload() {}, async refresh() {}, async loadMore() {}",
+    "  async reload() { refreshes.push(apiSuffix); }, async refresh() { refreshes.push(apiSuffix); }, async loadMore() {}",
     "}));"
   ].join("\n");
 
@@ -29,13 +32,18 @@ const MOCKS = {
   [viewUrl]: readSource("useView"),
   [accessUrl]: [
     `import { ref } from ${JSON.stringify(vueUrl)};`,
-    "export const useAccess = () => ({ can: () => true, canAny: () => true, permissionsUnavailableError: ref('') });"
+    "export const granted = { permissions: null };",
+    "const has = (permission) => granted.permissions === null || granted.permissions.includes(permission);",
+    "export const useAccess = () => ({",
+    "  can: has, canAny: (permissions) => permissions.some(has), permissionsUnavailableError: ref('')",
+    "});"
   ].join("\n"),
   [pathsUrl]: "export const usePaths = () => ({ api: (suffix) => `/api/w/team${suffix}` });",
   [routeContextUrl]: [
     `import { ref } from ${JSON.stringify(vueUrl)};`,
+    "export const routeWorkspaceSlug = ref('team');",
     "export const useWorkspaceRouteContext = () => ({",
-    "  route: { fullPath: '/w/team/members' }, currentSurfaceId: ref('app'), workspaceSlugFromRoute: ref('team')",
+    "  route: { fullPath: '/w/team/members' }, currentSurfaceId: ref('app'), workspaceSlugFromRoute: routeWorkspaceSlug",
     "});"
   ].join("\n"),
   [actionsUrl]: [
@@ -58,7 +66,9 @@ const hooks = registerHooks({
     return nextLoad(url, context);
   }
 });
-const { reads } = await import(listUrl);
+const { reads, refreshes } = await import(listUrl);
+const { granted } = await import(accessUrl);
+const { routeWorkspaceSlug } = await import(routeContextUrl);
 const { useWorkspaceMembersPage } = await import("../src/client/composables/useWorkspaceMembersPage.js");
 hooks.deregister();
 
@@ -113,3 +123,58 @@ test("the invite form follows the default invite role until the admin chooses on
   await nextTick();
   assert.equal(forms.invite.roleSid, "member", "A chosen role that is no longer assignable falls back to the default.");
 });
+
+test("a members page whose route names no workspace says the slug is required and offers no retry", async (t) => {
+  t.after(() => {
+    routeWorkspaceSlug.value = "team";
+  });
+  routeWorkspaceSlug.value = "";
+  const page = useWorkspaceMembersPage();
+
+  assert.equal(page.loadError.value, "Workspace slug is required in the URL.");
+  assert.equal(page.canRetryLoad.value, false);
+  refreshes.length = 0;
+  await page.refreshLoad();
+  assert.deepEqual(refreshes, [], "Retry reads nothing.");
+});
+
+// What Retry reloads for each set of permissions: settings only for an inviter, roles for anyone who sees or invites
+// members, and the member and invite lists only for whoever may see members.
+const RETRY_READS = Object.freeze([
+  {
+    permissions: ["workspace.members.view"],
+    reads: ["/members", "/invites", "/roles"]
+  },
+  {
+    permissions: ["workspace.members.manage"],
+    reads: ["/members", "/invites", "/roles"]
+  },
+  {
+    permissions: ["workspace.members.invite"],
+    reads: ["/roles", "/settings"]
+  },
+  {
+    permissions: ["workspace.members.view", "workspace.members.invite"],
+    reads: ["/invites", "/members", "/roles", "/settings"]
+  },
+  {
+    permissions: [],
+    reads: []
+  }
+]);
+
+for (const { permissions, reads: expectedReads } of RETRY_READS) {
+  test(`Retry with ${JSON.stringify(permissions)} reloads ${JSON.stringify(expectedReads)}`, async (t) => {
+    t.after(() => {
+      granted.permissions = null;
+    });
+    granted.permissions = permissions;
+    const page = useWorkspaceMembersPage();
+    assert.equal(page.canRetryLoad.value, true);
+
+    refreshes.length = 0;
+    await page.refreshLoad();
+
+    assert.deepEqual([...refreshes].sort(), [...expectedReads].sort());
+  });
+}

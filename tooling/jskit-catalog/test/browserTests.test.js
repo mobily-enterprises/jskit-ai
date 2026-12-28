@@ -17,6 +17,7 @@ import { SETTINGS_VARIABLE, browserTestConfig, browserTestServerPeakBytes, brows
 import { discoverProjectManifests } from "../scripts/project-manifests.mjs";
 import { checkTestRuns } from "../scripts/testing/runs.mjs";
 import { freeConsecutivePorts } from "../../testUtils/ports.mjs";
+import { testEnvironment } from "./support/environment.js";
 
 const SERVERS = fileURLToPath(new URL("../scripts/browser-test-servers.mjs", import.meta.url));
 const TIMES_REPORTER = fileURLToPath(new URL("../scripts/browser-test-times.mjs", import.meta.url));
@@ -587,9 +588,13 @@ test("a run keeps its build lock fresh while it builds, and a waiter gives up in
 
     // A holder that is alive and touching its lock, but whose build outlasts the wait.
     const slow = Promise.withResolvers();
-    const holder = buildFrontend({ appRoot: root, run: () => slow.promise, build: "npm run build:slow", lock: { staleMs: 200 } });
-    // jskit-test: fixed-wait - lets the holder take the lock before the waiter starts
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    const building = Promise.withResolvers();
+    const holder = buildFrontend({ appRoot: root, run: () => {
+      building.resolve();
+      return slow.promise;
+    }, build: "npm run build:slow", lock: { staleMs: 200 } });
+    // The holder builds only once it holds the lock: the waiter starts then.
+    await building.promise;
     await assert.rejects(buildFrontend({ appRoot: root, run, build: "npm run build:slow", lock: { staleMs: 200, waitMs: 400 } }),
       new RegExp(`process ${process.pid}\\b.*jskit-browser-test-build\\.lock`, "u"));
     slow.resolve();
@@ -693,7 +698,7 @@ test("a local run starts one server per worker, each on its own port and with it
     };
     const child = spawn(process.execPath, [SERVERS], {
       cwd: root,
-      env: { ...process.env, [SETTINGS_VARIABLE]: JSON.stringify(settings) },
+      env: testEnvironment({ [SETTINGS_VARIABLE]: JSON.stringify(settings) }),
       stdio: ["ignore", "pipe", "pipe"]
     });
     try {
@@ -764,7 +769,7 @@ function launchServers(root, basePort, workers, stdin = "ignore", more = {}) {
   };
   const child = spawn(process.execPath, [SERVERS], {
     cwd: root,
-    env: { ...process.env, [SETTINGS_VARIABLE]: JSON.stringify(settings) },
+    env: testEnvironment({ [SETTINGS_VARIABLE]: JSON.stringify(settings) }),
     stdio: [stdin, "pipe", "pipe"],
     detached: true
   });
@@ -892,7 +897,7 @@ export default browserTestConfig({ server: "node ./server.mjs", build: "node ./b
 /** `jskit browser-test-server` with these arguments and environment in `root`, in its own process group. */
 function serveTarget(root, args, env = {}) {
   const child = spawn(process.execPath, [JSKIT, "browser-test-server", ...args], {
-    cwd: root, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"], detached: true
+    cwd: root, env: testEnvironment(env), stdio: ["ignore", "pipe", "pipe"], detached: true
   });
   const target = { child, output: "", errors: "" };
   child.stdout.on("data", (chunk) => { target.output += chunk; });
@@ -1106,12 +1111,7 @@ async function proxyTo(port) {
 async function managedSuite(root, env) {
   // The suite gets the host's settings in `env` alone: a runner's own, such as a test host's lane port in PLAYWRIGHT_PORT,
   // are not this host's.
-  const environment = { ...process.env };
-  for (const name of ["NODE_TEST_CONTEXT", "PLAYWRIGHT_WORKERS", "TEST_PARALLEL_INDEX", "PLAYWRIGHT_STORAGE_STATE", "PLAYWRIGHT_PORT",
-    "PLAYWRIGHT_BASE_URL", "PLAYWRIGHT_WORKER_TARGETS"]) {
-    delete environment[name];
-  }
-  Object.assign(environment, env);
+  const environment = testEnvironment(env);
   const child = spawn(process.execPath, [path.join(PLAYWRIGHT, "cli.js"), "test"], {
     cwd: root, env: environment, stdio: ["ignore", "pipe", "pipe"], detached: true
   });

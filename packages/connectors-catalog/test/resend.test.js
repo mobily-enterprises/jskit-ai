@@ -56,7 +56,7 @@ test("Resend connection checks do not send; explicit delivery keeps the applicat
   const { idempotencyKey, ...body } = input;
   assert.deepEqual(JSON.parse(sent.init.body), body);
   await assert.rejects(service.invoke({ context: { ...context, applicationId: "other-app" },
-    integrationId: "mail", operation: "emails.send", input }));
+    integrationId: "mail", operation: "emails.send", input }), { code: "connector_reconnect_required" });
   assert.equal(requests.length, 2);
 });
 
@@ -65,11 +65,11 @@ test("Resend rejects incomplete sending inputs and does not retry an uncertain d
   for (const invalid of [{ ...input, idempotencyKey: "" }, { ...input, to: [] },
     { ...input, to: Array(51).fill("person@example.com") }, { ...input, to: ["not-an-email"] },
     { ...input, subject: "subject\r\ninjected" }, { ...input, text: "" }]) {
-    await assert.rejects(service.invoke({ context, integrationId: "mail", operation: "emails.send", input: invalid }));
+    await assert.rejects(service.invoke({ context, integrationId: "mail", operation: "emails.send", input: invalid }), { code: "connector_input_invalid" }, JSON.stringify(invalid));
   }
   assert.equal(requests.length, 1);
   state.fail = true;
-  await assert.rejects(service.invoke({ context, integrationId: "mail", operation: "emails.send", input }));
+  await assert.rejects(service.invoke({ context, integrationId: "mail", operation: "emails.send", input }), { code: "connector_provider_failed" });
   assert.equal(requests.length, 2);
 });
 
@@ -158,11 +158,11 @@ test("Resend marketing journey preserves subscription, drafts and explicitly aut
   for (const [operation, values] of [["contacts.create", { email: "person@example.com" }], ["contacts.get", { id: "../other" }], ["contacts.create", { ...contact, segments: Array(101).fill({ id: "segment1" }) }], ["contacts.create", { ...contact, segments: [{ id: "../x" }] }], ["contacts.create", { ...contact, segments: [{}] }], ["contacts.create", { ...contact, segments: [{ id: "segment1", evil: 1 }] }], ["broadcasts.create", { ...draft, send: true }], ["broadcasts.create", { ...draft, html: "No unsubscribe" }], ["broadcasts.create", { ...draft, subject: "Injected\r\nheader" }]])
     await assert.rejects(invoke(operation, values), { code: "connector_input_invalid" });
   assert.equal(requests.length, count);
-  for (const status of [403, 429, 500]) {
+  for (const [status, code] of [[403, "connector_permission_denied"], [429, "connector_rate_limited"], [500, "connector_provider_failed"]]) {
     state.status = status; const before = requests.length;
-    await assert.rejects(invoke("broadcasts.send", { id: "broadcast1" }));
+    await assert.rejects(invoke("broadcasts.send", { id: "broadcast1" }), { code });
     assert.equal(requests.length, before + 1);
   }
   state.status = 200; state.response = {};
-  await assert.rejects(invoke("broadcasts.get", { id: "broadcast1" }));
+  await assert.rejects(invoke("broadcasts.get", { id: "broadcast1" }), { code: "connector_response_invalid" });
 });

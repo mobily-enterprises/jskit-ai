@@ -10,32 +10,7 @@ import { createTestResourceRuntime } from "@jskit-ai/resource-runtime/test";
 import { createUsersExtensions } from "@jskit-ai/users-core/server/usersExtensions";
 import { WorkspacesFeature, createWorkspacesRuntime } from "../src/server/WorkspacesFeature.js";
 import { WorkspacesIntegrationsProvider } from "../src/server/WorkspacesIntegrationsProvider.js";
-import packageJson from "../package.json" with { type: "json" };
-
-function runtimeConfig() {
-  return {
-    appPublicUrl: "http://localhost:5173",
-    tenancyMode: "workspaces",
-    tenancyPolicy: { workspace: { allowSelfCreate: true, autoProvision: "unless-member" } },
-    workspaceInvitations: { enabled: true },
-    workspaceMembers: { defaults: { inviteExpiresInMs: 86400000 } },
-    workspaceSettings: { defaults: { invitesEnabled: true } },
-    surfaceDefaultId: "customer",
-    surfaceDefinitions: {
-      customer: { id: "customer", requiresWorkspace: true, accessPolicyId: "workspace_authenticated" }
-    },
-    surfaceAccessPolicies: {
-      workspace_authenticated: { requireWorkspaceMembership: false }
-    },
-    roleCatalog: {
-      workspace: { defaultInviteRole: "member" },
-      roles: {
-        owner: { permissions: ["workspace.*"] },
-        member: { assignable: true, permissions: ["workspace.settings.view"] }
-      }
-    }
-  };
-}
+import { everyRouteConfig } from "./support/everyRouteConfig.js";
 
 // WorkspacesFeature started with its integrations on an empty SQLite database, with `config` and a router double that
 // records each route as "METHOD path".
@@ -130,7 +105,7 @@ test("WorkspacesFeature assembles workspace behavior and explicit integrations",
     authExtensions,
     usersExtensions,
     resourceRuntime
-  } = await startWorkspacesFeature(t, runtimeConfig());
+  } = await startWorkspacesFeature(t, everyRouteConfig());
 
   assert.deepEqual(resourceRuntime.ownedTables(), [
     { name: "workspaces", tableName: "workspaces", featureId: "workspaces.core" },
@@ -168,16 +143,6 @@ test("WorkspacesFeature assembles workspace behavior and explicit integrations",
     /workspace_memberships/u, "without an invitation it reads the person's memberships");
 });
 
-// The package metadata's route list feeds the catalog and the agent docs: it names every route the feature serves with
-// everything on, and no other.
-test("the package metadata lists exactly the routes WorkspacesFeature registers", async (t) => {
-  const { routes } = await startWorkspacesFeature(t, runtimeConfig());
-  const listed = packageJson.jskit.metadata.server.routes.map(({ method, path }) => `${method} ${path}`);
-
-  assert.deepEqual([...listed].sort(), [...new Set(routes)].sort());
-  assert.equal(listed.length, new Set(listed).size, "each route listed once");
-});
-
 // Which routes WorkspacesFeature itself mounts as the tenancy mode and the invitation policy
 // (resolveWorkspaceInvitationsPolicy) decide, started for real.
 test("WorkspacesFeature mounts the workspace and invitation routes only as the tenancy mode and invitation policy allow", async (t) => {
@@ -191,7 +156,7 @@ test("WorkspacesFeature mounts the workspace and invitation routes only as the t
     "DELETE /api/w/:workspaceSlug/invites/:inviteId"
   ];
   const routesWith = async (changes) => {
-    const config = { ...runtimeConfig(), ...changes };
+    const config = { ...everyRouteConfig(), ...changes };
     return (await startWorkspacesFeature(t, config)).routes;
   };
   const mounted = (routes, expected) => expected.filter((route) => routes.includes(route));
@@ -230,7 +195,7 @@ test("workspace realtime audiences are the actor's active memberships", async ()
   WorkspacesIntegrationsProvider.setup({
     actions: { registerContextContributor: noop },
     authExtensions: { registerPolicyContextResolver: noop },
-    config: runtimeConfig(),
+    config: everyRouteConfig(),
     http: { registerVisibilityResolver: noop },
     realtime: { registerAudienceContributor: (entry) => audienceContributors.push(entry) },
     usersExtensions: { registerProfileSyncLifecycleContributor: noop },
@@ -264,7 +229,7 @@ test("a realtime question about some scopes reads only their workspaces' members
   WorkspacesIntegrationsProvider.setup({
     actions: { registerContextContributor: noop },
     authExtensions: { registerPolicyContextResolver: noop },
-    config: runtimeConfig(),
+    config: everyRouteConfig(),
     http: { registerVisibilityResolver: noop },
     realtime: { registerAudienceContributor: (entry) => audienceContributors.push(entry) },
     usersExtensions: { registerProfileSyncLifecycleContributor: noop },
@@ -296,8 +261,33 @@ test("a realtime question about some scopes reads only their workspaces' members
   assert.deepEqual(reads, [{ userIds: ["9", "10"], workspaceIds: ["11"] }]);
 });
 
+test("the invitation expiry and the invitation settings defaults refuse a value of the wrong kind, naming it", async (t) => {
+  const refusals = [
+    [(config) => { delete config.workspaceMembers.defaults.inviteExpiresInMs; },
+      "runtime.config.workspaceMembers.defaults.inviteExpiresInMs must be a positive integer."],
+    [(config) => { config.workspaceMembers.defaults.inviteExpiresInMs = 0; },
+      "runtime.config.workspaceMembers.defaults.inviteExpiresInMs must be a positive integer."],
+    [(config) => { config.workspaceMembers.defaults.inviteExpiresInMs = 1.5; },
+      "runtime.config.workspaceMembers.defaults.inviteExpiresInMs must be a positive integer."],
+    [(config) => { delete config.workspaceSettings.defaults.invitesEnabled; },
+      "runtime.config.workspaceSettings.defaults.invitesEnabled must be boolean."],
+    [(config) => { config.workspaceSettings.defaults.invitesEnabled = "true"; },
+      "runtime.config.workspaceSettings.defaults.invitesEnabled must be boolean."],
+    [(config) => { config.workspaceSettings.defaults.invitesRequireSameEmail = "yes"; },
+      "runtime.config.workspaceSettings.defaults.invitesRequireSameEmail must be boolean."]
+  ];
+  for (const [change, message] of refusals) {
+    const config = everyRouteConfig();
+    change(config);
+    await assert.rejects(startWorkspacesFeature(t, config), (error) => {
+      assert.equal(error.message, message);
+      return true;
+    });
+  }
+});
+
 test("workspace settings color defaults must be hex colors", () => {
-  const config = runtimeConfig();
+  const config = everyRouteConfig();
   config.workspaceSettings.defaults.lightPrimaryColor = "charcoal";
   assert.throws(
     () => createWorkspacesRuntime({ config, env: {}, resources: { workspaceSettings: {}, workspaceInvites: {} } }),

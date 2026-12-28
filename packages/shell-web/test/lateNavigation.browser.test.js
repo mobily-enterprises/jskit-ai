@@ -11,7 +11,6 @@ import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 // session's permissions after it opens; each case holds that response, so they arrive late on purpose, records where
 // each target is first seen, lets the response go, clicks at once where the target was first seen, and checks that
 // nothing moved once seen and that the click reached the target.
-test.describe.configure({ timeout: 90_000 });
 const options = { tag: "@shell-web-browser-integration" };
 const diagnostic = (text) => test.info().attach("diagnostic", { body: text, contentType: "application/json" });
 const FIXTURE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../fixtures/adaptive-shell");

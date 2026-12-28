@@ -191,7 +191,9 @@ test("a workspace_user table's CRUD routes reach the signed-in member's own rows
     assert.equal(created.statusCode, 201, `${table}: ${created.body}`);
     assert.equal(String(created.json().data.attributes.userId), String(member.id), table);
     const forged = await call(member, "POST", table, { device: "forged", userId: owner.id });
-    assert.ok(forged.statusCode >= 400 && forged.statusCode < 500, `${table} create for another member: ${forged.statusCode} ${forged.body}`);
+    assert.equal(forged.statusCode, 422, `${table} create for another member: ${forged.body}`);
+    assert.deepEqual(forged.json().errors.map(({ code, title }) => [code, title]),
+      [["REST_API_VALIDATION", "Scoped field 'userId' must match the resolved autofilter value"]], `${table}: ${forged.body}`);
     assert.deepEqual(await stored(), [...before, [String(member.id), "member's tablet"]], `${table}: only the member's own create is stored`);
 
     // A member changes and deletes their own row.

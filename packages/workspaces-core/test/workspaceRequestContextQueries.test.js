@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { after, before, test } from "node:test";
 import Fastify from "fastify";
 import { normalizeAuthActor } from "@jskit-ai/auth-core/server/authActor";
 import { AuthExtensionsProvider } from "@jskit-ai/auth-core/server/providers/AuthExtensionsProvider";
@@ -295,8 +295,19 @@ const CONTEXT_READS = Object.freeze({
 });
 const reading = (queries, read) => queries.filter((sql) => CONTEXT_READS[read].test(sql));
 
+// The app, started and seeded once for the file and shared read-only: every test only reads (the role context's test
+// checks that nothing is written).
+let shared;
+const cleanups = [];
+before(async () => {
+  shared = await issuesApp({ after: (cleanup) => cleanups.push(cleanup) });
+});
+after(async () => {
+  for (const cleanup of cleanups.reverse()) await cleanup();
+});
+
 test("a workspace CRUD list request resolves its workspace, membership and settings once", async (t) => {
-  const { list, owner, member } = await issuesApp(t);
+  const { list, owner, member } = shared;
 
   for (const user of [owner, member]) {
     const { response, queries } = await list(user);
@@ -313,27 +324,28 @@ test("a workspace CRUD list request resolves its workspace, membership and setti
   }
 });
 
-test("a workspace CRUD list request refuses as strictly as before", async (t) => {
-  const { list, guest, outsider, owner } = await issuesApp(t);
+test("a workspace CRUD list request refuses as strictly as before", async () => {
+  const { list, guest, outsider, owner } = shared;
 
+  // Each refusal, its status and code, and how many times it reads the workspace: none before the session is known.
   const refusals = [
-    ["signed out", await list(null), 401, "auth.session.required"],
-    ["not a member", await list(outsider), 404, "workspaces.workspace.notFound"],
-    ["a member without crud.issues.list", await list(guest), 403, "ACTION_PERMISSION_DENIED"],
-    ["an unknown workspace", await list(owner, "no-such-workspace"), 404, "workspaces.workspace.notFound"]
+    ["signed out", await list(null), 401, "auth.session.required", 0],
+    ["not a member", await list(outsider), 404, "workspaces.workspace.notFound", 1],
+    ["a member without crud.issues.list", await list(guest), 403, "ACTION_PERMISSION_DENIED", 1],
+    ["an unknown workspace", await list(owner, "no-such-workspace"), 404, "workspaces.workspace.notFound", 1]
   ];
-  for (const [label, { response, queries }, statusCode, code] of refusals) {
+  for (const [label, { response, queries }, statusCode, code, workspaceReads] of refusals) {
     assert.equal(response.statusCode, statusCode, `${label}: ${response.body}`);
-    assert.equal(response.body.includes(code), true, `${label}: ${response.body}`);
+    assert.deepEqual(response.json().errors.map((error) => error.code), [code], `${label}: ${response.body}`);
     assert.equal(reading(queries, "issues").length, 0, `${label} reads no issue: ${queries.join("\n")}`);
-    assert.ok(reading(queries, "workspace").length <= 1, `${label} reads the workspace at most once: ${queries.join("\n")}`);
+    assert.equal(reading(queries, "workspace").length, workspaceReads, `${label}: ${queries.join("\n")}`);
   }
 });
 
 // Someone outside a workspace learns nothing of it: every workspace route and the bootstrap answer its slug exactly as
 // they answer a slug no workspace has, so they can't tell an existing workspace from a typo.
-test("a workspace the person isn't in is answered exactly as one that doesn't exist", async (t) => {
-  const { list, notice, context, bootstrapFor, outsider, workspace } = await issuesApp(t);
+test("a workspace the person isn't in is answered exactly as one that doesn't exist", async () => {
+  const { list, notice, context, bootstrapFor, outsider, workspace } = shared;
   const unknown = "no-such-workspace";
 
   for (const [label, read] of [["a CRUD list", list], ["an optional-context route", notice], ["a member's route", context]]) {
@@ -350,7 +362,7 @@ test("a workspace the person isn't in is answered exactly as one that doesn't ex
 });
 
 test("a route whose auth policy and action context differ in requiring membership reads the context once", async (t) => {
-  const { notice, owner, member, outsider, workspace } = await issuesApp(t);
+  const { notice, owner, member, outsider, workspace } = shared;
 
   for (const [user, roleSid] of [[owner, "owner"], [member, "member"]]) {
     const { response, queries } = await notice(user);
@@ -367,12 +379,12 @@ test("a route whose auth policy and action context differ in requiring membershi
   // The shared read still refuses a non-member where membership is required.
   const { response, queries } = await notice(outsider);
   assert.equal(response.statusCode, 404, response.body);
-  assert.equal(response.body.includes("workspaces.workspace.notFound"), true, response.body);
+  assert.equal(response.json().code, "workspaces.workspace.notFound", response.body);
   assert.equal(reading(queries, "workspace").length, 1, queries.join("\n"));
 });
 
-test("a member context runs an action in the context the member's own request runs it in", async (t) => {
-  const { context, runAsMember, owner, member, guest } = await issuesApp(t);
+test("a member context runs an action in the context the member's own request runs it in", async () => {
+  const { context, runAsMember, owner, member, guest } = shared;
 
   for (const [user, roleSid] of [[owner, "owner"], [member, "member"], [guest, "guest"]]) {
     const { response } = await context(user);
@@ -387,8 +399,8 @@ test("a member context runs an action in the context the member's own request ru
   }
 });
 
-test("a member context lists the member's workspace's rows as the member's request does, and is refused where the request is", async (t) => {
-  const { list, runAsMember, owner, member, guest } = await issuesApp(t);
+test("a member context lists the member's workspace's rows as the member's request does, and is refused where the request is", async () => {
+  const { list, runAsMember, owner, member, guest } = shared;
 
   for (const user of [owner, member]) {
     const { response } = await list(user);
@@ -402,12 +414,12 @@ test("a member context lists the member's workspace's rows as the member's reque
 
   const { response } = await list(guest);
   assert.equal(response.statusCode, 403, response.body);
-  assert.equal(response.body.includes("ACTION_PERMISSION_DENIED"), true, response.body);
+  assert.deepEqual(response.json().errors.map((error) => error.code), ["ACTION_PERMISSION_DENIED"], response.body);
   await assert.rejects(runAsMember(guest, "crud.issues.list"), (error) => error.status === 403 && error.code === "ACTION_PERMISSION_DENIED");
 });
 
-test("a role context runs an action as a member in that role would, for a user who is no member or a member in another role, and writes nothing", async (t) => {
-  const { context, list, runInRole, member, guest, outsider } = await issuesApp(t);
+test("a role context runs an action as a member in that role would, for a user who is no member or a member in another role, and writes nothing", async () => {
+  const { context, list, runInRole, member, guest, outsider } = shared;
 
   // The action sees what a member in that role sees at their own request, with an unsaved membership.
   const request = (await context(member)).response.json();

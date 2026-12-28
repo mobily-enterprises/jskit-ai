@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createConversationRuntime, createMemoryConversationStorage, createFileConversationStorage, normalizeConversationConfiguration } from "../src/server/conversation/index.js";
-import { validateConversationConfiguration } from "../src/server/conversation/configuration.js";
+import { validateConnectionModel, validateConversationConfiguration } from "../src/server/conversation/configuration.js";
 
 test("configuration shorthand retains native login, explicit connection defaults and JSON-stable optional fields", () => {
   const input = Object.freeze({ systemPrompt: "Answer briefly.", integrationId: undefined,
@@ -198,4 +198,12 @@ test("file-backed OpenCode selections keep compatible bindings and reserve a fre
   assert.deepEqual(await f.storage.read("open-code", tx => tx.readMetadata()), saved);
   await assert.rejects(reopened.select({ ...selection, configuration: { ...selection.configuration, integrationId: "different" } }),
     { code: "conversation_replacement_operation_conflict" });
+});
+
+test("a configured model must be the authorized connection's model", () => {
+  const connection = { model: "gpt-5" };
+  assert.throws(() => validateConnectionModel({ systemPrompt: "Answer.", model: "gpt-4o" }, connection),
+    { message: "The configured model differs from the authorized connection's model." });
+  assert.doesNotThrow(() => validateConnectionModel({ systemPrompt: "Answer.", model: "gpt-5" }, connection));
+  assert.doesNotThrow(() => validateConnectionModel({ systemPrompt: "Answer." }, connection), "no configured model takes the connection's");
 });

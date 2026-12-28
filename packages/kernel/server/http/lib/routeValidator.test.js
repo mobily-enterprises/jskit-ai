@@ -123,27 +123,11 @@ test("compileRouteValidator compiles body/query/params and maps query schema to 
   }), {
     name: "Acme"
   });
-});
-
-test("compileRouteValidator accepts json-rest-schema definitions", () => {
-  const querySchema = createSchema({
-    search: {
-      type: "string",
-      required: false,
-      minLength: 1
-    }
+  // A body that names a mode other than the default patch gets that mode's transport schema.
+  assert.notDeepEqual(toFastifySchema(bodySchema, "replace"), toFastifySchema(bodySchema, "patch"));
+  assert.deepEqual(compileRouteValidator({ body: { schema: bodySchema, mode: "replace" } }).schema, {
+    body: toFastifySchema(bodySchema, "replace")
   });
-
-  const compiled = compileRouteValidator({
-    query: {
-      schema: querySchema
-    }
-  });
-
-  assert.deepEqual(compiled.schema, {
-    querystring: toFastifySchema(querySchema, "patch")
-  });
-  assert.equal(typeof compiled.input.query, "function");
 });
 
 test("compileRouteValidator creates request.input transforms for schema-only params and query", () => {
@@ -217,27 +201,6 @@ test("compileRouteValidator accepts response schema definitions and extracts onl
     }
   });
   assert.equal(Object.hasOwn(compiled, "output"), false);
-});
-
-test("compileRouteValidator turns json-rest-schema validators into transport schema plus input normalization", () => {
-  const bodySchema = createMockJsonRestSchema();
-  const compiled = compileRouteValidator({
-    body: {
-      schema: bodySchema,
-      mode: "patch"
-    }
-  });
-
-  assert.deepEqual(compiled.schema, {
-    body: toFastifySchema(bodySchema, "patch")
-  });
-
-  const normalized = compiled.input.body({
-    name: "  Acme  "
-  });
-  assert.deepEqual(normalized, {
-    name: "Acme"
-  });
 });
 
 test("compileRouteValidator surfaces shared schema validation errors with HTTP 400 metadata", () => {
@@ -542,6 +505,29 @@ test("HttpRouter.register rejects invalid transport definitions and output trans
     ),
     /output must be a function/
   );
+});
+
+test("HttpRouter.register refuses a relative path, a middleware entry that is no function and a non-boolean internal", () => {
+  const router = createRouter();
+  const handler = async () => {};
+
+  assert.throws(() => router.get("contacts", handler), {
+    name: "RouteDefinitionError",
+    message: "Route path must start with '/': contacts"
+  });
+  assert.throws(() => router.get("", handler), {
+    name: "RouteDefinitionError",
+    message: "Route path must start with '/': <empty>"
+  });
+  assert.throws(() => router.get("/contacts", { middleware: [handler, "audit"] }, handler), {
+    name: "RouteDefinitionError",
+    message: "Route GET /contacts middleware entries must be functions."
+  });
+  assert.throws(() => router.post("/contacts", { internal: "yes" }, handler), {
+    name: "RouteDefinitionError",
+    message: "Route POST /contacts internal must be a boolean."
+  });
+  assert.equal(router.list().length, 0);
 });
 
 test("compileRouteValidator strips json-rest transport metadata before Fastify handoff", () => {

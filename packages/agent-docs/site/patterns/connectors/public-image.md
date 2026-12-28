@@ -76,11 +76,12 @@ product needs to retain or redistribute provider assets.
 
 ## Verification
 
-Library tests cover key and domain validation, option bounds and fixed-origin
-URL construction. Browser fixtures exercise simulated image success and error.
-Source-pattern tests use a supplied resolver and reject a different provider
-slot. Editor tests verify reference-only source, field errors and reload.
-These checks need neither live credentials nor generated sample applications.
+`test/logo-dev.test.js` covers key and domain validation, option bounds,
+fixed-origin URL construction, the shared source configuration and its field
+errors, and the source pattern, which uses a supplied resolver and rejects a
+different provider slot. No test loads the image in a browser, so the
+application tests its own image success and error states. These checks need
+neither live credentials nor generated sample applications.
 
 ## Avoid
 

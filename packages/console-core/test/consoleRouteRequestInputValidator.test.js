@@ -60,8 +60,8 @@ test("console-core boot mounts console routes", async () => {
   const getRoute = findRoute(routes, { method: "GET", path: "/api/console/settings" });
   const patchRoute = findRoute(routes, { method: "PATCH", path: "/api/console/settings" });
 
-  assert.equal(getRoute?.path, "/api/console/settings");
-  assert.equal(patchRoute?.path, "/api/console/settings");
+  assert.equal(getRoute?.actionId, "console.settings.read");
+  assert.equal(patchRoute?.actionId, "console.settings.update");
   assert.equal(getRoute?.transport?.kind, "jsonapi-resource");
   assert.equal(patchRoute?.transport?.kind, "jsonapi-resource");
   assert.equal(getRoute?.responses?.[200]?.transportSchema?.required?.[0], "data");

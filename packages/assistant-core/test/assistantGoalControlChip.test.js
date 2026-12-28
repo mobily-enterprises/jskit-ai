@@ -75,12 +75,14 @@ test("a paused, blocked or waiting goal's chip says so and shows no running cloc
   }
 });
 
-test("an active goal looks running, with its clock counting on from its running time, only while its conversation works on it", async () => {
+test("an active goal looks running, with its clock counting on from its running time, only while its conversation works on it", async t => {
   const control = await importControl();
+  // The clock reads exactly ten minutes after the sample, however long the compile took.
+  t.mock.timers.enable({ apis: ["Date"], now: worked.sampledAt + 10 * 60 * 1000 });
   const goal = { objective: "Finish every check", status: "active", createdAt: startedTwoHoursAgo, ...worked };
   const running = await render(control, goal, { working: true });
   assert.equal(running.label, "jskit.assistant.goal.goal");
-  assert.match(running.chip, /<span class="assistant-goal__elapsed" aria-hidden="true">2:10:0\d<\/span>/u);
+  assert.match(running.chip, /<span class="assistant-goal__elapsed" aria-hidden="true">2:10:00<\/span>/u);
   assert.match(running.chip, /assistant-goal__light--running/u);
   assert.match(running.panel, /role="status"[^>]*>jskit\.assistant\.goal\.running</u);
   // Between turns, or after a restart before its continuation starts, nothing
@@ -207,4 +209,20 @@ test("every goal chip label is a few words, while the details explain a stop in 
   const credit = await render(control, { ...goal, status: "usageLimited", outOfCredit: true }, { pauseBlocked: true });
   assert.equal(credit.label, "Goal paused: no credit");
   assert.match(credit.panel, /The AI account is out of credit\. The goal does not continue by itself: top up or switch AI account, then choose Resume goal\./u);
+  // A stopped goal's details: their status says what the chip says, a reached budget shows the goal's objective and a
+  // block its reason.
+  for (const [value, state, explained] of [
+    [{ ...goal, status: "usageLimited" }, { pauseBlocked: true }, /The AI account reached its usage limit\. The goal does not continue by itself/u],
+    [{ ...goal, status: "budgetLimited" }, {}, /<p[^>]*>(Finish every check\. )+<\/p>/u],
+    [{ ...goal, status: "blocked", reason: "An explanation of the blocker." }, {}, /<p[^>]*>An explanation of the blocker\.<\/p>/u]
+  ]) {
+    const { label, panel } = await render(control, value, state);
+    assert.match(panel, new RegExp(`role="status"[^>]*>${label.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}<`, "u"), `${value.status}: the details' status`);
+    assert.match(panel, explained, `${value.status}: the details' explanation`);
+  }
+  for (const [value, state] of [[{ ...goal, status: "usageLimited", resetsAt: reset }, { pauseBlocked: true }],
+    [{ ...goal, status: "usageLimited", outOfCredit: true }, { pauseBlocked: true }]]) {
+    const { label, panel } = await render(control, value, state);
+    assert.match(panel, new RegExp(`role="status"[^>]*>${label}<`, "u"), `${label}: the details' status`);
+  }
 });

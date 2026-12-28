@@ -50,8 +50,9 @@ host per worker serves as an app's servers serve the app (`genesis/stack.md`'s
 worker count. Where a host provides a managed
 browser runner, such as Vibe64's, give it the script (`test:browser`) instead
 of starting Playwright yourself. Each spec's
-tag names its CI group, which a step of CI's browser job runs with
-`npx playwright test --grep @group`. The Material 3 baselines
+tag names its group, which `npx playwright test --grep @group` runs alone;
+CI's browser job runs every group in one `npm run test:browser`, one pool of
+workers. The Material 3 baselines
 (`@material-baselines`) run only in `npm run test:material-baselines`
 (`JSKIT_MATERIAL_BASELINES=1 playwright test --grep @material-baselines`, its
 own CI step), and `npm run material-baselines:accept` rewrites them: every

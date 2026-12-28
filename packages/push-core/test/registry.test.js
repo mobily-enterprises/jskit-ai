@@ -62,7 +62,9 @@ test("forgetting and removing reach the caller's own devices only, and a person 
   await push.registerDevice({ kind: "fcm", token: "grace" }, as(2));
   await push.forgetDevice({ kind: "fcm", token: "grace" }, as(1));
   assert.equal((await push.readOverview(as(2))).devices.length, 1, "Ada cannot forget Grace's device");
-  await assert.rejects(push.removeDevice({ id: ada.id }, as(2)));
+  await assert.rejects(push.removeDevice({ id: ada.id }, as(2)), { code: "REST_API_RESOURCE", subtype: "not_found" },
+    "Grace cannot see, so cannot remove, Ada's device");
+  assert.equal((await push.readOverview(as(1))).devices.length, 1, "Ada's device stays");
   await push.forgetDevice({ kind: "fcm", token: "ada" }, as(1));
   assert.equal((await push.readOverview(as(1))).devices.length, 0);
 
@@ -169,4 +171,23 @@ test("a deleted account's devices and settings go with it, in the same statement
   assert.equal((await push.readOverview(as(1))).devices.length, 0);
   assert.deepEqual((await push.readOverview(as(1))).settings.kindsOff, []);
   assert.equal((await push.readOverview(as(12))).devices.length, 1, "another account keeps its device");
+});
+
+test("users-core's account.deleting event forgets that person's devices and settings, and no other event does", async (t) => {
+  const { push, events } = await startPush(t, { people: 2 });
+  for (const userId of [1, 2]) {
+    await push.registerDevice({ kind: "fcm", token: `phone-${userId}` }, as(userId));
+    await push.updateSettings({ kindsOff: ["mention"], showText: false }, as(userId));
+  }
+
+  await events.publish({ type: "account.deleted", userId: "1" });
+  assert.equal((await push.readOverview(as(1))).devices.length, 1, "another event type leaves the devices");
+
+  await events.publish({ type: "account.deleting", userId: "1", email: "ada@example.com" });
+  const ada = await push.readOverview(as(1));
+  assert.deepEqual(ada.devices, []);
+  assert.deepEqual(ada.settings, { kindsOff: [], showText: true, quietFrom: null, quietTo: null, timeZone: null });
+  const grace = await push.readOverview(as(2));
+  assert.equal(grace.devices.length, 1, "another account keeps its device");
+  assert.deepEqual(grace.settings.kindsOff, ["mention"], "and its settings");
 });

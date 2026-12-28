@@ -8,6 +8,7 @@ import {
   applyCrudPayloadToForm,
   resolveCrudRouteBoundFieldValues,
   applyCrudRouteBoundFieldValues,
+  describeCrudFieldValue,
   resolveCrudFieldErrors
 } from "../src/client/composables/crud/crudSchemaFormHelpers.js";
 
@@ -485,4 +486,26 @@ test("applyCrudRouteBoundFieldValues enforces route-bound field values onto targ
 test("resolveCrudFieldErrors returns Vuetify-compatible error arrays", () => {
   assert.deepEqual(resolveCrudFieldErrors({ name: "Name is required." }, "name"), ["Name is required."]);
   assert.deepEqual(resolveCrudFieldErrors({ name: "Name is required." }, "email"), []);
+});
+
+test("describeCrudFieldValue gives the server's value as the conflict notice shows it", () => {
+  const lookupLabels = { 7: "Bright Hives" };
+  const words = { yes: "Yes", no: "No", lookupLabel: (_field, value) => lookupLabels[value] || "" };
+  const lookup = { key: "supplierId", component: "lookup" };
+  const relationLookup = { key: "ownerId", relation: { kind: "lookup" } };
+  const flag = { key: "featured", type: "boolean" };
+
+  // Empty, whatever the field: the notice says the field was cleared.
+  for (const empty of [null, undefined, ""]) {
+    assert.equal(describeCrudFieldValue(flag, empty, words), "");
+    assert.equal(describeCrudFieldValue(lookup, empty, words), "");
+  }
+  assert.equal(describeCrudFieldValue(flag, true, words), "Yes");
+  assert.equal(describeCrudFieldValue(flag, false, words), "No");
+  assert.equal(describeCrudFieldValue({ key: "active", type: " Boolean " }, 0, words), "No");
+  // A lookup's id, by its option's label, or null while no loaded option holds it.
+  assert.equal(describeCrudFieldValue(lookup, 7, words), "Bright Hives");
+  assert.equal(describeCrudFieldValue(relationLookup, "9", words), null);
+  assert.equal(describeCrudFieldValue({ key: "tags", type: "string" }, ["rare", 2], words), "rare, 2");
+  assert.equal(describeCrudFieldValue({ key: "pages", type: "integer" }, 320, words), "320");
 });

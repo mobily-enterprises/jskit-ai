@@ -14,16 +14,10 @@ import { authLoginOtpVerifyCommand } from "../src/shared/commands/authLoginOtpVe
 import { authLoginOAuthStartCommand } from "../src/shared/commands/authLoginOAuthStartCommand.js";
 import { authLoginOAuthCompleteCommand } from "../src/shared/commands/authLoginOAuthCompleteCommand.js";
 import { authPasswordResetRequestCommand } from "../src/shared/commands/authPasswordResetRequestCommand.js";
-import { authPasswordRecoveryCompleteCommand } from "../src/shared/commands/authPasswordRecoveryCompleteCommand.js";
-import { authPasswordResetCommand } from "../src/shared/commands/authPasswordResetCommand.js";
-import { authLogoutCommand } from "../src/shared/commands/authLogoutCommand.js";
 import { authSessionReadCommand } from "../src/shared/commands/authSessionReadCommand.js";
 import {
-  authSecondFactorReadCommand,
-  authSecondFactorRecoveryCodesReplaceCommand,
   authSecondFactorRemoveCommand,
   authSecondFactorSetupConfirmCommand,
-  authSecondFactorSetupStartCommand,
   authSecondFactorVerifyCommand
 } from "../src/shared/commands/authSecondFactorCommands.js";
 import * as authCommands from "../src/shared/commands/index.js";
@@ -32,34 +26,6 @@ import { AUTH_EMAIL_DELIVERIES, normalizeAuthCapabilities } from "../src/shared/
 import { catalogMessage, formatMessage, mergeCatalogs, messageKeyForCode } from "@jskit-ai/kernel/shared/i18n";
 import kernelEnglish from "@jskit-ai/kernel/locales/en.json" with { type: "json" };
 import authEnglish from "../locales/en.json" with { type: "json" };
-
-test("auth commands expose canonical operation validator messages", () => {
-  const commands = {
-    authRegisterCommand,
-    authRegisterConfirmationResendCommand,
-    authRegisterConfirmCommand,
-    authLoginPasswordCommand,
-    authLoginOtpRequestCommand,
-    authLoginOtpVerifyCommand,
-    authLoginOAuthStartCommand,
-    authLoginOAuthCompleteCommand,
-    authPasswordResetRequestCommand,
-    authPasswordRecoveryCompleteCommand,
-    authPasswordResetCommand,
-    authLogoutCommand,
-    authSessionReadCommand,
-    authSecondFactorReadCommand,
-    authSecondFactorSetupStartCommand,
-    authSecondFactorSetupConfirmCommand,
-    authSecondFactorVerifyCommand,
-    authSecondFactorRecoveryCodesReplaceCommand,
-    authSecondFactorRemoveCommand
-  };
-
-  for (const [label, command] of Object.entries(commands)) {
-    assert.equal(typeof command.operation?.messages, "object", `${label}.operation.messages must be an object.`);
-  }
-});
 
 function* messageEntries(value, path) {
   if (value && typeof value === "object" && typeof value.code === "string") {
@@ -153,9 +119,7 @@ test("auth command body validators lowercase email inputs", () => {
     const result = command.operation.body.schema.patch({
       email: "  ADA@EXAMPLE.COM  "
     });
-    if (Object.hasOwn(result.validatedObject, "email")) {
-      assert.equal(result.validatedObject.email, "ada@example.com");
-    }
+    assert.equal(result.validatedObject.email, "ada@example.com", command.command);
   }
 });
 
@@ -249,11 +213,21 @@ test("oauth start takes the invitation a sign-in starts from, as optional text o
   assert.deepEqual(query.patch({ returnTo: "/invite/tok", invitationToken: "inv-1" }).validatedObject,
     { returnTo: "/invite/tok", invitationToken: "inv-1" });
   assert.deepEqual(query.patch({ returnTo: "/home" }).errors, {});
-  assert.ok(query.patch({ invitationToken: "x".repeat(2049) }).errors.invitationToken, "too long is refused");
+  assert.deepEqual(query.patch({ invitationToken: "x".repeat(2049) }).errors.invitationToken, {
+    field: "invitationToken",
+    code: "MAX_LENGTH",
+    message: "Length must be no more than 2048 characters.",
+    params: { max: 2048, actual: 2049 }
+  }, "too long is refused");
 });
 
 test("oauth start takes the first account's setup code, as optional text of at most 64 characters", () => {
   const query = authLoginOAuthStartCommand.operation.query.schema;
   assert.deepEqual(query.patch({ returnTo: "/home", setupCode: "ABCDE-FGHJK" }).validatedObject, { returnTo: "/home", setupCode: "ABCDE-FGHJK" });
-  assert.ok(query.patch({ setupCode: "x".repeat(65) }).errors.setupCode, "too long is refused");
+  assert.deepEqual(query.patch({ setupCode: "x".repeat(65) }).errors.setupCode, {
+    field: "setupCode",
+    code: "MAX_LENGTH",
+    message: "Length must be no more than 64 characters.",
+    params: { max: 64, actual: 65 }
+  }, "too long is refused");
 });

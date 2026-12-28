@@ -67,5 +67,6 @@ test("the visible terminal runtime acquires the provider key of the normalized s
   await selection.codexAppServerRuntimeForVisibleTerminal(" s1 ", {}, { workdir: "" }, {}, async () => ({}));
   assert.deepEqual(calls.ensured, [{ sessionId: "s1", threadId: undefined }]);
   assert.deepEqual(calls.acquired, ["key:s1"]);
-  assert.ok(calls.contexts.every(sessionId => sessionId === "s1"));
+  // One connection for the provider it ensures and one for the provider key it acquires, both of the trimmed id.
+  assert.deepEqual(calls.contexts, ["s1", "s1"]);
 });

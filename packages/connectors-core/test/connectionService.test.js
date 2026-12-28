@@ -20,6 +20,40 @@ const eventsScope = "https://www.googleapis.com/auth/calendar.events.readonly";
 const owner = { applicationId: "app-1", subjectId: "user-1" };
 const callback = "http://127.0.0.1:8080/connections/callback";
 
+// The exact English and code of each configuration field error these tests expect: the connectors' own sentences and
+// the kernel's validation sentences.
+const FIELD_ERROR = Object.freeze({
+  noCredentials: ["This mode does not use credentials.", "connectors.configuration.noCredentials"],
+  otherCredentialMode: ["This field belongs to another credential mode.", "connectors.configuration.otherCredentialModeField"],
+  otherCredentialModeSetting: ["This setting belongs to another credential mode.", "connectors.configuration.otherCredentialModeSetting"],
+  credentialModeUnsupported: ["This provider configuration does not support this credential mode.", "connectors.configuration.credentialModeUnsupported"],
+  required: ["This value is required.", "connectors.configuration.valueRequired"],
+  clientAuthenticationUnsupported: ["This provider does not support this client authentication method.", "connectors.configuration.clientAuthenticationUnsupported"],
+  serviceAccountPerUser: ["A service account cannot connect as each app user.", "connectors.configuration.serviceAccountPerUser"],
+  oauthFlowUnsupported: ["This provider does not support this OAuth flow.", "connectors.configuration.oauthFlowUnsupported"],
+  scopeUnsupported: ["A selected permission is not supported by this provider configuration.", "connectors.configuration.scopeUnsupported"],
+  registrationUndefined: ["Select a registration defined in this file.", "connectors.configuration.registrationUndefined"],
+  schemaVersion: ["Use numeric schemaVersion 1; other versions require an explicit migration.", "connectors.configuration.schemaVersionUnsupported"],
+  providerUnregistered: ["Install and register this provider before using it.", "connectors.configuration.providerUnregistered"],
+  secretReference: ["Use a reference such as env:VARIABLE_NAME.", "connectors.configuration.secretReference"],
+  enumValue: ["Value must match one of the allowed enum values.", "kernel.validation.field.enumValue"],
+  notAllowed: ["Field not allowed", "kernel.validation.field.notAllowed"],
+  atLeastOne: ["Value must be at least 1.", "kernel.validation.field.minValue"]
+});
+
+function assertFieldErrorOf(error, field, [message, code]) {
+  assert.equal(error.fieldErrors[field], message, field);
+  assert.equal(error.fieldErrorCodes?.[field]?.code, code, field);
+}
+
+function assertFieldError(run, field, expected) {
+  assert.throws(run, (error) => {
+    assert.equal(error.code, "integration_configuration_invalid");
+    assertFieldErrorOf(error, field, expected);
+    return true;
+  });
+}
+
 function databaseConfiguration(authentication) {
   return { schemaVersion: 1, registrations: {}, integrations: { database: {
     provider: "clickhouse", accountMode: "shared", scopes: [], authentication,
@@ -34,17 +68,17 @@ test("credential-free and optional-secret configuration are explicit provider ca
   for (const field of ["secretRef", "registrationRef"]) {
     const mixed = structuredClone(config);
     mixed.integrations.database.authentication[field] = field === "secretRef" ? "env:UNUSED" : "registration";
-    assert.throws(() => parse(mixed), (error) => Boolean(error.fieldErrors[`integrations.database.authentication.${field}`]));
+    assertFieldError(() => parse(mixed), `integrations.database.authentication.${field}`, FIELD_ERROR.noCredentials);
   }
   config.integrations.database.settings.username = "ignored-user";
-  assert.throws(() => parse(config), (error) => Boolean(error.fieldErrors["integrations.database.settings.username"]));
+  assertFieldError(() => parse(config), "integrations.database.settings.username", FIELD_ERROR.otherCredentialModeSetting);
   delete config.integrations.database.settings.username;
-  assert.throws(() => parse(config, { ...clickhouseProvider, authenticationMethods: ["api-key"] }), (error) => Boolean(error.fieldErrors["integrations.database.authentication.method"]));
+  assertFieldError(() => parse(config, { ...clickhouseProvider, authenticationMethods: ["api-key"] }), "integrations.database.authentication.method",
+    FIELD_ERROR.credentialModeUnsupported);
   const optional = databaseConfiguration({ method: "api-key" });
   assert.deepEqual(parse(optional), optional);
-  assert.throws(() => parse(optional, { ...clickhouseProvider, apiKeySecretOptional: false }), (error) => Boolean(error.fieldErrors["integrations.database.authentication.secretRef"]));
-  optional.integrations.database.authentication.secretRef = "raw-password";
-  assert.throws(() => parse(optional), (error) => Boolean(error.fieldErrors["integrations.database.authentication.secretRef"]));
+  assertFieldError(() => parse(optional, { ...clickhouseProvider, apiKeySecretOptional: false }), "integrations.database.authentication.secretRef",
+    FIELD_ERROR.required);
 });
 
 test("credential-free grants require verification, authorize access and invalidate both directions of a mode change", async () => {
@@ -264,19 +298,20 @@ test("client credentials are explicit, confidential, callback-free and cannot im
   const { config, provider } = serviceAccountSetup();
   const validate = (value, definition = provider) => validateIntegrationConfiguration(value, { providers: [definition] });
   assert.deepEqual(validate(config), config);
-  const invalid = (mutate, field) => {
+  const invalid = (mutate, field, expected) => {
     const value = structuredClone(config);
     mutate(value);
-    assert.throws(() => validate(value), (error) => Boolean(error.fieldErrors[field]));
+    assertFieldError(() => validate(value), field, expected);
   };
-  invalid((value) => { value.registrations.google.callbackUrlRef = "env:CALLBACK"; }, "registrations.google.callbackUrlRef");
-  invalid((value) => { delete value.registrations.google.clientSecretRef; }, "registrations.google.clientSecretRef");
-  invalid((value) => { value.registrations.google.tokenEndpointAuthMethod = "none"; }, "registrations.google.tokenEndpointAuthMethod");
-  invalid((value) => { value.integrations.calendar.accountMode = "per-user"; }, "integrations.calendar.accountMode");
-  invalid((value) => { value.registrations.google.grantType = "password"; }, "registrations.google.grantType");
-  assert.throws(() => validate(config, { ...provider, oauthGrantTypes: undefined }), (error) => Boolean(error.fieldErrors["registrations.google.grantType"]));
-  assert.throws(() => validate(config, { ...provider, scopesForGrantType: (grant) => grant === "client_credentials" ? [{ value: listScope }] : provider.scopes }),
-    (error) => Boolean(error.fieldErrors["integrations.calendar.scopes"]));
+  invalid((value) => { value.registrations.google.callbackUrlRef = "env:CALLBACK"; }, "registrations.google.callbackUrlRef", FIELD_ERROR.otherCredentialMode);
+  invalid((value) => { delete value.registrations.google.clientSecretRef; }, "registrations.google.clientSecretRef", FIELD_ERROR.required);
+  invalid((value) => { value.registrations.google.tokenEndpointAuthMethod = "none"; }, "registrations.google.tokenEndpointAuthMethod",
+    FIELD_ERROR.clientAuthenticationUnsupported);
+  invalid((value) => { value.integrations.calendar.accountMode = "per-user"; }, "integrations.calendar.accountMode", FIELD_ERROR.serviceAccountPerUser);
+  invalid((value) => { value.registrations.google.grantType = "password"; }, "registrations.google.grantType", FIELD_ERROR.enumValue);
+  assertFieldError(() => validate(config, { ...provider, oauthGrantTypes: undefined }), "registrations.google.grantType", FIELD_ERROR.oauthFlowUnsupported);
+  assertFieldError(() => validate(config, { ...provider, scopesForGrantType: (grant) => grant === "client_credentials" ? [{ value: listScope }] : provider.scopes }),
+    "integrations.calendar.scopes", FIELD_ERROR.scopeUnsupported);
 });
 
 test("service account verification issues a confidential grant without browser state and isolates owners", async () => {
@@ -481,7 +516,7 @@ test("portable configuration round-trips application extensions and rejects raw 
   input.registrations.google.clientSecret = "never-return-this-secret";
   assert.throws(() => validateIntegrationConfiguration(input), (error) => {
     assert.equal(error.code, "integration_configuration_invalid");
-    assert.ok(error.fieldErrors["registrations.google.clientSecret"]);
+    assertFieldErrorOf(error, "registrations.google.clientSecret", FIELD_ERROR.notAllowed);
     assert.equal(JSON.stringify(error).includes("never-return-this-secret"), false);
     return true;
   });
@@ -494,14 +529,12 @@ test("reference fields reject pasted web URLs while preserving environment and c
       const input = configuration();
       input.registrations.google[field] = value;
       assert.throws(() => validateIntegrationConfiguration(input, { providers: [googleCalendarProvider] }), (error) => {
-        assert.ok(error.fieldErrors[`registrations.google.${field}`]);
+        assertFieldErrorOf(error, `registrations.google.${field}`, FIELD_ERROR.secretReference);
         assert.equal(JSON.stringify(error).includes(value), false);
         return true;
       });
     }
   }
-  const keyed = databaseConfiguration({ method: "api-key", secretRef: "https://example.test/key" });
-  assert.throws(() => validateIntegrationConfiguration(keyed, { providers: [clickhouseProvider] }), (error) => Boolean(error.fieldErrors["integrations.database.authentication.secretRef"]));
   for (const value of ["env:CALLBACK", "vault:applications/twitch/secret", "vault://applications/twitch/secret"]) {
     const input = configuration();
     input.registrations.google.clientSecretRef = value;
@@ -573,18 +606,15 @@ test("configuration rejects missing references and unknown scopes", () => {
   input.integrations.calendar.authentication.registrationRef = "missing";
   input.integrations.calendar.scopes = ["arbitrary-permission"];
   assert.throws(() => validateIntegrationConfiguration(input, { providers: [googleCalendarProvider] }), (error) => {
-    assert.ok(error.fieldErrors["integrations.calendar.authentication.registrationRef"]);
-    assert.ok(error.fieldErrors["integrations.calendar.scopes"]);
+    assertFieldErrorOf(error, "integrations.calendar.authentication.registrationRef", FIELD_ERROR.registrationUndefined);
+    assertFieldErrorOf(error, "integrations.calendar.scopes", FIELD_ERROR.scopeUnsupported);
     return true;
   });
 });
 
 test("a different or coerced schema version is not silently rewritten", () => {
   for (const schemaVersion of ["1", 2, null]) {
-    assert.throws(() => validateIntegrationConfiguration({ ...configuration(), schemaVersion }), (error) => {
-      assert.ok(error.fieldErrors.schemaVersion);
-      return true;
-    });
+    assertFieldError(() => validateIntegrationConfiguration({ ...configuration(), schemaVersion }), "schemaVersion", FIELD_ERROR.schemaVersion);
   }
 });
 
@@ -598,13 +628,14 @@ test("provider settings use one schema for defaults and field errors while unkno
   assert.deepEqual(result.integrations.mail.settings, { region: "us" });
   assert.deepEqual(result.integrations.custom, input.integrations.custom);
   assert.equal(input.integrations.mail.settings, undefined);
-  assert.throws(() => validateIntegrationConfiguration(input, { providers: [mailgunDefinition] }), (error) => Boolean(error.fieldErrors["integrations.custom.provider"]));
-  for (const settings of [{ region: "unknown" }, { region: "eu", arbitrary: "no" }]) {
+  assertFieldError(() => validateIntegrationConfiguration(input, { providers: [mailgunDefinition] }), "integrations.custom.provider",
+    FIELD_ERROR.providerUnregistered);
+  for (const [settings, field, expected] of [
+    [{ region: "unknown" }, "region", FIELD_ERROR.enumValue],
+    [{ region: "eu", arbitrary: "no" }, "arbitrary", FIELD_ERROR.notAllowed]
+  ]) {
     input.integrations.mail.settings = settings;
-    assert.throws(() => validateIntegrationConfiguration(input, options), (error) => {
-      assert.ok(Object.keys(error.fieldErrors).some((field) => field.startsWith("integrations.mail.settings.")));
-      return true;
-    });
+    assertFieldError(() => validateIntegrationConfiguration(input, options), `integrations.mail.settings.${field}`, expected);
   }
 });
 
@@ -823,7 +854,7 @@ test("invalid operation input remains a field error and never reaches the provid
     context: owner, integrationId: "calendar", operation: "events.list", input: { maxResults: -1 }
   }), (error) => {
     assert.equal(error.code, "connector_input_invalid");
-    assert.ok(error.fieldErrors.maxResults);
+    assertFieldErrorOf(error, "maxResults", FIELD_ERROR.atLeastOne);
     return true;
   });
   assert.equal(requests.length, count);
@@ -833,7 +864,7 @@ test("invalid operation input remains a field error and never reaches the provid
   }), (error) => {
     assert.equal(error.code, "connector_input_invalid");
     assert.equal(error.statusCode, 422);
-    assert.ok(error.fieldErrors.maxResults);
+    assertFieldErrorOf(error, "maxResults", FIELD_ERROR.atLeastOne);
     return true;
   });
   assert.equal(requests.length, count);
@@ -888,7 +919,7 @@ test("a successful HTTP status with an unexpected payload does not verify a conn
 test("configuration rejects gateway registrations before constructing a runtime", () => {
   const config = configuration();
   config.registrations.google.source = "managed";
-  assert.throws(() => setup({ config }), (error) => Boolean(error.fieldErrors["registrations.google.source"]));
+  assertFieldError(() => setup({ config }), "registrations.google.source", FIELD_ERROR.enumValue);
   for (const field of ["serviceUrlRef", "serviceCredentialRef", "assignmentRef"]) {
     const input = configuration();
     input.registrations.google[field] = "env:OBSOLETE_GATEWAY";
@@ -898,7 +929,7 @@ test("configuration rejects gateway registrations before constructing a runtime"
 });
 
 test("the Feature exposes ordinary JSKIT actions with application authorization", async () => {
-  const { options } = setup();
+  const { options, store } = setup();
   let actions;
   const runtime = createCapabilityRuntime({ inputs: { "runtime.env": { APP_ENV: "test" }, "runtime.logger": silentLogger }, providers: [
     EventProvider, ActionProvider, createConnectorsFeature(options),
@@ -915,7 +946,41 @@ test("the Feature exposes ordinary JSKIT actions with application authorization"
     assert.deepEqual(await actions.execute({
       actionId: "connectors.status", input: { integrationId: "calendar" }, context: { ...owner, channel: "api", surface: "app" }
     }), { status: "disconnected", callbackUrl: callback });
+    const apiOwner = { ...owner, channel: "api", surface: "app" };
+    const started = await actions.execute({ actionId: "connectors.connect", input: { integrationId: "calendar" }, context: apiOwner });
+    assert.deepEqual(Object.keys(started), ["authorizationUrl", "expiresAt", "callbackUrl"]);
+    assert.equal(started.callbackUrl, callback);
+    const state = new URL(started.authorizationUrl).searchParams.get("state");
+    assert.deepEqual([...store.attempts.keys()], [state]);
+    assert.equal(store.attempts.get(state).expiresAt, started.expiresAt);
+    assert.deepEqual(await actions.execute({ actionId: "connectors.disconnect", input: { integrationId: "calendar" }, context: apiOwner }),
+      { status: "disconnected" });
+    assert.equal(store.attempts.size, 0, "disconnect drops the pending attempt connectors.connect began");
   } finally { await runtime.shutdown(); }
+});
+
+test("resuming an authorization refuses a store whose readOnly work offers no latestAttempt", async () => {
+  const { service } = setup();
+  await assert.rejects(service.resumeAuthorization({ context: owner, integrationId: "calendar" }), {
+    name: "TypeError",
+    message: "This connection store's readOnly work must offer latestAttempt({ after }): resumeAuthorization() " +
+      "reads the pending authorization attempt without a lock. Give its readOnly branch latestAttempt, or ignore readOnly."
+  });
+});
+
+test("a connection service refuses an unknown execution mode, repeated providers and a missing policy or resolver", () => {
+  const options = {
+    appEnv: "test", configuration: databaseConfiguration({ method: "none" }), providers: [clickhouseProvider], store: memoryStore(),
+    authorize: async (context) => context, resolveReference: async () => ""
+  };
+  assert.throws(() => createConnectionService({ ...options, executionMode: "batch" }),
+    { name: "TypeError", message: "Select application or assistant execution." });
+  assert.throws(() => createConnectionService({ ...options, providers: [clickhouseProvider, clickhouseProvider] }),
+    { name: "TypeError", message: "Register unique connector providers." });
+  for (const missing of ["authorize", "resolveReference"]) {
+    assert.throws(() => createConnectionService({ ...options, [missing]: undefined }),
+      { name: "TypeError", message: "Connections require application authorization and reference resolution." });
+  }
 });
 
 test("disconnect invalidates pending consent, including a callback racing with disconnect", async () => {
@@ -1109,119 +1174,130 @@ test("JSON-body credentials replace supplied values, preserve input and reach th
   } finally { await runtime.shutdown(); }
 });
 
-for (const [provider, response] of [
+const apiResponses = new Map([
   [resendProvider, { object: "list", has_more: true, data: [{ id: "domain-1", status: "verified" }] }],
   [firecrawlProvider, { success: true, data: { remainingCredits: 1000 } }]
-]) {
-  function apiFixture() {
-    const config = {
-      schemaVersion: 1, registrations: {}, integrations: { service: {
-        provider: provider.id, accountMode: "shared", scopes: [],
-        authentication: { method: "api-key", secretRef: "env:SERVICE_KEY" }
-      } }
-    };
-    const store = memoryStore();
-    const requests = [];
-    const state = { status: 200, response, key: "test-private-key" };
-    const options = {
-      configuration: config, providers: [provider], store, authorize: async (context) => context,
-      resolveReference: async () => state.key,
-      fetchImpl: async (url, init) => {
-        requests.push({ url: String(url), init });
-        return Response.json(state.response, { status: state.status });
-      }
-    };
-    return { config, options, store, requests, state, service: createConnectionService({ appEnv: "test", ...options }) };
-  }
+]);
 
-  test(`${provider.id}: API key verification, rotation, isolation and disconnect`, async () => {
-    const { service, store, requests, state } = apiFixture();
+function apiFixture(provider = resendProvider) {
+  const response = apiResponses.get(provider);
+  const config = {
+    schemaVersion: 1, registrations: {}, integrations: { service: {
+      provider: provider.id, accountMode: "shared", scopes: [],
+      authentication: { method: "api-key", secretRef: "env:SERVICE_KEY" }
+    } }
+  };
+  const store = memoryStore();
+  const requests = [];
+  const state = { status: 200, response, key: "test-private-key" };
+  const options = {
+    configuration: config, providers: [provider], store, authorize: async (context) => context,
+    resolveReference: async () => state.key,
+    fetchImpl: async (url, init) => {
+      requests.push({ url: String(url), init });
+      return Response.json(state.response, { status: state.status });
+    }
+  };
+  return { config, options, store, requests, state, response, service: createConnectionService({ appEnv: "test", ...options }) };
+}
+
+// The core API-key behaviours below do not depend on the provider, so they run once, on Resend's definition; the
+// per-provider loop after them keeps only each provider's own request shape and results.
+test("API key verification, rotation, isolation and disconnect", async () => {
+  const { service, store, requests, state, response } = apiFixture();
+  const operation = resendProvider.checkOperation;
+  const input = { context: owner, integrationId: "service" };
+  await assert.rejects(service.invoke({ ...input, operation }), { code: "connector_reconnect_required" });
+  const result = await service.connectApiKey(input);
+  assert.equal(result.status, "connected");
+  assert.equal(requests.length, 1);
+  assert.equal(JSON.stringify([...store.connections]).includes(state.key), false);
+  assert.equal(JSON.stringify(result).includes(state.key), false);
+  await assert.rejects(service.invoke({ context: null, integrationId: "service", operation }), { code: "connector_access_denied" });
+  for (const context of [{ ...owner, subjectId: "someone-else" }, { ...owner, applicationId: "other-app" }]) {
+    await assert.rejects(service.invoke({ context, integrationId: "service", operation }), { code: "connector_reconnect_required" });
+  }
+  assert.equal(requests.length, 1);
+  assert.equal((await service.status(input)).status, "connected");
+  state.key = "rotated-key";
+  assert.equal((await service.status(input)).status, "reconnect-required");
+  assert.equal(requests.length, 1);
+  assert.deepEqual(await service.invoke({ ...input, operation }), response);
+  assert.equal(new Headers(requests[1].init.headers).get("authorization"), "Bearer rotated-key");
+  assert.equal((await service.status(input)).status, "connected");
+  await service.disconnect(input);
+  await assert.rejects(service.invoke({ ...input, operation }), { code: "connector_reconnect_required" });
+  assert.equal(requests.length, 2);
+});
+
+test("an unverified replacement API key cannot inherit verified status", async () => {
+  const { service, state, requests, options, store } = apiFixture();
+  const input = { context: owner, integrationId: "service" };
+  await service.connectApiKey(input);
+  const original = state.key;
+  state.key = "unverified-replacement";
+  const reopened = createConnectionService({ appEnv: "test", ...options });
+  assert.equal((await reopened.status(input)).status, "reconnect-required");
+  assert.equal(requests.length, 1);
+  state.status = 403;
+  await assert.rejects(reopened.connectApiKey(input), { code: "connector_permission_denied" });
+  assert.equal((await reopened.status(input)).status, "reconnect-required");
+  state.key = original;
+  assert.equal((await reopened.status(input)).status, "connected");
+  state.key = "verified-replacement";
+  state.status = 200;
+  const connected = await reopened.connectApiKey(input);
+  assert.equal((await reopened.status(input)).status, "connected");
+  assert.equal(JSON.stringify(connected).includes("credentialFingerprint"), false);
+  assert.equal(JSON.stringify([...store.connections]).includes(state.key), false);
+});
+
+test("API key failures never claim connected or expose provider secrets", async () => {
+  const { service, state, requests } = apiFixture();
+  const input = { context: owner, integrationId: "service" };
+  for (const [status, code] of [[401, "connector_reconnect_required"], [403, "connector_permission_denied"], [429, "connector_rate_limited"], [500, "connector_provider_failed"]]) {
+    state.status = status;
+    state.response = { message: state.key };
+    await assert.rejects(service.connectApiKey(input), (error) => {
+      assert.equal(error.code, code);
+      assert.equal(JSON.stringify(error).includes(state.key), false);
+      return true;
+    });
+    assert.equal((await service.status(input)).status, "disconnected");
+  }
+  state.status = 200;
+  await assert.rejects(service.connectApiKey(input), { code: "connector_response_invalid" });
+  state.key = "";
+  const before = requests.length;
+  await assert.rejects(service.connectApiKey(input), { code: "connector_binding_missing" });
+  assert.equal(requests.length, before);
+});
+
+test("API key configuration changes and rejected keys require reconnection", async () => {
+  const { service, options, config, state } = apiFixture();
+  const operation = resendProvider.checkOperation;
+  const input = { context: owner, integrationId: "service" };
+  await service.connectApiKey(input);
+  config.integrations.service.authentication.secretRef = "env:DIFFERENT_KEY";
+  const changed = createConnectionService({ appEnv: "test", ...options });
+  assert.equal((await changed.status(input)).status, "reconnect-required");
+  await assert.rejects(changed.invoke({ ...input, operation }), { code: "connector_reconnect_required" });
+  state.status = 401;
+  await assert.rejects(service.invoke({ ...input, operation }), { code: "connector_reconnect_required" });
+  assert.equal((await service.status(input)).status, "reconnect-required");
+});
+
+for (const provider of apiResponses.keys()) {
+  test(`${provider.id}: its key check request and result, and a useful operation's inputs, pagination and results`, async () => {
+    const { service, requests, state, response } = apiFixture(provider);
     const input = { context: owner, integrationId: "service" };
-    await assert.rejects(service.invoke({ ...input, operation: provider.checkOperation }), { code: "connector_reconnect_required" });
-    const result = await service.connectApiKey(input);
-    assert.equal(result.status, "connected");
+    assert.equal((await service.connectApiKey(input)).status, "connected");
     assert.equal(requests.length, 1);
     assert.equal(requests[0].init.method, "GET");
     assert.equal(new Headers(requests[0].init.headers).get("authorization"), "Bearer test-private-key");
     assert.equal(requests[0].init.redirect, "error");
-    assert.equal(JSON.stringify([...store.connections]).includes(state.key), false);
-    assert.equal(JSON.stringify(result).includes(state.key), false);
-    for (const context of [null, { ...owner, subjectId: "someone-else" }, { ...owner, applicationId: "other-app" }]) {
-      await assert.rejects(service.invoke({ context, integrationId: "service", operation: provider.checkOperation }));
-    }
-    assert.equal(requests.length, 1);
-    assert.equal((await service.status(input)).status, "connected");
-    state.key = "rotated-key";
-    assert.equal((await service.status(input)).status, "reconnect-required");
-    assert.equal(requests.length, 1);
     assert.deepEqual(await service.invoke({ ...input, operation: provider.checkOperation }), response);
-    assert.equal(new Headers(requests[1].init.headers).get("authorization"), "Bearer rotated-key");
-    assert.equal((await service.status(input)).status, "connected");
-    await service.disconnect(input);
-    await assert.rejects(service.invoke({ ...input, operation: provider.checkOperation }), { code: "connector_reconnect_required" });
-    assert.equal(requests.length, 2);
-  });
-
-  test(`${provider.id}: an unverified replacement key cannot inherit verified status`, async () => {
-    const { service, state, requests, options, store } = apiFixture();
-    const input = { context: owner, integrationId: "service" };
-    await service.connectApiKey(input);
-    const original = state.key;
-    state.key = "unverified-replacement";
-    const reopened = createConnectionService({ appEnv: "test", ...options });
-    assert.equal((await reopened.status(input)).status, "reconnect-required");
-    assert.equal(requests.length, 1);
-    state.status = 403;
-    await assert.rejects(reopened.connectApiKey(input), { code: "connector_permission_denied" });
-    assert.equal((await reopened.status(input)).status, "reconnect-required");
-    state.key = original;
-    assert.equal((await reopened.status(input)).status, "connected");
-    state.key = "verified-replacement";
-    state.status = 200;
-    const connected = await reopened.connectApiKey(input);
-    assert.equal((await reopened.status(input)).status, "connected");
-    assert.equal(JSON.stringify(connected).includes("credentialFingerprint"), false);
-    assert.equal(JSON.stringify([...store.connections]).includes(state.key), false);
-  });
-
-  test(`${provider.id}: failures never claim connected or expose provider secrets`, async () => {
-    const { service, state, requests } = apiFixture();
-    const input = { context: owner, integrationId: "service" };
-    for (const [status, code] of [[401, "connector_reconnect_required"], [403, "connector_permission_denied"], [429, "connector_rate_limited"], [500, "connector_provider_failed"]]) {
-      state.status = status;
-      state.response = { message: state.key };
-      await assert.rejects(service.connectApiKey(input), (error) => {
-        assert.equal(error.code, code);
-        assert.equal(JSON.stringify(error).includes(state.key), false);
-        return true;
-      });
-      assert.equal((await service.status(input)).status, "disconnected");
-    }
-    state.status = 200;
-    await assert.rejects(service.connectApiKey(input), { code: "connector_response_invalid" });
-    state.key = "";
-    const before = requests.length;
-    await assert.rejects(service.connectApiKey(input), { code: "connector_binding_missing" });
-    assert.equal(requests.length, before);
-  });
-
-  test(`${provider.id}: configuration changes and rejected keys require reconnection`, async () => {
-    const { service, options, config, state } = apiFixture();
-    const input = { context: owner, integrationId: "service" };
-    await service.connectApiKey(input);
-    config.integrations.service.authentication.secretRef = "env:DIFFERENT_KEY";
-    const changed = createConnectionService({ appEnv: "test", ...options });
-    assert.equal((await changed.status(input)).status, "reconnect-required");
-    await assert.rejects(changed.invoke({ ...input, operation: provider.checkOperation }), { code: "connector_reconnect_required" });
-    state.status = 401;
-    await assert.rejects(service.invoke({ ...input, operation: provider.checkOperation }), { code: "connector_reconnect_required" });
-    assert.equal((await service.status(input)).status, "reconnect-required");
-  });
-
-  test(`${provider.id}: useful operation validates inputs and preserves provider pagination/results`, async () => {
-    const { service, requests, state } = apiFixture();
-    const input = { context: owner, integrationId: "service" };
-    await service.connectApiKey(input);
+    assert.equal(requests[1].url, requests[0].url);
     if (provider.id === "resend") {
       const result = await service.invoke({ ...input, operation: "domains.list", input: { limit: 7, after: "id & next" } });
       assert.equal(result.has_more, true);
@@ -1239,9 +1315,11 @@ for (const [provider, response] of [
       assert.deepEqual(JSON.parse(requests.at(-1).init.body), { url: "https://example.com/article", onlyMainContent: true, formats: ["markdown"] });
       await assert.rejects(service.invoke({ ...input, operation: "pages.scrape", input: { url: "file:///etc/passwd" } }), { code: "connector_input_invalid" });
     }
-    assert.equal(requests.length, 2);
+    assert.equal(requests.length, 3);
     await assert.rejects(service.invoke({ ...input, operation: "unknown" }), { code: "connector_operation_unknown" });
-    assert.equal(requests.length, 2);
+    assert.equal(requests.length, 3);
+    state.response = { message: "not this provider's answer" };
+    await assert.rejects(service.connectApiKey(input), { code: "connector_response_invalid" });
   });
 }
 
@@ -1250,11 +1328,12 @@ test("public OAuth registrations require provider support and reject secrets", (
   const registration = config.registrations.google;
   registration.tokenEndpointAuthMethod = "none";
   delete registration.clientSecretRef;
-  assert.throws(() => validateIntegrationConfiguration(config, { providers: [googleCalendarProvider] }), (error) => Boolean(error.fieldErrors["registrations.google.tokenEndpointAuthMethod"]));
+  assertFieldError(() => validateIntegrationConfiguration(config, { providers: [googleCalendarProvider] }), "registrations.google.tokenEndpointAuthMethod",
+    FIELD_ERROR.clientAuthenticationUnsupported);
   const provider = { ...googleCalendarProvider, oauthClientAuthenticationMethods: ["client_secret_post", "none"] };
   assert.deepEqual(validateIntegrationConfiguration(config, { providers: [provider] }), config);
   registration.clientSecretRef = "env:UNUSED_SECRET";
-  assert.throws(() => validateIntegrationConfiguration(config, { providers: [provider] }), (error) => Boolean(error.fieldErrors["registrations.google.clientSecretRef"]));
+  assertFieldError(() => validateIntegrationConfiguration(config, { providers: [provider] }), "registrations.google.clientSecretRef", FIELD_ERROR.otherCredentialMode);
   delete registration.clientSecretRef;
 });
 

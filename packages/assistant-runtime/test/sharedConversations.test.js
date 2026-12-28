@@ -105,7 +105,8 @@ test("a shared list sends the same statements at 3 conversations and at 300, and
     run: workspaceId => conversations.listForActorScope({ workspaceId, actorUserId: "1", surfaceId: "assistant", shared: true,
       pagination: { limit: 20 } })
   });
-  assert.ok(counted);
+  assert.deepEqual(counted.map(({ size }) => size), [3, 300]);
+  assert.equal(counted[1].count, counted[0].count, "The page of 20 costs the same statements at 300 conversations as at 3");
 
   const workspaceId = String(workspace);
   const seen = [];

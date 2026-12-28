@@ -131,6 +131,107 @@ test("legacy Anthropic configuration streams through the native Messages protoco
   assert.equal((await iterator.next()).done, true);
 });
 
+test("legacy Anthropic completion translates the conversation and maps tool use to an OpenAI-style delta", async t => {
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    requests.push({ url: String(url), headers: new Headers(options.headers), body: JSON.parse(options.body) });
+    return Response.json({
+      id: "msg_1",
+      content: [
+        { type: "text", text: "Looking " },
+        { type: "text", text: "it up." },
+        { type: "tool_use", id: "toolu_1", name: "lookup", input: { q: "x" } },
+        { type: "tool_use", name: "" },
+        { type: "tool_use", name: "second" }
+      ]
+    });
+  });
+  const client = createAiClient({ provider: "anthropic", apiKey: "test-key", baseUrl: "https://anthropic.example/", model: "claude-test" });
+  const result = await client.createChatCompletion({
+    temperature: 3,
+    tools: [
+      { type: "function", function: { name: "lookup", description: "Find a thing", parameters: { type: "object", properties: { q: { type: "string" } } } } },
+      { type: "function", function: { name: "bare" } },
+      { type: "function", function: { name: " " } }
+    ],
+    messages: [
+      { role: "system", content: "Be brief." },
+      { role: "system", content: [{ type: "text", text: "Use tools." }] },
+      { role: "user", content: "Find x" },
+      { role: "user", content: "" },
+      { role: "assistant", content: "", tool_calls: [{ id: "call_1", function: { name: "lookup", arguments: "{\"q\":\"x\"}" } }, { function: { name: "other", arguments: "not json" } }] },
+      { role: "tool", tool_call_id: "call_1", content: "" },
+      { role: "tool", content: "orphan" },
+      { role: "assistant", content: "Done." }
+    ]
+  });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, "https://anthropic.example/v1/messages");
+  assert.equal(requests[0].headers.get("x-api-key"), "test-key");
+  assert.equal(requests[0].headers.get("anthropic-version"), "2023-06-01");
+  assert.deepEqual(requests[0].body, {
+    model: "claude-test",
+    max_tokens: 4096,
+    temperature: 1,
+    system: "Be brief.\n\nUse tools.",
+    tools: [
+      { name: "lookup", description: "Find a thing", input_schema: { type: "object", properties: { q: { type: "string" } } } },
+      { name: "bare", description: "", input_schema: { type: "object", properties: {}, additionalProperties: true } }
+    ],
+    messages: [
+      { role: "user", content: "Find x" },
+      { role: "assistant", content: [
+        { type: "tool_use", id: "call_1", name: "lookup", input: { q: "x" } },
+        { type: "tool_use", id: "tool_call_2", name: "other", input: {} }
+      ] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "call_1", content: "{}" }] },
+      { role: "assistant", content: "Done." }
+    ]
+  });
+  assert.equal(result.id, "msg_1");
+  assert.deepEqual(result.__openAiLikeDelta, {
+    content: "Looking it up.",
+    tool_calls: [
+      { id: "toolu_1", index: 0, type: "function", function: { name: "lookup", arguments: "{\"q\":\"x\"}" } },
+      { id: "tool_call_2", index: 1, type: "function", function: { name: "second", arguments: "{}" } }
+    ]
+  });
+});
+
+test("legacy Anthropic completion turns a provider refusal or an unreadable reply into an AppError", async t => {
+  const replies = [
+    new Response(JSON.stringify({ error: { type: "overloaded_error", message: "Overloaded" } }), { status: 529 }),
+    new Response(JSON.stringify({ message: "Bad key" }), { status: 401 }),
+    new Response("<html>gateway</html>", { status: 502 }),
+    new Response("not json", { status: 200 })
+  ];
+  t.mock.method(globalThis, "fetch", async () => replies.shift());
+  const client = createAiClient({ provider: "anthropic", apiKey: "test-key", model: "claude-test" });
+  const ask = () => client.createChatCompletion({ messages: [{ role: "user", content: "Hi" }] });
+  await assert.rejects(ask(), { name: "AppError", status: 529, code: "overloaded_error", message: "Overloaded" });
+  await assert.rejects(ask(), { status: 401, code: "assistant_provider_failed", message: "Bad key" });
+  const invalid = { code: "assistant_provider_invalid_response", message: "Assistant provider returned an invalid response payload." };
+  await assert.rejects(ask(), { ...invalid, status: 502 });
+  await assert.rejects(ask(), { ...invalid, status: 500 });
+});
+
+test("legacy Anthropic completion stops its request at the timeout", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const started = Promise.withResolvers();
+  t.mock.method(globalThis, "fetch", (url, { signal }) => new Promise((resolve, reject) => {
+    signal.addEventListener("abort", () => reject(new DOMException("The operation was aborted.", "AbortError")), { once: true });
+    started.resolve(signal);
+  }));
+  const client = createAiClient({ provider: "anthropic", apiKey: "test-key", model: "claude-test", timeoutMs: 1_000 });
+  const completion = client.createChatCompletion({ messages: [{ role: "user", content: "Hi" }] });
+  const signal = await started.promise;
+  t.mock.timers.tick(999);
+  assert.equal(signal.aborted, false);
+  t.mock.timers.tick(1);
+  assert.equal(signal.aborted, true);
+  await assert.rejects(completion, { name: "AbortError" });
+});
+
 test("Google connections use streaming generateContent and preserve cancellation", async () => {
   const abort = new AbortController();
   const requestStarted = Promise.withResolvers();

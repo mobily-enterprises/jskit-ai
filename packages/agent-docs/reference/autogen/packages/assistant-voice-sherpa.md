@@ -23,6 +23,7 @@ Local functions
 - `requiredOption(options, key, environmentKey = "")`
 - `setting(options, key, environmentKey)`
 - `countSetting(options, key, environmentKey, fallback)`
+- `portSetting(options)`
 - `readRecognitionFile(filePath, parse, none)`
 - `usage()`
 

@@ -111,15 +111,18 @@ test("a result its response schema refuses answers 500, returned or sent, and th
   const next = await app.inject({ method: "GET", url: "/api/returned" });
   assert.deepEqual(next.json(), { answer: "returned" });
   // One log for each refusal, the serializer's, and nothing else.
-  const codes = logs.map((entry) => entry.err?.code ?? entry.msg);
-  assert.equal(logs.length, 2, codes.join(", "));
+  assert.deepEqual(logs.map((entry) => [entry.msg, entry.route]), [
+    ["Response serialization failed", "GET /api/refused-count"],
+    ["Response serialization failed", "GET /api/refused-sent-then-returned"]
+  ]);
 });
 
 // A route's transport.response and output transform reshape its successful answers only; a failure goes out as the
 // error handler made it. Each must answer synchronously, as must a transport's error serializer: a promise is a
 // mistake in the route, answered 500 rather than sent as the reply's body.
 test("a route's response transforms reshape its successful answers only, and a promise from one answers 500", async (t) => {
-  const app = Fastify({ logger: false });
+  const logs = [];
+  const app = Fastify({ logger: { level: "error", stream: { write: (line) => logs.push(JSON.parse(line)) } } });
   t.after(() => app.close());
   registerApiErrorHandler(app);
   const router = createRouter();
@@ -148,8 +151,14 @@ test("a route's response transforms reshape its successful answers only, and a p
   assert.equal(Object.hasOwn(failed.json(), "data"), false, failed.body);
   assert.equal(Object.hasOwn(failed.json(), "status"), false, failed.body);
 
-  for (const url of ["/api/async-transport", "/api/async-output", "/api/async-error"]) {
+  for (const [url, message] of [
+    ["/api/async-transport", "Route GET /api/async-transport transport.response must return synchronously."],
+    ["/api/async-output", "Route GET /api/async-output output transform must return synchronously."],
+    ["/api/async-error", "Route transport error serializer must return synchronously."]
+  ]) {
+    logs.length = 0;
     const response = await app.inject({ method: "GET", url });
     assert.equal(response.statusCode, 500, `${url}: ${response.body}`);
+    assert.deepEqual(logs.map((entry) => entry.err?.message), [message], url);
   }
 });

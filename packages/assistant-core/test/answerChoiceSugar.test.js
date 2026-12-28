@@ -109,3 +109,66 @@ test("picking each recommended answer sends the answers, not their reasons", () 
   ].join("\n"));
   assert.equal(prompt.questions[1].choices[0].selectLabel, "No, remove it everywhere");
 });
+
+function choicePrompt(choices) {
+  return ["Which one?", "Possible answers:", ...choices.map((choice) => `- ${choice}`)].join("\n");
+}
+
+test("an answer choice prompt offers two to six distinct choices", () => {
+  const choices = ["Red", "Green", "Blue", "Cyan", "Magenta", "Yellow", "Black"];
+  assert.deepEqual(parseAnswerChoicePrompt(choicePrompt(choices.slice(0, 1))), { choices: [] });
+  assert.deepEqual(parseAnswerChoicePrompt(choicePrompt(choices.slice(0, 2))), {
+    choices: [{ label: "Red", value: "Red" }, { label: "Green", value: "Green" }]
+  });
+  assert.deepEqual(
+    parseAnswerChoicePrompt(choicePrompt(choices.slice(0, 6))).choices.map((choice) => choice.value),
+    choices.slice(0, 6)
+  );
+  assert.deepEqual(parseAnswerChoicePrompt(choicePrompt(choices)), { choices: [] });
+  assert.deepEqual(parseAnswerChoicePrompt(choicePrompt(["Red", "Crimson: Red", "Blue"])), { choices: [] });
+});
+
+test("an answer choice prompt that also asks a numbered question offers no choices", () => {
+  assert.deepEqual(parseAnswerChoicePrompt([
+    "[1] Which colour should it be?",
+    "Possible answers:",
+    "- Red",
+    "- Blue"
+  ].join("\n")), { choices: [] });
+  assert.deepEqual(parseAnswerChoicePrompt([
+    "[1] Pick a colour.",
+    "Possible answers:",
+    "- Red",
+    "- Blue"
+  ].join("\n")).choices.map((choice) => choice.value), ["Red", "Blue"]);
+});
+
+test("numbered questions on one line become separate questions", () => {
+  assert.deepEqual(parseNumberedQuestionPrompt("Before I start: [1] Which page? [Q2] Which colour?"), {
+    intro: "Before I start:",
+    outro: "",
+    questions: [
+      { choices: [], label: "Which page?", name: "__ui_question_1", number: 1 },
+      { choices: [], label: "Which colour?", name: "__ui_question_2", number: 2 }
+    ]
+  });
+});
+
+test("numbered questions out of order, zero-padded or without a question are refused", () => {
+  const none = { intro: "", outro: "", questions: [] };
+  // An inline run refused as numbered questions is read as one question holding the whole line.
+  for (const prompt of ["[1] Which page? [3] Which colour?", "[1] Which page? [2] A colour"]) {
+    assert.deepEqual(parseNumberedQuestionPrompt(prompt).questions.map((question) => question.label), [prompt.slice(4)], prompt);
+  }
+  for (const prompt of [
+    "[2] Which page? [1] Which colour?",
+    "[01] Which page? [02] Which colour?",
+    "[1] Which page?\n[3] Which colour?",
+    "[01] Which page?",
+    "[1] Pick a page",
+    "[1] Which page?\nPossible answers:\n- Home\n- About\nChoices:\n- One\n- Two"
+  ]) {
+    assert.deepEqual(parseNumberedQuestionPrompt(prompt), none, prompt);
+  }
+  assert.equal(parseNumberedQuestionPrompt("[1] Pick a page\nPossible answers:\n- Home\n- About").questions[0].choices.length, 2);
+});

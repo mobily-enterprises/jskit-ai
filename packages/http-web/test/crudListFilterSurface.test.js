@@ -32,24 +32,12 @@ test("CrudListFilterSurface is one Material 3 chip row over a filter sheet, with
   const controlsSource = await readFile(path.join(componentsDir, "CrudListFilterControls.vue"), "utf8");
   const source = `${surfaceSource}\n${sheetSource}\n${controlsSource}`;
 
-  assert.match(sheetSource, /<CrudListFilterControls[^>]*:runtime="props\.runtime"[^>]*\bstacked\b[^>]*\/>/);
-  assert.match(surfaceSource, /<v-bottom-sheet v-if="isCompact" v-model="sheetOpen">\s*<CrudListFilterSheet/);
-  assert.match(surfaceSource, /<v-dialog v-else v-model="sheetOpen" max-width="560">\s*<CrudListFilterSheet/);
-  assert.match(surfaceSource, /useShellWindowSizeClass/);
+  // What the chips and the sheet do is crudListFilterComponents.test.js's; this is how they look.
   assert.match(surfaceSource, /prepend-icon="\$tune"/);
-  assert.match(surfaceSource, /v-for="filter in flagFilters"[\s\S]*:aria-pressed=/);
   // material-web draws an aria-pressed chip as a filter chip, so the flag chips set no look of their own.
   const flagChip = surfaceSource.match(/<v-chip\s+v-for="filter in flagFilters"[^>]*>/u)?.[0] || "";
   assert.doesNotMatch(flagChip, /:variant=|:color=|prepend-icon/u);
-  assert.match(surfaceSource, /v-for="chip in valueChips"[\s\S]*closable/);
 
-  assert.match(source, /defineProps/);
-  assert.match(source, /v-if="shouldRender"/);
-  assert.match(source, /filterEntries/);
-  assert.match(source, /runtimeValues\[filter\.key\]/);
-  assert.match(source, /activeChips/);
-  assert.match(source, /clearChip/);
-  assert.match(source, /clearFilters/);
   assert.match(source, /CrudListDateFilterControl/);
   assert.match(source, /crud-list-filter-surface__range--date/);
   assert.match(source, /grid-column:\s*span 2/);
@@ -57,15 +45,6 @@ test("CrudListFilterSurface is one Material 3 chip row over a filter sheet, with
   assert.doesNotMatch(source, /type="date"/);
   assert.doesNotMatch(source, /useCrudList\(/);
   assert.doesNotMatch(source, /apiSuffix|server|repository/);
-});
-
-test("CrudListFilterControls sends a typed id or range bound through the typing delay, not with every key", async () => {
-  const controlsSource = await readFile(path.join(PACKAGE_DIR, "src", "client", "components", "CrudListFilterControls.vue"), "utf8");
-
-  assert.match(controlsSource, /createFilterTyping/);
-  assert.match(controlsSource, /filter\.type === 'recordId'"\s*:model-value="typing\.value\(filter\.key\)"/u);
-  assert.match(controlsSource, /:model-value="typing\.value\(`\$\{filter\.key\}:\$\{bound\}`\)"/u);
-  assert.doesNotMatch(controlsSource, /v-model="runtimeValues\[filter\.key\]\.(min|max)"/u);
 });
 
 test("CrudListDateFilterControl composes stable Vuetify picker components accessibly", async () => {

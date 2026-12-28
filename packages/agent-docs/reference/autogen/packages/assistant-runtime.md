@@ -500,7 +500,7 @@ Local functions
 
 ### `src/server/sqlConversationStorage.js`
 Exports
-- `createSqlConversationStorage({ conversationsRepository, messagesRepository })`
+- `createSqlConversationStorage({ conversationsRepository, messagesRepository, cacheRowLimit = CACHED_ROWS })`
 - `inspectSqlConversationRows(conversation, rows)`
 Local functions
 - `authored(row)`

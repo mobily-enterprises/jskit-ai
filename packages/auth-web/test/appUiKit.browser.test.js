@@ -6,7 +6,6 @@ import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 // frame and type classes through shell-web's UI kit (provideShellUi): each screen draws the app's components, with the
 // same behavior. The auth API is answered in the page; nothing reaches a provider.
 const options = { tag: "@auth-web-browser-integration" };
-test.describe.configure({ timeout: 120_000 });
 const CAPABILITIES = {
   provider: { id: "local", label: "Local" },
   features: {
@@ -37,8 +36,6 @@ test.use({ fixtureApp: { fixtureRoot: fileURLToPath(new URL("../fixtures/app-ui-
  */
 async function openApp(page, routes, { session = SIGNED_OUT } = {}) {
   await page.setViewportSize({ width: 1280, height: 900 });
-  page.setDefaultTimeout(15_000);
-  page.setDefaultNavigationTimeout(60_000);
   const api = { session, requests: [], unexpected: [], errors: [], page };
   page.on("pageerror", (error) => api.errors.push(error.message));
   await page.route("**/api/**", async (route) => {

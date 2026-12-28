@@ -115,12 +115,11 @@ test("a sign-out runs each added step first, while the session holds, and a fail
   assert.deepEqual(order, ["step"], "nothing signs out while a step fails");
   fail = false;
   await performSignOutRequest({ authGuardRuntime });
-  assert.equal(order[1], "step");
-  assert.ok(order.includes("POST /api/logout"));
+  assert.deepEqual(order, ["step", "step", "GET /api/session", "POST /api/logout", "GET /api/session"]);
   remove();
   order.length = 0;
   await performSignOutRequest({ authGuardRuntime });
-  assert.ok(!order.includes("step"), "a removed step no longer runs");
+  assert.deepEqual(order, ["GET /api/session", "POST /api/logout", "GET /api/session"], "a removed step no longer runs");
 });
 
 test("a sign-out that fails rejects with its reason, so the person is told, and goes nowhere", async (t) => {
@@ -133,7 +132,7 @@ test("a sign-out that fails rejects with its reason, so the person is told, and 
     authGuardRuntime: { async refresh() { return { authenticated: true }; } }
   });
 
-  await assert.rejects(signOut(), /still|signed in/iu);
+  await assert.rejects(signOut(), { message: "Sign out did not complete because the session is still authenticated." });
   assert.deepEqual(destinations, []);
 
   const remove = addSignOutStep(async () => {
@@ -142,6 +141,42 @@ test("a sign-out that fails rejects with its reason, so the person is told, and 
   t.after(remove);
   await assert.rejects(signOut(), /offline/u);
   assert.deepEqual(destinations, []);
+});
+
+// The sign-out reads the session up to four times, 120 ms apart, until the server has ended it.
+async function signOutOnFakeClock(t, sessions) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const order = [];
+  t.mock.method(globalThis, "fetch", async (url, options = {}) => {
+    order.push(`${String(options.method || "GET").toUpperCase()} ${url}`);
+    if (String(url) !== "/api/session") return createJsonResponse({ ok: true });
+    return createJsonResponse({ authenticated: sessions.shift() ?? true, csrfToken: "c" });
+  });
+  let outcome = null;
+  const done = performSignOutRequest({ authGuardRuntime: { async refresh() { return { authenticated: false }; } } }).then(
+    (value) => { outcome = { value }; },
+    (error) => { outcome = { error }; }
+  );
+  for (let turn = 0; turn < 10 && !outcome; turn += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+    t.mock.timers.tick(120);
+  }
+  await done;
+  return { order, outcome };
+}
+
+test("a sign-out whose server session still holds after every read is refused with the reason", async (t) => {
+  const { order, outcome } = await signOutOnFakeClock(t, [true]);
+
+  assert.equal(outcome.error?.message, "Logout did not terminate the server session.");
+  assert.deepEqual(order, ["GET /api/session", "POST /api/logout", ...Array(4).fill("GET /api/session")]);
+});
+
+test("a sign-out from a session that was never signed in resolves, whatever the reads after it say", async (t) => {
+  const { order, outcome } = await signOutOnFakeClock(t, [false]);
+
+  assert.deepEqual(outcome, { value: { authenticated: false } });
+  assert.deepEqual(order, ["GET /api/session", "POST /api/logout", ...Array(4).fill("GET /api/session")]);
 });
 
 test("a sign-out keeps an absolute returnTo on an allowed origin and drops one on any other", async (t) => {

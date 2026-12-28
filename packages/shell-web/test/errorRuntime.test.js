@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createDefaultErrorPolicy } from "../src/client/error/policy.js";
 import { createErrorRuntime } from "../src/client/error/runtime.js";
+import { createDefaultMaterialErrorPresenters } from "../src/client/error/presenters.js";
+import { createErrorPresentationStore } from "../src/client/error/store.js";
 import { silentLogger } from "@jskit-ai/kernel/shared/support/silentLogger";
 
 function createPresenter(id, {
@@ -242,9 +244,7 @@ test("error runtime throws when no presenter supports channel", () => {
   );
 });
 
-test("error runtime honours an explicit persist on any channel and defaults by channel otherwise", async () => {
-  const { createErrorPresentationStore } = await import("../src/client/error/store.js");
-  const { createDefaultMaterialErrorPresenters } = await import("../src/client/error/presenters.js");
+test("error runtime honours an explicit persist on any channel and defaults by channel otherwise", () => {
   const store = createErrorPresentationStore({ now: () => 1000 });
   const runtime = createErrorRuntime({
     presenters: createDefaultMaterialErrorPresenters({ store }),
@@ -297,4 +297,62 @@ test("error runtime forgets a dedupe key once its window has passed, so the keys
   runtime.report({ message: "Load failed", channel: "snackbar", dedupeKey: "query.next", dedupeWindowMs: 2000 });
   assert.equal(runtime.getSnapshot().dedupeKeyCount, 1);
   assert.equal(calls.length, 1001);
+});
+
+test("error runtime refuses a presenter it already has, one without an id, and a policy that is not a function", () => {
+  const runtime = createErrorRuntime({
+    presenters: [createPresenter("module.presenter")],
+    moduleDefaultPresenterId: "module.presenter",
+    logger: silentLogger
+  });
+
+  assert.throws(() => runtime.registerPresenter(createPresenter("module.presenter")), {
+    message: 'Error presenter "module.presenter" is already registered.'
+  });
+  assert.throws(() => runtime.registerPresenter(createPresenter("  ")), { message: "Error presenter requires id." });
+  assert.throws(() => runtime.setPolicy({ channel: "banner" }), {
+    name: "TypeError",
+    message: "Error policy must be a function."
+  });
+  assert.deepEqual(runtime.getSnapshot().presenterIds, ["module.presenter"]);
+});
+
+test("error runtime logs a policy that throws, then throws its error to the reporter", () => {
+  const logged = [];
+  const failure = new Error("policy broke");
+  const runtime = createErrorRuntime({
+    presenters: [createPresenter("module.presenter")],
+    moduleDefaultPresenterId: "module.presenter",
+    policy: () => {
+      throw failure;
+    },
+    logger: { ...silentLogger, error: (fields, message) => logged.push({ fields, message }) }
+  });
+
+  assert.throws(() => runtime.report({ source: "test.runtime", message: "failure" }), (error) => error === failure);
+  assert.deepEqual(logged, [{
+    fields: { source: "test.runtime", error: "policy broke" },
+    message: "Error policy threw while evaluating error event."
+  }]);
+});
+
+test("error runtime dismisses through the named presenter only, or through every presenter without one", () => {
+  const store = createErrorPresentationStore({ now: () => 1000 });
+  const runtime = createErrorRuntime({
+    presenters: createDefaultMaterialErrorPresenters({ store }),
+    moduleDefaultPresenterId: "material.snackbar",
+    logger: silentLogger
+  });
+  const first = runtime.report({ message: "One", channel: "snackbar" });
+  runtime.report({ message: "Two", channel: "snackbar" });
+  const banner = runtime.report({ message: "Offline", channel: "banner" });
+
+  assert.equal(runtime.dismiss(banner.presentationId, { presenterId: "material.snackbar" }), 0);
+  assert.equal(runtime.dismiss(first.presentationId, { presenterId: "material.unknown" }), 0);
+  assert.equal(runtime.dismiss(first.presentationId, { presenterId: "material.snackbar" }), 1);
+  assert.deepEqual(store.getState().channels.snackbar.map((entry) => entry.message), ["Two"]);
+
+  assert.equal(runtime.dismiss(""), 2);
+  const { channels } = store.getState();
+  assert.deepEqual([channels.snackbar.length, channels.banner.length, channels.dialog.length], [0, 0, 0]);
 });

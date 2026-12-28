@@ -5,6 +5,7 @@ import test, { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { ESLint, RuleTester } from "eslint";
+import { testEnvironment } from "../../test-support/testEnvironment.mjs";
 import { baseConfig } from "../base.js";
 import { playwrightLoginUnchanged } from "../plugin/rules/playwrightLoginUnchanged.js";
 
@@ -111,13 +112,22 @@ const SUPPLIED_LOGIN = "/run/host/playwright-storage-state.json";
 
 /** The use.storageState of a Playwright config as Playwright loads it, given the host's login and target. */
 async function composedStorageState(configPath, baseUrl) {
-  const env = { ...process.env, PLAYWRIGHT_BASE_URL: baseUrl, PLAYWRIGHT_STORAGE_STATE: SUPPLIED_LOGIN };
-  delete env.TEST_PARALLEL_INDEX;
+  // What the child is given: a test-only environment (the network guard `jskit test` gave this file among it) and the
+  // login and target the configs read, never the shell's whole environment, which may hold a developer's real keys.
+  const passedOn = Object.keys(testEnvironment());
+  const env = testEnvironment({
+    PLAYWRIGHT_BASE_URL: baseUrl,
+    PLAYWRIGHT_STORAGE_STATE: SUPPLIED_LOGIN
+  });
   const { stdout } = await execFileAsync(process.execPath, ["--input-type=module", "--eval", `
+    const environment = Object.keys(process.env).sort();
     const { default: config } = await import(${JSON.stringify(configPath)});
-    console.log(JSON.stringify(config.use?.storageState ?? null));
+    console.log(JSON.stringify({ environment, storageState: config.use?.storageState ?? null }));
   `], { env });
-  return JSON.parse(stdout);
+  const { environment, storageState } = JSON.parse(stdout);
+  assert.deepEqual(environment, [...passedOn, "PLAYWRIGHT_BASE_URL", "PLAYWRIGHT_STORAGE_STATE"].sort(),
+    "the child gets only what it needs and what the config reads");
+  return storageState;
 }
 
 test("JSKIT's own example Playwright configs pass their login on unchanged", async () => {

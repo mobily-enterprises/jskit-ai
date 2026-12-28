@@ -66,9 +66,11 @@ a hosted editor, another agent host, or a developer working directly in a termin
 
 ## Verification is ordinary engineering
 
-Agents should use focused unit and integration tests, rebuild disposable
-databases from migrations, exercise relevant browser behavior, and run the
-application's normal verification script. JSKIT keeps no provenance
+Agents should use focused unit and integration tests on databases restored
+from the migration snapshot, replay the full migration history once as its own
+check (`jskit migration-history`), exercise relevant browser behavior, and run
+the application's normal verification script, as the
+[Test pass](/guide/framework/test-pass) guide describes. JSKIT keeps no provenance
 receipts: `jskit verify` only records, in
 `node_modules/.cache/jskit/verify-passes/`, that an exact tree passed, so a
 run on the same inputs can skip running it again.

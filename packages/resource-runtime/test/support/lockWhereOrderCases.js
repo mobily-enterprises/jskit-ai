@@ -305,6 +305,18 @@ function lockWhereOrderCases(connect) {
           await assert.rejects(pagesOf(links.lockPages(filters, { ...tx, pageBy })),
             (error) => error instanceof TypeError && /links\.lockPages\(\) pageBy names a filter/u.test(error.message), JSON.stringify([filters, pageBy]));
         }
+        // "02" matches action 2's links, ids 3 and 9, as 2 does, but is not the value their column stores, so the page
+        // after them would read them again, and again: lockPages throws rather than page forever.
+        const read = [];
+        await assert.rejects(async () => {
+          for await (const page of links.lockPages({ actionIds: ["02"] }, { ...tx, pageBy: "actionIds", pageSize: 2, fields: ["target"] })) {
+            read.push(page.map(({ target }) => target));
+            if (read.length > 10) {
+              throw new Error("lockPages answered more than 10 pages: its pages never end");
+            }
+          }
+        }, { name: "Error", message: 'links.lockPages() read the row "3" again: give pageBy\'s values as actionId stores them.' });
+        assert.deepEqual(read, [["T2-0", "T2-1"]]);
       });
     }],
 

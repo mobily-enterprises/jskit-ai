@@ -91,8 +91,8 @@ function requireUnambiguous(projection) {
   });
 }
 
-// Rows kept in memory across every cached conversation. A conversation with more rows
-// than this is read from the database on each access.
+// Rows kept in memory across every cached conversation, by default. A conversation with more rows
+// than the limit is read from the database on each access.
 const CACHED_ROWS = 50_000;
 
 /** The SQL rows are authoritative. Core supplies the transaction methods;
@@ -105,8 +105,13 @@ const CACHED_ROWS = 50_000;
  * @param {object} dependencies
  * @param {import("./types.js").ConversationsRepository} dependencies.conversationsRepository
  * @param {import("./types.js").MessagesRepository} dependencies.messagesRepository
+ * @param {number} [dependencies.cacheRowLimit] The rows kept in memory across every cached conversation (50,000):
+ *   past it the oldest cached conversations leave first, and a longer conversation is never cached.
  */
-function createSqlConversationStorage({ conversationsRepository, messagesRepository }) {
+function createSqlConversationStorage({ conversationsRepository, messagesRepository, cacheRowLimit = CACHED_ROWS }) {
+  if (!Number.isSafeInteger(cacheRowLimit) || cacheRowLimit < 0) {
+    throw new TypeError("The conversation storage's cacheRowLimit must be a whole number of rows.");
+  }
   const cache = new Map();
   let cachedRows = 0;
 
@@ -119,11 +124,11 @@ function createSqlConversationStorage({ conversationsRepository, messagesReposit
 
   function remember(id, entry) {
     forget(id);
-    if (!entry.revision || entry.rows.length > CACHED_ROWS) return;
+    if (!entry.revision || entry.rows.length > cacheRowLimit) return;
     cache.set(id, entry);
     cachedRows += entry.rows.length;
     for (const [oldest, value] of cache) {
-      if (cachedRows <= CACHED_ROWS) break;
+      if (cachedRows <= cacheRowLimit) break;
       cache.delete(oldest);
       cachedRows -= value.rows.length;
     }

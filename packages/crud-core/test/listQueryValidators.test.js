@@ -74,7 +74,13 @@ test("listRecordIdsQueryValidator takes one record id or a list of them as a lis
     validateSchemaPayload(listRecordIdsQueryValidator, { id: ["7", "12"] }, { phase: "input" }),
     { id: ["7", "12"] }
   );
-  assert.throws(() => validateSchemaPayload(listRecordIdsQueryValidator, { id: "seven" }, { phase: "input" }));
+  assert.throws(() => validateSchemaPayload(listRecordIdsQueryValidator, { id: "seven" }, { phase: "input" }), (error) => {
+    assert.deepEqual({ fieldErrors: error.fieldErrors, fieldErrorCodes: error.fieldErrorCodes }, {
+      fieldErrors: { id: "Value could not be cast to the required type." },
+      fieldErrorCodes: { id: { code: "kernel.validation.field.typeCastFailed", params: {} } }
+    });
+    return true;
+  });
   const compiled = compileRouteValidator({ query: listRecordIdsQueryValidator });
   assert.deepEqual(compiled.schema.querystring.required || [], []);
 });
@@ -190,7 +196,11 @@ test("a fieldset for a type the includes reach below their first level waits for
   assert.deepEqual(validateSchemaPayload(deferred, {
     fields: { orders: ["reference"], regions: ["name"], tags: ["label"] }
   }, { phase: "input" }), { fields: { orders: ["reference"], regions: ["name"], tags: ["label"] } });
-  assert.ok(refusal(() => validateSchemaPayload(deferred, { fields: { orders: ["secret"] } }, { phase: "input" })).fieldErrors);
+  const unnamed = refusal(() => validateSchemaPayload(deferred, { fields: { orders: ["secret"] } }, { phase: "input" }));
+  assert.deepEqual({ fieldErrors: unnamed.fieldErrors, fieldErrorCodes: unnamed.fieldErrorCodes }, {
+    fieldErrors: { "fields.orders.0": "Value must match one of the allowed enum values." },
+    fieldErrorCodes: { "fields.orders.0": { code: "kernel.validation.field.enumValue", params: { allowed: ["reference", "customerId"] } } }
+  });
   // A contract whose includes stop at their first level has nothing to defer.
   const flat = createCrudResource({ namespace: "orders", viewFields: { customerId: { type: "integer", belongsTo: "customers", as: "customer" } } });
   assert.equal(

@@ -56,7 +56,6 @@ const SCREENS = Object.freeze([
 ]);
 
 test("shell-web keeps its Material 3 baselines in light and dark at every window size", options, async ({ browser, vite }) => {
-  test.setTimeout(300_000);
   for (const viewport of DEFAULT_VIEWPORTS) {
     for (const theme of ["light", "dark"]) {
       const context = await browser.newContext({
@@ -128,7 +127,6 @@ const STATE_TARGETS = Object.freeze([
 ]);
 
 test("buttons and chips keep every state layer inside their shape, in light and dark", options, async ({ browser, vite }) => {
-  test.setTimeout(180_000);
   for (const theme of ["light", "dark"]) {
     const context = await browser.newContext({
       baseURL: vite.baseURL,

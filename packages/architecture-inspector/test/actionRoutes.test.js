@@ -56,37 +56,39 @@ const GRAPH = {
 
 const EXECUTE = "fn:packages/graph/src/server/actions.js#8:14";
 
-test("action route scopes give entry operations their path, action and exact controller", async (t) => {
+// One inspection of GRAPH serves both subtests.
+test("GRAPH's entry operations, entry points and calls", async (t) => {
   const { result } = await inspectCallsOf(t, GRAPH, { httpScope: "demo" });
-  const entries = result.entryOperations.map((entry) => [entry.key.method, entry.key.operation, entry.actionId, entry.controllerFunctionId]);
-  assert.deepEqual(entries.sort((left, right) => left[1].localeCompare(right[1])), [
-    ["POST", "/api/app/:slug/graph/refresh-all", undefined, "fn:packages/graph/src/server/registerRoutes.js#13:51"],
-    ["POST", "/api/app/:slug/graph/sessions/:sessionId/refresh", "demo.graph.refresh", EXECUTE],
-    ["GET", "/api/app/:slug/graph/sessions/:sessionId/status", "demo.graph.status.read", EXECUTE]
-  ]);
-  assert.ok(result.entryOperations.every((entry) => entry.key.scope === "demo" && entry.resolution === "resolved"));
-  assert.deepEqual(result.diagnostics.filter((entry) => entry.code.startsWith("ACTION_")).map((entry) => [entry.code, entry.path]),
-    [["ACTION_ROUTE_UNRESOLVED", "packages/graph/src/server/registerRoutes.js"]]);
-});
+  await t.test("action route scopes give entry operations their path, action and exact controller", () => {
+    const entries = result.entryOperations.map((entry) => [entry.key.method, entry.key.operation, entry.actionId, entry.controllerFunctionId]);
+    assert.deepEqual(entries.sort((left, right) => left[1].localeCompare(right[1])), [
+      ["POST", "/api/app/:slug/graph/refresh-all", undefined, "fn:packages/graph/src/server/registerRoutes.js#13:51"],
+      ["POST", "/api/app/:slug/graph/sessions/:sessionId/refresh", "demo.graph.refresh", EXECUTE],
+      ["GET", "/api/app/:slug/graph/sessions/:sessionId/status", "demo.graph.status.read", EXECUTE]
+    ]);
+    assert.ok(result.entryOperations.every((entry) => entry.key.scope === "demo" && entry.resolution === "resolved"));
+    assert.deepEqual(result.diagnostics.filter((entry) => entry.code.startsWith("ACTION_")).map((entry) => [entry.code, entry.path]),
+      [["ACTION_ROUTE_UNRESOLVED", "packages/graph/src/server/registerRoutes.js"]]);
+  });
 
-test("named actions become action entry points, and executeAction calls reach them exactly", async (t) => {
-  const { result } = await inspectCallsOf(t, GRAPH, { httpScope: "demo" });
-  assert.deepEqual(result.entryPoints.map((entry) => [entry.id, entry.kind, entry.title, entry.file, entry.functionIds, entry.actionId]), [
-    ["entry:action:demo.graph.status.read", "action", "demo.graph.status.read", "packages/graph/src/server/actions.js", [EXECUTE], "demo.graph.status.read"],
-    ["entry:action:demo.graph.refresh", "action", "demo.graph.refresh", "packages/graph/src/server/actions.js", [EXECUTE], "demo.graph.refresh"]
-  ]);
-  const [entry] = result.entryPoints;
-  assert.deepEqual(Object.keys(entry), ["id", "resolution", "kind", "title", "file", "functionIds", "pageId", "componentId", "operationKey", "actionId", "evidence"]);
-  assert.deepEqual([entry.pageId, entry.componentId, entry.operationKey], [null, null, null]);
+  await t.test("named actions become action entry points, and executeAction calls reach them exactly", () => {
+    assert.deepEqual(result.entryPoints.map((entry) => [entry.id, entry.kind, entry.title, entry.file, entry.functionIds, entry.actionId]), [
+      ["entry:action:demo.graph.status.read", "action", "demo.graph.status.read", "packages/graph/src/server/actions.js", [EXECUTE], "demo.graph.status.read"],
+      ["entry:action:demo.graph.refresh", "action", "demo.graph.refresh", "packages/graph/src/server/actions.js", [EXECUTE], "demo.graph.refresh"]
+    ]);
+    const [entry] = result.entryPoints;
+    assert.deepEqual(Object.keys(entry), ["id", "resolution", "kind", "title", "file", "functionIds", "pageId", "componentId", "operationKey", "actionId", "evidence"]);
+    assert.deepEqual([entry.pageId, entry.componentId, entry.operationKey], [null, null, null]);
 
-  const [execute] = callsFrom(result, "request.executeAction");
-  assert.deepEqual([execute.resolution, execute.certainty, execute.method, execute.targets], ["resolved", "exact", "route-action", [EXECUTE]]);
-  // One execute serves both unrolled actions, so its call is ambiguous between
-  // the injected service's two methods.
-  const [dispatch] = callsFrom(result, "graph[method]");
-  assert.deepEqual([dispatch.resolution, dispatch.certainty, dispatch.method, dispatch.targets], ["ambiguous", "probable", "di-binding",
-    ["fn:packages/graph/src/server/feature.js#4:35", "fn:packages/graph/src/server/feature.js#4:63"]]);
-  assert.equal(result.capabilities.entryPoints, "partial");
+    const [execute] = callsFrom(result, "request.executeAction");
+    assert.deepEqual([execute.resolution, execute.certainty, execute.method, execute.targets], ["resolved", "exact", "route-action", [EXECUTE]]);
+    // One execute serves both unrolled actions, so its call is ambiguous between
+    // the injected service's two methods.
+    const [dispatch] = callsFrom(result, "graph[method]");
+    assert.deepEqual([dispatch.resolution, dispatch.certainty, dispatch.method, dispatch.targets], ["ambiguous", "probable", "di-binding",
+      ["fn:packages/graph/src/server/feature.js#4:35", "fn:packages/graph/src/server/feature.js#4:63"]]);
+    assert.equal(result.capabilities.entryPoints, "partial");
+  });
 });
 
 test("actions a feature adds behind a flag, each frozen on its own, are entry points", async (t) => {

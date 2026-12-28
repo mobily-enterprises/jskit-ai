@@ -13,6 +13,7 @@ import { assertRoutesMatchManifest, recordFeatureRoutes } from "../../kernel/tes
 import { WorkspacesFeature } from "../src/server/WorkspacesFeature.js";
 import { WorkspacesIntegrationsProvider } from "../src/server/WorkspacesIntegrationsProvider.js";
 import packageJson from "../package.json" with { type: "json" };
+import { everyRouteConfig } from "./support/everyRouteConfig.js";
 
 const packageMetadata = packageJson.jskit;
 
@@ -24,33 +25,6 @@ function findRoute(method, routePath) {
   return Array.isArray(routes)
     ? routes.find((entry) => entry?.method === method && entry?.path === routePath) || null
     : null;
-}
-
-// Everything on: workspaces tenancy with self-creation and invitations, so WorkspacesFeature registers every route it
-// can serve.
-function everyRouteConfig() {
-  return {
-    appPublicUrl: "http://localhost:5173",
-    tenancyMode: "workspaces",
-    tenancyPolicy: { workspace: { allowSelfCreate: true, autoProvision: "unless-member" } },
-    workspaceInvitations: { enabled: true },
-    workspaceMembers: { defaults: { inviteExpiresInMs: 86400000 } },
-    workspaceSettings: { defaults: { invitesEnabled: true } },
-    surfaceDefaultId: "customer",
-    surfaceDefinitions: {
-      customer: { id: "customer", requiresWorkspace: true, accessPolicyId: "workspace_authenticated" }
-    },
-    surfaceAccessPolicies: {
-      workspace_authenticated: { requireWorkspaceMembership: false }
-    },
-    roleCatalog: {
-      workspace: { defaultInviteRole: "member" },
-      roles: {
-        owner: { permissions: ["workspace.*"] },
-        member: { assignable: true, permissions: ["workspace.settings.view"] }
-      }
-    }
-  };
 }
 
 test("workspaces-core's published server routes are exactly the routes WorkspacesFeature registers with everything on", async (t) => {

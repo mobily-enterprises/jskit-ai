@@ -108,3 +108,35 @@ test("a global event scope carries the workspace the request resolved, and never
   // A scope that names its own workspace or user keeps it.
   assert.deepEqual(build({ ...resolved, visibilityContext: { scopeKind: "workspace", scopeOwnerId: 23 } }).scope, { kind: "workspace", id: "23" });
 });
+
+test("an entity-changed event builder refuses a missing source or entity, and an event a bad operation or realtime part", () => {
+  for (const [change, message] of [
+    [{ source: " ", entity: "settings" }, "Action entity-change source is required."],
+    [{ source: "workspace", entity: "" }, "Action entity-change entity is required."]
+  ]) {
+    assert.throws(() => createEntityChangedActionEvent({ operation: "updated", entityId: 11, ...change }), {
+      name: "TypeError",
+      message
+    });
+  }
+
+  const build = (change) => createEntityChangedActionEvent({
+    source: "workspace",
+    entity: "settings",
+    operation: "updated",
+    entityId: 11,
+    ...change
+  })({ context: {}, result: { kind: "archived" } });
+  for (const [change, message] of [
+    [{ operation: "archived" }, "Action entity-change operation must resolve to created, updated, or deleted."],
+    [{ operation: ({ result }) => result.kind }, "Action entity-change operation must resolve to created, updated, or deleted."],
+    [{ realtime: { audience: "event_scope" } }, "Action entity-change realtime.event is required."],
+    [{ realtime: { event: "settings.changed", payload: "changed" } }, "Action entity-change realtime.payload must resolve to an object."],
+    [
+      { realtime: { event: "settings.changed", payload: () => ["changed"] } },
+      "Action entity-change realtime.payload must resolve to an object."
+    ]
+  ]) {
+    assert.throws(() => build(change), { name: "TypeError", message }, message);
+  }
+});

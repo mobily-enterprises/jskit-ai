@@ -226,14 +226,17 @@ test("a caller the route's action allows still gets the field errors of what the
 
   const badQuery = await send("staff", "GET", "/api/w/acme/inbox/messages?view=nowhere");
   assert.equal(badQuery.statusCode, 400, badQuery.body);
-  assert.ok(badQuery.json().fieldErrors.view, badQuery.body);
+  assert.deepEqual(badQuery.json().fieldErrors, { view: "must be equal to one of the allowed values" }, badQuery.body);
+  assert.equal(badQuery.json().details.fieldErrorCodes.view.code, "kernel.validation.enum", badQuery.body);
   const badPath = await send("staff", "GET", "/api/w/acme/inbox/messages/007");
   assert.equal(badPath.statusCode, 400, badPath.body);
-  assert.ok(badPath.json().fieldErrors.messageId, badPath.body);
+  assert.deepEqual(badPath.json().fieldErrors, { messageId: 'must match pattern "^[1-9][0-9]*$"' }, badPath.body);
+  assert.equal(badPath.json().details.fieldErrorCodes.messageId.code, "kernel.validation.pattern", badPath.body);
   for (const path of ["replies", "notes"]) {
     const badBody = await send("staff", "POST", `/api/w/acme/inbox/${path}`, { text: "" });
     assert.equal(badBody.statusCode, 400, badBody.body);
-    assert.ok(badBody.json().fieldErrors.text, badBody.body);
+    assert.deepEqual(badBody.json().fieldErrors, { text: "Use at least 1 character." }, badBody.body);
+    assert.equal(badBody.json().details.fieldErrorCodes.text.code, "kernel.validation.field.minLength", badBody.body);
   }
 
   const listed = await send("staff", "GET", "/api/w/acme/inbox/messages?view=unread");

@@ -10,6 +10,7 @@ import { createServiceToolCatalog } from "../src/server/lib/serviceToolCatalog.j
 import { conversationRequestText } from "../src/server/conversation/continuity.js";
 import { createActionCatalogue } from "@jskit-ai/kernel/server/actions";
 import { sendCostAt, withoutSize } from "./fixtures/longConversation.js";
+import { testEnvironment } from "../../../tooling/test-support/testEnvironment.mjs";
 import { createSchema } from "json-rest-schema";
 
 const configuration = { systemPrompt: "Keep these instructions fresh.", model: "test-model", effort: "high" };
@@ -40,7 +41,7 @@ test("Claude account checks use the supplied finite capture policy without start
   const result = await f.conversation.wait();
   assert.equal(result.conversationLog[0].metadata.runtime.status, "complete", result.error);
   assert.equal(result.conversationLog[0].assistant.text, "Answer: Hello");
-  assert.ok(checks.length > 0);
+  assert.equal(checks.length, 1, "One account status read admits the first send");
 });
 
 test("a warm Claude send neither rescans the whole transcript nor authorizes its admission twice", async t => {
@@ -349,6 +350,10 @@ async function fixture(t, options = {}) {
       }
       emit(frame);
       if (nativeToolUse) {
+        // A held tool use waits until the test releases it, so the test can change the saved receipt first.
+        while (nativeToolUse.held && !existsSync(path.join(process.env.CLAUDE_CONFIG_DIR, "release-tool-use"))) {
+          await new Promise(resolve => setTimeout(resolve, 5));
+        }
         const use = { type: "assistant", session_id: id, uuid: frame.uuid + "-native-tool",
           ...(nativeToolUse.parentToolUseId ? { parent_tool_use_id: nativeToolUse.parentToolUseId } : {}), message: { content: [
           { type: "tool_use", id: frame.uuid + "-native-tool", name: nativeToolUse.name, input: nativeToolUse.input }
@@ -426,8 +431,9 @@ async function fixture(t, options = {}) {
     try { for (const runtime of runtimes) await runtime.close(); }
     finally { await rm(directory, { recursive: true, force: true }); }
   });
-  const env = { ...process.env, ANTHROPIC_AUTH_TOKEN: "", ANTHROPIC_API_KEY: "", CLAUDE_CODE_OAUTH_TOKEN: "",
-    CLAUDE_CONFIG_DIR: path.join(directory, "claude"), TEST_TRACE: trace, TEST_ACCOUNT: account, ...options.environment };
+  // A test-only environment: the fake Claude never sees the shell's keys or provider routing.
+  const env = testEnvironment({ HOME: directory, ANTHROPIC_AUTH_TOKEN: "", ANTHROPIC_API_KEY: "", CLAUDE_CODE_OAUTH_TOKEN: "",
+    CLAUDE_CONFIG_DIR: path.join(directory, "claude"), TEST_TRACE: trace, TEST_ACCOUNT: account, ...options.environment });
   function runtime() {
     const value = createConversationRuntime({ engine: "claude", storage, authorize: options.authorize || (() => true), actions: options.actions,
       toolCatalog: options.toolCatalog,
@@ -521,7 +527,7 @@ test("Claude reports common work and compaction phases and clears phase after se
   assert.deepEqual(phases, ["preparing", "working", "compacting", "working", ""]);
 });
 
-test("Claude steering queues a distinct message on the running process without interrupting it", { timeout: 30_000 }, async t => {
+test("Claude steering queues a distinct message on the running process without interrupting it", async t => {
   const f = await fixture(t);
   const started = Promise.withResolvers();
   const events = [];
@@ -566,6 +572,10 @@ test("lost Claude steering acknowledgement is recovered without another native s
   await new Promise(resolve => setTimeout(resolve, lostAcknowledgement.admissionTimeoutMs * 3));
   assert.equal(settled, false);
   assert.equal((await f.conversation.read()).status, "working");
+  // A second steer waits for the first to be admitted: it is refused, and nothing more reaches Claude.
+  await assert.rejects(f.conversation.send({ messageId: "second-steer", text: "And another thing", steer: true }), { statusCode: 409,
+    code: "conversation_busy", message: "Wait for the pending instruction to be admitted before steering again.",
+    messageCode: "assistant.conversation.waitForInstructionAdmission" });
   // The person's Stop ends the turn; the steer is retired uncertain, and recovery finds Claude had it.
   assert.deepEqual(await f.conversation.cancel(), { stopped: true });
   await assert.rejects(steering);
@@ -817,7 +827,7 @@ test("Claude keeps a raised result limit's results whole: its tools declare that
   assert.deepEqual(raised.sizes, raised.sizes.map(() => 128 * 1024 + 1024));
   // At the default limit, Claude keeps its own.
   const ordinary = await limits(createServiceToolCatalog(actions));
-  assert.equal(ordinary.cap, process.env.MAX_MCP_OUTPUT_TOKENS ?? null);
+  assert.equal(ordinary.cap, null);
   assert.deepEqual(ordinary.sizes, ordinary.sizes.map(() => null));
   // Claude keeps the application's tools loaded instead of finding them through its tool search first.
   for (const listed of [raised, ordinary]) assert.deepEqual(listed.alwaysLoad, listed.sizes.map(() => true));
@@ -981,6 +991,16 @@ test("changed native login cannot continue another account's conversation", asyn
   assert.equal((await f.conversation.read()).conversationLog.length, 1);
 });
 
+test("a Claude account with no signed-in email is refused before any message reaches Claude", async t => {
+  const f = await fixture(t);
+  // Claude's account status names no email: nobody is signed in.
+  await writeFile(f.account, "");
+  await assert.rejects(f.conversation.send(input), { message: "Sign in with claude auth login before using this conversation.",
+    messageCode: "assistant.claude.signInRequired" });
+  assert.equal((await f.trace()).filter(row => row.frame?.type === "user").length, 0, "nothing reached Claude");
+  assert.deepEqual((await f.conversation.read()).conversationLog, [], "and nothing was saved");
+});
+
 test("workspace-authorized Claude account changes retire the old process and resume native history", async t => {
   const f = await fixture(t, { allowAccountChange: true });
   await f.conversation.send(input);
@@ -1069,10 +1089,10 @@ test("Claude changes provider controls before model and keeps the native convers
   trace = await f.trace();
   requests = trace.filter(row => row.frame?.type === "control_request").map(row => row.frame.request);
   assert.equal(requests.at(-2).settings.env.ANTHROPIC_AUTH_TOKEN, "");
-  assert.equal(requests.at(-2).settings.env.ANTHROPIC_BASE_URL, process.env.ANTHROPIC_BASE_URL || "https://api.anthropic.com");
-  assert.equal(requests.at(-2).settings.env.ANTHROPIC_DEFAULT_SONNET_MODEL, process.env.ANTHROPIC_DEFAULT_SONNET_MODEL || "");
-  assert.equal(requests.at(-2).settings.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW, process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW || "");
-  assert.equal(requests.at(-2).settings.env.CLAUDE_CODE_SUBAGENT_MODEL, process.env.CLAUDE_CODE_SUBAGENT_MODEL || "");
+  assert.equal(requests.at(-2).settings.env.ANTHROPIC_BASE_URL, "https://api.anthropic.com");
+  assert.equal(requests.at(-2).settings.env.ANTHROPIC_DEFAULT_SONNET_MODEL, "");
+  assert.equal(requests.at(-2).settings.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW, "");
+  assert.equal(requests.at(-2).settings.env.CLAUDE_CODE_SUBAGENT_MODEL, "");
   assert.equal(trace.filter(row => row.args?.includes("--print")).length, 1);
   assert.equal(await f.storage.read("conversation", async tx => (await tx.readMetadata()).runtime.binding.conversationId), original);
 });
@@ -1155,13 +1175,17 @@ test("authorized Claude connections preserve native history across provider chan
   const restored = returned.filter(row => row.frame?.request?.subtype === "apply_flag_settings").at(-1).frame.request.settings;
   assert.equal(restored.env.ANTHROPIC_AUTH_TOKEN, "");
   assert.equal(restored.env.ANTHROPIC_MODEL, "");
-  assert.equal(last.routing.ANTHROPIC_MODEL, process.env.ANTHROPIC_MODEL);
+  assert.equal(last.routing.ANTHROPIC_MODEL, undefined, "the restarted process gets no model routing from the host");
 });
 
 test("Claude validates exact connection models and supported effort before native dispatch", async t => {
-  const f = await fixture(t, { connections: { resolve: async () => ({ providerId: "deepseek", model: "deepseek-flash", apiKey: "test-key" }) } });
-  for (const [override, message] of [[{ model: "deepseek-v4-pro" }, /differs from/], [{ effort: "medium" }, /does not support/]]) {
-    await f.conversation.select({ operationId: `unsupported-${override.model || override.effort}`,
+  // The "renamed" connection names a model that is not in the provider's catalogue.
+  const f = await fixture(t, { connections: { resolve: async ({ integrationId }) => ({ providerId: "deepseek",
+    model: integrationId === "renamed" ? "deepseek-renamed" : "deepseek-flash", apiKey: "test-key" }) } });
+  for (const [override, message] of [[{ model: "deepseek-v4-pro" }, /differs from/], [{ effort: "medium" }, /does not support/],
+    [{ integrationId: "renamed" }, { message: "This exact provider/model is not supported by the Claude integration. Choose a supported model without renaming it.",
+      messageCode: "assistant.claude.modelUnsupported" }]]) {
+    await f.conversation.select({ operationId: `unsupported-${override.model || override.effort || override.integrationId}`,
       expectedSegmentId: (await f.conversation.read()).segmentId, engine: "claude",
       configuration: { systemPrompt: configuration.systemPrompt, integrationId: "foreign", ...override } });
     await assert.rejects(f.conversation.send(input), message);
@@ -1291,6 +1315,12 @@ test("Claude native goal commands use ordinary admission, pause retains the goal
     pause: { delivery: "control", interruptsTurn: true }, cancel: { delivery: "message", interruptsTurn: true }
   });
   const start = { action: "set", objective: "Tests pass", messageId: "set-goal", expectedSegmentId: segmentId, tokenBudget: null };
+  // A goal sent for a conversation segment that is no longer current is refused before anything is admitted.
+  await assert.rejects(f.conversation.updateGoal({ ...start, messageId: "stale-goal", expectedSegmentId: `${segmentId}-earlier` }),
+    { statusCode: 409, code: "conversation_goal_changed", message: "The conversation changed before this goal command was sent.",
+      messageCode: "assistant.conversation.goalConversationChanged" });
+  assert.deepEqual((await f.conversation.read()).conversationLog, [], "the stale goal is not saved");
+  assert.equal(await f.conversation.readGoal(), null);
   const started = await f.conversation.updateGoal(start);
   assert.equal(started.status, "accepted");
   assert.equal((await f.conversation.read()).conversationLog[0].user.text, "/goal Tests pass");
@@ -2079,6 +2109,38 @@ test("completed Claude result-save retry preserves the exact original result wit
   } finally { await f.close(); }
 });
 
+test("completed Claude refuses to save a result over a reserved operation another server changed while it ran", async t => {
+  let receipt;
+  let changedCall;
+  const f = await completedEnvelopeFixture(t, { async execute() {
+    // Another server rewrites the reserved call's arguments while this action runs.
+    await f.storage.write("conversation", async tx => {
+      const [reserved] = (await tx.readTurn(receipt.turnId)).metadata.applicationTools;
+      changedCall = { ...reserved, arguments: '{"other":true}' };
+      await tx.updateTurnMetadata(receipt.turnId, { applicationTools: [changedCall] });
+    });
+    return { value: 42 };
+  } });
+  try {
+    receipt = await f.complete();
+    const prepared = await f.prepare(receipt);
+    await assert.rejects(executeCompletedEnvelope(prepared), { statusCode: 409, code: "conversation_saved_operation_changed",
+      message: "The saved response operation changed.", messageCode: "assistant.conversation.savedOperationChanged" });
+    assert.equal(f.effects(), 1);
+    const saved = await f.storage.read("conversation", tx => tx.readTurn(receipt.turnId));
+    assert.deepEqual(saved.metadata.applicationTools, [changedCall], "The other server's operation is not overwritten");
+    assert.equal(changedCall.status, "running");
+    await assert.rejects(executeCompletedEnvelope(prepared), error => error.code === "conversation_storage_unavailable");
+    // Once the reserved operation is restored, the retry saves the result the action already returned.
+    await f.storage.write("conversation", tx => tx.updateTurnMetadata(receipt.turnId, { applicationTools: [{ ...changedCall, arguments: "{}" }] }));
+    assert.deepEqual(await f.conversation.retrySave(), { saved: true });
+    const restored = (await f.storage.read("conversation", tx => tx.readTurn(receipt.turnId))).metadata.applicationTools;
+    assert.deepEqual(restored.map(({ arguments: text, status, result }) => ({ text, status, result })),
+      [{ text: "{}", status: "complete", result: await executeCompletedEnvelope(prepared) }]);
+    assert.equal(f.effects(), 1);
+  } finally { await f.close(); }
+});
+
 test("completed Claude external account changes refuse repeatedly without fingerprint promotion", async t => {
   let apiKey = "completed-old-fixture-key";
   const f = await completedEnvelopeFixture(t, { configuration: { integrationId: "foreign", model: undefined, effort: "low" },
@@ -2287,7 +2349,8 @@ test("completed Claude unknown application outcomes never replay after the actua
     const saved = await f.storage.read("conversation", tx => tx.readTurn(receipt.turnId));
     assert.equal(saved.metadata.applicationTools[0].status, "unknown");
     assert.equal(saved.metadata.applicationTools[0].result.ok, false);
-    assert.ok(saved.metadata.applicationTools[0].result.error.status >= 500);
+    assert.deepEqual(saved.metadata.applicationTools[0].result,
+      { ok: false, error: { code: "assistant_tool_failed", message: "Tool call failed.", status: 500 } });
     await assert.rejects(executeCompletedEnvelope(second), error => error.code === "conversation_tool_outcome_unknown");
     await f.reopen();
     await assert.rejects(executeCompletedEnvelope(await f.prepare(receipt)), error => error.code === "conversation_tool_outcome_unknown");
@@ -2382,9 +2445,13 @@ test("completed Claude native-tool tracking refuses marked and mixed steering be
     assert.equal((await f.trace()).find(row => row.frame?.type === "user").frame.message.content, waitEvent);
     const before = await f.storage.read("conversation", tx => tx.readMetadata());
     await assert.rejects(f.conversation.send({ messageId: "ordinary-steer", text: "Different instruction", steer: true }),
-      error => error.code === "conversation_not_steerable");
+      { statusCode: 409, code: "conversation_not_steerable",
+        message: "Completed Claude responses cannot share a native steering turn. Wait for the response or stop it.",
+        messageCode: "assistant.conversation.completedClaudeNotSteerable" });
     await assert.rejects(f.conversation.wake({ messageId: "marked-steer", text: "Different application instruction", steer: true }),
-      error => error.code === "conversation_not_steerable");
+      { statusCode: 409, code: "conversation_not_steerable",
+        message: "Completed Claude responses cannot share a native steering turn. Wait for the response or stop it.",
+        messageCode: "assistant.conversation.completedClaudeNotSteerable" });
     const after = await f.storage.read("conversation", tx => tx.readMetadata());
     assert.deepEqual(after.runtime.request, before.runtime.request);
     assert.equal((await f.trace()).filter(row => row.frame?.type === "user").length, 1);
@@ -2396,7 +2463,9 @@ test("completed Claude native-tool tracking refuses marked and mixed steering be
     assert.equal((await f.trace()).filter(row => row.frame?.type === "user").at(-1).frame.message.content, "wait");
     const ordinary = await f.storage.read("conversation", tx => tx.readMetadata());
     await assert.rejects(f.conversation.wake({ messageId: "mixed-marked", text: "New application response", steer: true }),
-      error => error.code === "conversation_not_steerable");
+      { statusCode: 409, code: "conversation_not_steerable",
+        message: "Completed Claude responses cannot share a native steering turn. Wait for the response or stop it.",
+        messageCode: "assistant.conversation.completedClaudeNotSteerable" });
     assert.deepEqual((await f.storage.read("conversation", tx => tx.readMetadata())).runtime.request, ordinary.runtime.request);
     assert.equal((await f.trace()).filter(row => row.frame?.type === "user").length, 2);
     assert.equal(f.effects(), 0);
@@ -2415,14 +2484,16 @@ test("completed Claude native-tool tracking refuses steering a retained marked u
     assert.equal(before.runtime.request.completedEnvelope, true);
     assert.equal(before.runtime.request.attempted, true);
     await assert.rejects(f.conversation.send({ messageId: "retained-mixed-steer", text: "New instruction", steer: true }),
-      error => error.code === "conversation_not_steerable");
+      { statusCode: 409, code: "conversation_not_steerable",
+        message: "Completed Claude responses cannot share a native steering turn. Wait for the response or stop it.",
+        messageCode: "assistant.conversation.completedClaudeNotSteerable" });
     assert.deepEqual((await f.storage.read("conversation", tx => tx.readMetadata())).runtime.request, before.runtime.request);
     assert.equal((await f.trace()).filter(row => row.frame?.type === "user").length, 1);
     assert.equal(f.effects(), 0);
   } finally { await f.close(); }
 });
 
-test("completed Claude native-tool tracking preserves ordinary native steering in the opted runtime", { timeout: 30_000 }, async t => {
+test("completed Claude native-tool tracking preserves ordinary native steering in the opted runtime", async t => {
   const f = await completedEnvelopeFixture(t);
   const progress = Promise.withResolvers();
   await f.conversation.subscribe(event => {
@@ -2497,6 +2568,27 @@ test("completed Claude native-tool tracking propagates its receipt write failure
     assert.equal(attempts, 1, "The awaited native callback does not swallow or repeat a failed receipt write");
     await assert.rejects(f.prepare({ messageId: receipt.messageId, turnId: receipt.turnId }),
       error => error.code === "conversation_completed_response_no_receipt");
+    assert.equal(f.effects(), 0);
+  } finally { await f.close(); }
+});
+
+test("completed Claude native-tool tracking refuses an observation whose saved receipt changed, and runs no action", async t => {
+  const f = await completedEnvelopeFixture(t, { nativeToolUse: { name: "numbers_read", input: {}, held: true } });
+  try {
+    const receipt = await f.conversation.wake({ messageId: "changed-receipt", text: "Read a number" });
+    // Another writer drops the admitted turn's tracking evidence before Claude's tool use arrives.
+    await f.storage.write("conversation", async tx => {
+      const turn = await tx.readTurn(receipt.turnId);
+      assert.equal(turn.metadata.runtime.nativeToolAttempt, false);
+      const { nativeToolAttempt: _dropped, ...runtime } = turn.metadata.runtime;
+      await tx.updateTurnMetadata(receipt.turnId, { runtime });
+    });
+    await writeFile(path.join(f.driverOptions.host.env.CLAUDE_CONFIG_DIR, "release-tool-use"), "");
+    const state = await f.conversation.wait();
+    assert.equal(state.error, "The native tool observation lost its exact admitted receipt.");
+    const saved = await f.storage.read("conversation", tx => tx.readTurn(receipt.turnId));
+    assert.equal(saved.metadata.runtime.nativeToolAttempt, false, "the stopped turn records no native attempt");
+    assert.equal(saved.metadata.runtime.status, "interrupted");
     assert.equal(f.effects(), 0);
   } finally { await f.close(); }
 });
@@ -2618,7 +2710,9 @@ test("completed Claude retained wake exclusions cannot change on a same-ID retry
     assert.deepEqual((await f.storage.read("conversation", tx => tx.readMetadata())).runtime.request, retained.runtime.request);
     assert.equal((await f.trace()).filter(row => row.frame?.type === "user").length, 1);
     await assert.rejects(f.conversation.wake({ messageId: "different-exclusions", text: "Read a number" }, { excludedMessageIds: ["batch-a"] }),
-      error => error.code === "conversation_delivery_uncertain");
+      { statusCode: 409, code: "conversation_delivery_uncertain",
+        message: "Check delivery of the previous instruction before preparing another completed response.",
+        messageCode: "assistant.conversation.previousInstructionUnchecked" });
     assert.deepEqual((await f.storage.read("conversation", tx => tx.readMetadata())).runtime.request, retained.runtime.request);
     await f.storage.write("conversation", async tx => {
       const metadata = await tx.readMetadata();

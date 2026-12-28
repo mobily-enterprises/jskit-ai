@@ -768,15 +768,18 @@ The package fixture tests competing acceptance, refusal, revocation and replacem
 in both winning orders on independent MySQL/MariaDB and PostgreSQL connections.
 SQLite skips those races.
 
-Use only a verified empty disposable database named
-`jskit_repository_test_*` for native tests. The runner verifies the actual target,
-reports its engine version, applies package migrations and drops fixture tables.
+In the JSKIT repository, the package's tests run from its own directory, on
+SQLite by default, and the
+[README's Common commands](https://github.com/mobily-enterprises/jskit-ai/blob/main/README.md#common-commands)
+name the database settings a data test takes. The race tests on MySQL/MariaDB or
+PostgreSQL run once per engine, the integration file alone with that engine's
+`JSKIT_REPOSITORY_TEST_DATABASE_URL`, an empty database named
+`jskit_repository_test_*`; the file checks the target, reports its engine
+version, applies the package migrations and drops its fixture tables.
 
 ```sh
-npx jskit test packages/workspaces-core/test/*.test.js
-# Set JSKIT_REPOSITORY_TEST_DATABASE_URL to the verified empty disposable target.
-npx jskit test packages/workspaces-core/test/repositories.integration.test.js
-npm run verify
+cd packages/workspaces-core
+npx jskit test test/repositories.integration.test.js
 ```
 
 Run the application's `npm run jskit:update`, restart its backend and verify that

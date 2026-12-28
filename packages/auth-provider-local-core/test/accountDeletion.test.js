@@ -119,11 +119,63 @@ test("an Apple account needs a recent sign-in and a fresh Apple code, which revo
   assert.equal((await local.authenticateRequest(request())).authenticated, false);
 });
 
+/** Signs an Apple account in from the app's sheet and answers its app request maker. */
+async function appleAppSignIn(local, sub) {
+  const { nonce } = await local.nativeSignInNonce();
+  const idToken = await signIdentity({ iss: "https://appleid.apple.com", aud: "com.example.app", sub, email: `${sub}@privaterelay.appleid.com`, email_verified: "true", nonce });
+  const request = { ip: "203.0.113.9", headers: {}, cookies: {}, authCredentials: "app" };
+  const signedIn = await local.nativeSignIn({ provider: "apple", idToken, nonce }, request);
+  local.writeSessionCookies({ request, setCookie() {} }, signedIn.session);
+  return () => app(request.appSession.accessToken);
+}
+
+test("an Apple code no client id is accepted for, or a revoke Apple refuses, deletes nothing", async (t) => {
+  const calls = [];
+  let revokeStatus = 200;
+  const appleFetch = async (url, init) => {
+    const body = new URLSearchParams(init.body);
+    calls.push([url.replace("https://appleid.apple.com", ""), body.get("client_id"), body.get("code") || body.get("token")]);
+    if (url.endsWith("/auth/token")) {
+      return body.get("code") === "good-code"
+        ? new Response(JSON.stringify({ access_token: "a-apple" }), { status: 200 })
+        : new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 });
+    }
+    return new Response("", { status: revokeStatus });
+  };
+  const { local } = await service(t, { appleFetch });
+  const request = await appleAppSignIn(local, "004.apple");
+  const deleted = [];
+  const beforeDelete = async (account) => deleted.push(account);
+
+  await assert.rejects(local.deleteAccount(request(), { appleAuthorizationCode: "stale-code" }, { beforeDelete }), {
+    status: 400,
+    code: "auth.local.account.appleCodeInvalid",
+    message: "Apple did not accept this sign-in. Sign in with Apple again, then delete the account."
+  });
+  assert.deepEqual(calls.splice(0), [
+    ["/auth/token", "com.example.web", "stale-code"],
+    ["/auth/token", "com.example.app", "stale-code"]
+  ], "each client id is tried, and nothing is revoked");
+
+  revokeStatus = 503;
+  await assert.rejects(local.deleteAccount(request(), { appleAuthorizationCode: "good-code" }, { beforeDelete }), {
+    message: "Apple refused to revoke the account's authorization (503)."
+  });
+  // Without a refresh token, the access token is the one revoked.
+  assert.deepEqual(calls.splice(0), [
+    ["/auth/token", "com.example.web", "good-code"],
+    ["/auth/revoke", "com.example.web", "a-apple"]
+  ]);
+  assert.deepEqual(deleted, [], "the application's records stay");
+  assert.equal((await local.authenticateRequest(request())).authenticated, true, "the account and its session stay");
+});
+
 test("an account without a password needs a sign-in from the last ten minutes", async (t) => {
   // A refused deletion never reaches Apple; a recent sign-in's revocation is answered here, never by Apple itself.
   const calls = [];
-  const appleFetch = async (url) => {
-    calls.push(url);
+  const appleFetch = async (url, init) => {
+    const body = new URLSearchParams(init.body);
+    calls.push([url.replace("https://appleid.apple.com", ""), body.get("client_id"), body.get("code") || body.get("token")]);
     return url.endsWith("/auth/token")
       ? new Response(JSON.stringify({ refresh_token: "r-apple", access_token: "a-apple" }), { status: 200 })
       : new Response("", { status: 200 });
@@ -144,8 +196,11 @@ test("an account without a password needs a sign-in from the last ten minutes", 
   t.mock.timers.enable({ apis: ["Date"], now: start + 9 * 60 * 1000 });
   assert.deepEqual(await local.deleteAccount(app(recent), { appleAuthorizationCode: "y" }), { ok: true, session: null });
   assert.equal((await local.authenticateRequest(app(recent))).authenticated, false);
+  assert.deepEqual(calls, [
+    ["/auth/token", "com.example.web", "y"],
+    ["/auth/revoke", "com.example.web", "r-apple"]
+  ], "a recent sign-in's deletion revokes it at Apple");
   const reachedApple = calls.length;
-  assert.ok(reachedApple > 0, "a recent sign-in's deletion revokes it at Apple");
 
   t.mock.timers.setTime(start + 11 * 60 * 1000);
   await assert.rejects(local.deleteAccount(app(old), { appleAuthorizationCode: "x" }), {

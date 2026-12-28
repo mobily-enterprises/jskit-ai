@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
 import { fileURLToPath } from "node:url";
+import { compileScript, parse } from "@vue/compiler-sfc";
 import { createRenderer, defineComponent, h } from "vue";
 import { importSfcs } from "./support/importSfc.js";
 
@@ -17,6 +20,23 @@ const outletStubUrl = `data:text/javascript,${encodeURIComponent(
 )}`;
 const [ShellOutletMenuWidget] = await importSfcs([componentUrl], (specifier) =>
   specifier === "./ShellOutlet.vue" ? outletStubUrl : null);
+
+// The client index as an app imports it: every single-file component it exports compiled to a plain module, and the
+// stylesheets Vuetify's components import, which Node does not load, as empty modules.
+const indexHooks = registerHooks({
+  load(url, context, nextLoad) {
+    if (url.endsWith(".css")) return { format: "module", source: "", shortCircuit: true };
+    if (!url.startsWith("file:") || !url.endsWith(".vue")) return nextLoad(url, context);
+    const { descriptor } = parse(readFileSync(new URL(url), "utf8"));
+    return { format: "module", shortCircuit: true, source: compileScript(descriptor, { id: url, inlineTemplate: true }).content };
+  }
+});
+let clientIndex;
+try {
+  clientIndex = await import("../src/client/index.js");
+} finally {
+  indexHooks.deregister();
+}
 
 // Mounts the widget with Vuetify's components as stubs that keep their props, and lists every node it draws.
 function mountWidget(props) {
@@ -56,8 +76,7 @@ test("shell-web outlet menu widget draws its placements from the outlet it is gi
 });
 
 test("shell-web exports the outlet menu widget from both client index and package exports", async () => {
-  const clientIndexSource = await readFile(path.join(PACKAGE_DIR, "src", "client", "index.js"), "utf8");
-  assert.match(clientIndexSource, /export \{ default as ShellOutletMenuWidget \} from "\.\/components\/ShellOutletMenuWidget\.vue";/);
+  assert.equal(clientIndex.ShellOutletMenuWidget, ShellOutletMenuWidget);
 
   const packageJson = JSON.parse(await readFile(path.join(PACKAGE_DIR, "package.json"), "utf8"));
   assert.equal(

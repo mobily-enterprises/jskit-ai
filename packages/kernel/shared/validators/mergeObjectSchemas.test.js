@@ -26,11 +26,15 @@ test("mergeObjectSchemas merges disjoint object schemas", () => {
     }
   ]);
 
-  assert.equal(mergedSchema.type, "object");
-  assert.equal(mergedSchema.additionalProperties, false);
-  assert.equal(typeof mergedSchema.properties.cursor, "object");
-  assert.equal(typeof mergedSchema.properties.search, "object");
-  assert.deepEqual(mergedSchema.required || [], []);
+  assert.deepEqual(mergedSchema, {
+    type: "object",
+    properties: {
+      cursor: { type: "string", minLength: 1 },
+      search: { type: "string", minLength: 1 }
+    },
+    additionalProperties: false
+  });
+  assert.equal(Object.hasOwn(mergedSchema, "required"), false);
 });
 
 test("mergeObjectSchemas preserves required fields through merged property definitions", () => {
@@ -89,4 +93,32 @@ test("mergeObjectSchemas rejects duplicate properties with different schema obje
       ]),
     /duplicate property "workspaceSlug"/
   );
+});
+
+test("mergeObjectSchemas accepts the same property schema object under two schemas, and answers a copy", () => {
+  const workspaceSlug = { type: "string", minLength: 1 };
+  const mergedSchema = mergeObjectSchemas([
+    { type: "object", properties: { workspaceSlug }, required: ["workspaceSlug"] },
+    { type: "object", properties: { workspaceSlug, inviteId: { type: "string" } }, required: ["workspaceSlug"] }
+  ]);
+
+  assert.deepEqual(mergedSchema, {
+    type: "object",
+    properties: { workspaceSlug: { type: "string", minLength: 1 }, inviteId: { type: "string" } },
+    additionalProperties: false,
+    required: ["workspaceSlug"]
+  });
+  assert.notEqual(mergedSchema.properties.workspaceSlug, workspaceSlug);
+});
+
+test("mergeObjectSchemas refuses anything but an array of object schemas with properties", () => {
+  for (const schemas of [undefined, { type: "object", properties: {} }, "object"]) {
+    assert.throws(() => mergeObjectSchemas(schemas), { message: "mergeObjectSchemas requires an array of object schemas." });
+  }
+  for (const schema of [null, [], "object", { type: "string" }, { properties: { a: { type: "string" } } }]) {
+    assert.throws(() => mergeObjectSchemas([schema]), { message: "mergeObjectSchemas only supports object schemas." });
+  }
+  for (const schema of [{ type: "object" }, { type: "object", properties: [] }, { type: "object", properties: null }]) {
+    assert.throws(() => mergeObjectSchemas([schema]), { message: "mergeObjectSchemas only supports object schemas with properties." });
+  }
 });

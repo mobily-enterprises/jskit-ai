@@ -1,14 +1,13 @@
 import { fileURLToPath } from "node:url";
 import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
-const TEST_ROOT = fileURLToPath(new URL(".", import.meta.url));
+const FIXTURE_ROOT = fileURLToPath(new URL("./fixtures/", import.meta.url));
 const VIEWPORTS = Object.freeze([{ width: 390, height: 1000 }, { width: 1280, height: 1000 }]);
 const options = { tag: "@connectors-web-browser" };
-test.describe.configure({ timeout: 90_000 });
 // One fixture server for the file, warmed before its first test runs (the worker's `fixtureApp`). A server per test
 // started and compiled the app inside that test's 90 s; with 16 browser test files at once the first test took up to
 // 75 s.
-test.use({ fixtureApp: { fixtureRoot: TEST_ROOT, configFile: "vite.config.js" } });
+test.use({ fixtureApp: { fixtureRoot: FIXTURE_ROOT, configFile: "vite.config.js" } });
 
 const MENU = ".v-overlay--active .v-select__content";
 

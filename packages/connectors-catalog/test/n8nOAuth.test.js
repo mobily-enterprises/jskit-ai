@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { n8nProvider, discoverN8nOAuth, registerN8nClient } from "../src/server/n8n.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { configurationRefusedFor, fieldErrorsFor } from "./support/refusals.js";
 
 function fixture(resource, issuer) {
   const calls = [];
@@ -61,7 +62,7 @@ test("n8n OAuth discovery rejects mismatched resources, authorities, endpoints a
 test("n8n OAuth discovery validates input before transport and sanitizes interruption and server errors", async () => {
   let calls = 0;
   const fetchImpl = async () => { calls++; throw new Error("private-server-detail"); };
-  await assert.rejects(discoverN8nOAuth({ serverUrl: "http://bad.example/api" }, { fetchImpl }));
+  await assert.rejects(discoverN8nOAuth({ serverUrl: "http://bad.example/api" }, { fetchImpl }), fieldErrorsFor(["serverUrl"]));
   assert.equal(calls, 0);
   await assert.rejects(discoverN8nOAuth({ serverUrl: "https://tools.example/mcp-server/http" }, { fetchImpl }), (e) => e.code === "connector_discovery_failed" && !e.message.includes("private-server-detail"));
   const controller = new AbortController(); controller.abort();
@@ -105,7 +106,7 @@ test("n8n rejects unsupported registration scopes before POST and never retries 
   await assert.rejects(registerN8nClient({ ...input, scopes: ["workflow:read"] }, options), (e) => e.code === "connector_registration_failed" && !e.message.includes("private-instance-error"));
   assert.equal(posts, 1);
   const previous = f.calls.length;
-  await assert.rejects(registerN8nClient({ ...input, callbackUrl: "https://app.example/callback?secret=value" }, options));
+  await assert.rejects(registerN8nClient({ ...input, callbackUrl: "https://app.example/callback?secret=value" }, options), fieldErrorsFor(["callbackUrl"]));
   assert.equal(f.calls.length, previous); assert.equal(posts, 1);
 });
 
@@ -176,12 +177,14 @@ test("n8n saved discovery drives project-owned consent, encrypted grants and ref
   const count = requests.length;
   await assert.rejects(createConnectionService({ appEnv: "test", ...options, configuration: changed }).beginAuthorization(input), { code: "connector_discovery_required" });
   assert.equal(requests.length, count);
-  for (const mutation of [
-    (d) => { d.oauth.token_endpoint = "https://other.example/token"; },
-    (d) => { d.scopes = ["unknown:scope"]; },
-    (d) => { d.scopes = ["workflow:read", "workflow:read"]; }
+  const discoveryField = "integrations.automation.settings.oauthDiscovery";
+  // Discovery that no longer advertises the selected permissions refuses those permissions too.
+  for (const [mutation, fields] of [
+    [(d) => { d.oauth.token_endpoint = "https://other.example/token"; }, [discoveryField]],
+    [(d) => { d.scopes = ["unknown:scope"]; }, [discoveryField, "integrations.automation.scopes"]],
+    [(d) => { d.scopes = ["workflow:read", "workflow:read"]; }, [discoveryField]]
   ]) {
     const invalid = structuredClone(options.configuration); mutation(invalid.integrations.automation.settings.oauthDiscovery);
-    assert.throws(() => createConnectionService({ appEnv: "test", ...options, configuration: invalid }));
+    assert.throws(() => createConnectionService({ appEnv: "test", ...options, configuration: invalid }), configurationRefusedFor(fields), String(mutation));
   }
 });

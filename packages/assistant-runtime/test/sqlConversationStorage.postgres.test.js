@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import knexLib from "knex";
-import { requireTestDatabase, skipUnlessDialect } from "@jskit-ai/database-runtime/server/testDatabases";
+import { createPackageTestKnex, skipUnlessDialect } from "@jskit-ai/database-runtime/server/testDatabases";
 import { verifyConversationStorageContract } from "@jskit-ai/assistant-core/testing/conversation-storage";
 import transcriptsMigration from "../migrations/assistant_transcripts_initial.cjs";
 import withdrawnDraftColumnMigration from "../migrations/assistant_transcripts_withdrawn_draft_column.cjs";
@@ -13,32 +13,22 @@ import { largeWithdrawnDraft } from "./support/withdrawnDraft.js";
 const skip = skipUnlessDialect("pg", process.env);
 
 /**
- * The assistant's tables in a PostgreSQL schema of the test's own in TEST_DB_NAME, dropped after it. `connect()`
- * is one more server on them: its own Knex, store and storage, with nothing cached.
+ * The assistant's tables in a PostgreSQL schema of the test's own (createPackageTestKnex's), dropped after it.
+ * `connect()` is one more server on them: its own Knex, store and storage, with nothing cached.
  * @param {import("node:test").TestContext} context
  */
 async function openPostgresAssistant(context) {
-  const database = requireTestDatabase(process.env);
-  const schema = `${database}_assistant_${process.pid}`;
-  if (schema.length > 63) throw new Error(`Test schema name ${schema} is longer than PostgreSQL's 63 characters.`);
-  const connection = { host: process.env.DB_HOST, port: Number(process.env.DB_PORT) || 5432, user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD, database };
-  const admin = knexLib({ client: "pg", connection, pool: { min: 0, max: 1 } });
   const clients = [];
   const stores = [];
+  // Registered before the claim, whose own after hook drops the schema: node:test runs after hooks in the order they
+  // were added, so every store and client has closed before DROP SCHEMA waits on their locks.
   context.after(async () => {
-    try {
-      for (const store of stores) await store.close();
-      for (const client of clients) await client.destroy();
-      await admin.raw("DROP SCHEMA IF EXISTS ?? CASCADE", [schema]);
-    } finally {
-      await admin.destroy();
-    }
+    for (const store of stores) await store.close();
+    for (const client of clients) await client.destroy();
   });
-  await admin.raw("DROP SCHEMA IF EXISTS ?? CASCADE", [schema]);
-  await admin.raw("CREATE SCHEMA ??", [schema]);
+  const claimed = await createPackageTestKnex(context, { environment: { ...process.env, DB_CLIENT: "pg" } });
   async function connect() {
-    const db = knexLib({ client: "pg", connection, searchPath: [schema], pool: { min: 0, max: 4 } });
+    const db = knexLib(claimed.client.config);
     clients.push(db);
     const store = await createTestAssistantStore(db);
     stores.push(store);

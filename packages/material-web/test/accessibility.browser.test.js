@@ -4,7 +4,6 @@ import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 import { materialThemes } from "../src/client/index.js";
 
 const options = { tag: "@material-web-browser" };
-test.describe.configure({ timeout: 120_000 });
 test.use({
   fixtureApp: { fixtureRoot: fileURLToPath(new URL("./fixtures/accessibility", import.meta.url)), configFile: "vite.config.js" },
   contextOptions: { reducedMotion: "reduce" }

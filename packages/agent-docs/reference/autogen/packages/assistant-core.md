@@ -2614,6 +2614,7 @@ Exports
 - `verifyConversationStorageContract(storage, { runtime = false } = {})`
 Local functions
 - `turnFactsAndReads(transaction)`
+- `verifyRuntimeRefusals(storage, scope, { turnId, summary })`
 - `verifyRevisions(storage, scope)`
 - `verifyTurnLeases(storage, scope, other)`
 

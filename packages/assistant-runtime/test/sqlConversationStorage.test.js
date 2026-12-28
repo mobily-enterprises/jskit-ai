@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import knex from "knex";
@@ -10,12 +10,7 @@ import { AppError } from "@jskit-ai/kernel/server/runtime";
 import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
 import { createConversationTranscript } from "@jskit-ai/assistant-core/server/conversation";
 import { verifyConversationStorageContract } from "@jskit-ai/assistant-core/testing/conversation-storage";
-import transcriptsMigration from "../migrations/assistant_transcripts_initial.cjs";
-import withdrawnDraftColumnMigration from "../migrations/assistant_transcripts_withdrawn_draft_column.cjs";
-import summaryMigration from "../migrations/assistant_transcripts_summary.cjs";
 import toolArgumentsMigration from "../migrations/assistant_transcripts_tool_arguments.cjs";
-import claimsMigration from "../migrations/assistant_turn_requests.cjs";
-import leasesMigration from "../migrations/assistant_turn_leases.cjs";
 import { createSqlConversationStorage } from "../src/server/sqlConversationStorage.js";
 import { createAssistantConversationRuntime } from "../src/server/createAssistantRuntime.js";
 import { createTranscriptService } from "../src/server/services/transcriptService.js";
@@ -26,6 +21,7 @@ import { NO_TURN_GUARD, createTurnAdmission } from "../src/server/support/turnGu
 import { createScriptedModel } from "./support/scriptedModel.js";
 import { mapTranscriptEntriesToAssistantState } from "../src/client/support/assistantRuntimeState.js";
 import { createTestAssistantStore } from "./support/assistantStore.js";
+import { assistantSqliteSnapshot } from "./support/chatStreamServer.js";
 
 // The chat service of an application that supplies no facts about the person.
 const NO_FACTS = createPersonContextPrompt({ personContext: NO_PERSON_CONTEXT, logger: silentLogger });
@@ -36,7 +32,7 @@ async function fixture(t) {
   const directory = await mkdtemp(path.join(tmpdir(), "assistant-sql-runtime-"));
   const clients = [];
   const stores = [];
-  async function connect() {
+  async function connect({ cacheRowLimit } = {}) {
     const db = knex({ client: "better-sqlite3", connection: { filename: path.join(directory, "assistant.sqlite") },
       useNullAsDefault: true, pool: { min: 1, max: 1, afterCreate(connection, done) {
         connection.pragma("busy_timeout = 0");
@@ -46,23 +42,17 @@ async function fixture(t) {
     const store = await createTestAssistantStore(db);
     stores.push(store);
     const repositories = { conversationsRepository: store.conversations, messagesRepository: store.messages };
-    return { db, turnRequests: store.turnRequests, turnLeases: store.turnLeases, ...repositories, storage: createSqlConversationStorage(repositories) };
+    return { db, turnRequests: store.turnRequests, turnLeases: store.turnLeases, ...repositories, storage: createSqlConversationStorage({ ...repositories, cacheRowLimit }) };
   }
   t.after(async () => {
     for (const store of stores) await store.close();
     for (const client of clients) await client.destroy();
     await rm(directory, { recursive: true, force: true });
   });
+  // The tool arguments migration changes MySQL only: SQLite's text holds a tool call's arguments as they are.
+  await writeFile(path.join(directory, "assistant.sqlite"),
+    await assistantSqliteSnapshot({ userIds: [1, 2], more: [toolArgumentsMigration] }), { flag: "wx" });
   const first = await connect();
-  await first.db.schema.createTable("users", table => table.bigInteger("id").primary());
-  await first.db("users").insert([{ id: 1 }, { id: 2 }]);
-  await transcriptsMigration.up(first.db);
-  await withdrawnDraftColumnMigration.up(first.db);
-  await summaryMigration.up(first.db);
-  // MySQL only: SQLite's text holds a tool call's arguments as they are.
-  await toolArgumentsMigration.up(first.db);
-  await claimsMigration.up(first.db);
-  await leasesMigration.up(first.db);
   await first.db.raw("PRAGMA journal_mode = WAL");
   const conversation = actor => first.conversationsRepository.create({ createdByUserId: actor || "1", surfaceId: "assistant", metadata: {} });
   return { ...first, connect, conversation, directory };
@@ -483,6 +473,32 @@ async function writeTurns(storage, conversationId, count, prefix = "turn") {
     }
   });
 }
+
+test("the row cache holds at most its limit: a longer conversation is read on each access, and the oldest cached one leaves first", async t => {
+  const f = await fixture(t);
+  const [first, second, long] = [await f.conversation(), await f.conversation(), await f.conversation()];
+  await writeTurns(f.storage, first.id, 3);
+  await writeTurns(f.storage, second.id, 3);
+  await writeTurns(f.storage, long.id, 6);
+  // Six rows each for the first two conversations, twelve for the long one; the cache holds ten.
+  const server = await f.connect({ cacheRowLimit: 10 });
+  const wholeReads = async conversationId => {
+    const recorded = recordQueries(server.db);
+    await server.storage.read(conversationId, transaction => transaction.listTurnIds());
+    recorded.stop();
+    return recorded.queries.filter(readsWholeConversation).length;
+  };
+  assert.equal(await wholeReads(long.id), 1);
+  assert.equal(await wholeReads(long.id), 1, "A conversation longer than the limit is read again on each access");
+  assert.equal(await wholeReads(first.id), 1);
+  assert.equal(await wholeReads(first.id), 0, "A conversation within the limit is cached");
+  assert.equal(await wholeReads(second.id), 1);
+  assert.equal(await wholeReads(second.id), 0);
+  assert.equal(await wholeReads(first.id), 1, "The oldest cached conversation left to keep the cache within its limit");
+  assert.throws(() => createSqlConversationStorage({ conversationsRepository: f.conversationsRepository,
+    messagesRepository: f.messagesRepository, cacheRowLimit: 2.5 }),
+  { name: "TypeError", message: "The conversation storage's cacheRowLimit must be a whole number of rows." });
+});
 
 test("a long conversation's rows are read once, then each write appends its rows without reading the conversation again", async t => {
   const f = await fixture(t);

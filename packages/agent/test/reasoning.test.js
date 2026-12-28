@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MockLanguageModelV4 } from "ai/test";
-import { REASONING, chatModel, generateOnce, runLoop } from "../src/server/index.js";
+import { REASONING, chatModel, generateOnce, runLoop, summaryNote } from "../src/server/index.js";
 
 // What each format's request body asks of the model's reasoning, read from a stub that answers every
 // call at once: the OpenAI style (DeepSeek's own API, and a host such as DeepInfra serving DeepSeek, that
@@ -83,4 +83,34 @@ test("a loop given an effort asks every provider for it in place of the default,
   // Adapters send nothing for provider-default, whether or not the AI SDK passes it on.
   assert.ok([undefined, "provider-default"].includes(model.doGenerateCalls[0].reasoning));
   assert.equal(model.doGenerateCalls[0].providerOptions, undefined);
+});
+
+// OpenAI's chat completions adapter sends a reasoning setting to every model, and OpenAI refuses it for one that
+// cannot reason: a loop step sends none to that adapter's models.
+test("a loop step asks a model of OpenAI's chat completions adapter for no reasoning", async () => {
+  const model = otherProvider("openai.chat");
+  assert.equal((await reply(model)).text, "Done.");
+  const [call] = model.doGenerateCalls;
+  assert.equal(call.reasoning, undefined);
+  assert.equal(call.providerOptions, undefined);
+});
+
+// The instructions, then the summary, then any other system message in the history: one system message joined by
+// blank lines in the OpenAI style, and separate system blocks in the Anthropic format.
+test("the system prompt carries the instructions, the summary and the history's system notes, in each format's form", async () => {
+  const history = [{ role: "system", content: "The earliest part isn't shown." }, { role: "user", content: "Hello" }];
+  const parts = ["Help.", summaryNote("They asked for a report."), "The earliest part isn't shown."];
+
+  const openai = stubbed();
+  await reply(openai.model, { history, summary: "They asked for a report." });
+  assert.deepEqual(openai.bodies[0].messages.filter((message) => message.role === "system"), [{ role: "system", content: parts.join("\n\n") }]);
+  assert.deepEqual(openai.bodies[0].messages.filter((message) => message.role !== "system").map((message) => message.content), ["Hello"]);
+
+  const anthropic = stubbed({ anthropic: true });
+  await reply(anthropic.model, { history, summary: "They asked for a report." });
+  assert.deepEqual(anthropic.bodies[0].system.map((block) => [block.type, block.text]), parts.map((text) => ["text", text]));
+
+  const plain = stubbed();
+  await reply(plain.model);
+  assert.deepEqual(plain.bodies[0].messages.filter((message) => message.role === "system"), [{ role: "system", content: "Help." }], "with no summary, the instructions alone");
 });

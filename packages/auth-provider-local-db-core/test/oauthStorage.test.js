@@ -53,7 +53,7 @@ test("deleting an account sends as many statements with 2 linked identities as w
   let accounts = 0;
   await expectFlatQueries({
     sizes: [2, 200],
-    environment: { TEST_DB_NAME: "account_deletion" },
+    environment: process.env,
     knex,
     async seed(size) {
       accounts += 1;

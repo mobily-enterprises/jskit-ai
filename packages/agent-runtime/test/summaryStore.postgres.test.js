@@ -166,7 +166,7 @@ test("a reply summarises first, rather than dropping messages unseen, when summa
 });
 
 test("a notice wakes every server's loop, which summarises what's queued", { skip: OTHER_DATABASE }, async (context) => {
-  const { knex, agent, say, history } = await conversations(context);
+  const { agent, say, history } = await conversations(context);
   const listeners = [];
   const published = [];
   const notices = {
@@ -179,7 +179,11 @@ test("a notice wakes every server's loop, which summarises what's queued", { ski
       return () => listeners.splice(listeners.indexOf(listener), 1);
     }
   };
-  const store = createSummaries({ ...agent, history, notices, limits, summarize: async () => "WOKEN SUMMARY" });
+  const summarized = Promise.withResolvers();
+  const store = createSummaries({ ...agent, history, notices, limits, summarize: async () => {
+    summarized.resolve();
+    return "WOKEN SUMMARY";
+  } });
   const loop = store.start();
   for (let n = 0; n < 6; n += 1) {
     await say(6, "user", `Message ${n}. ${"Detail. ".repeat(60)}`);
@@ -187,7 +191,11 @@ test("a notice wakes every server's loop, which summarises what's queued", { ski
   }
   assert.equal(await store.consider(6), true);
   assert.deepEqual(published, ["agent-summaries:all"]);
-  for (let tries = 0; tries < 40 && !(await knex("agent_summaries").where({ conversation_id: 6 }).first()); tries += 1) await new Promise((resolve) => setTimeout(resolve, 50));
+  // The woken loop summarizes; a cap that only a hang reaches. The drain then waits for the summary's save.
+  let cap;
+  await Promise.race([summarized.promise, new Promise((_resolve, reject) => {
+    cap = setTimeout(() => reject(new Error("the woken loop summarized nothing within 5 s")), 5000);
+  })]).finally(() => clearTimeout(cap));
   await loop.drain(1000);
   assert.equal((await store.current(6)).summary, "WOKEN SUMMARY");
   assert.equal(listeners.length, 0, "drained, it stops listening");

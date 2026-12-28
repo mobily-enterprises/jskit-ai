@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const TEST_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(TEST_DIRECTORY, "..", "..", "..");
@@ -166,33 +165,19 @@ const BARREL_EXPECTATIONS = Object.freeze([
   })
 ]);
 
-function collectBarrelNamedExports(filePath) {
-  const source = fs.readFileSync(filePath, "utf8");
-  const exportMatches = [...source.matchAll(/export\s*\{([\s\S]*?)\}\s*from\s*["'][^"']+["']/g)];
-  const names = [];
-
-  for (const match of exportMatches) {
-    const body = String(match[1] || "");
-    for (const item of body.split(",")) {
-      const entry = String(item || "").trim();
-      if (!entry) {
-        continue;
-      }
-
-      const alias = entry.split(/\sas\s/i).pop().trim();
-      if (!alias) {
-        continue;
-      }
-      names.push(alias);
-    }
-  }
-
-  return [...new Set(names)].sort((left, right) => left.localeCompare(right));
+/**
+ * The names a barrel exports, read from the module itself, so an `export const` or `export function` counts as much
+ * as a re-export.
+ * @param {string} filePath
+ */
+async function collectBarrelNamedExports(filePath) {
+  const namespace = await import(pathToFileURL(filePath).href);
+  return Object.keys(namespace).sort((left, right) => left.localeCompare(right));
 }
 
-test("kernel barrel exports stay intentionally minimal", () => {
+test("kernel barrel exports stay intentionally minimal", async () => {
   for (const expectation of BARREL_EXPECTATIONS) {
-    const observed = collectBarrelNamedExports(expectation.filePath);
+    const observed = await collectBarrelNamedExports(expectation.filePath);
     const expected = [...expectation.expectedExports].sort((left, right) => left.localeCompare(right));
     assert.deepEqual(
       observed,

@@ -130,11 +130,18 @@ test("package pattern discovery refuses a pattern whose id does not end with its
 });
 
 test("pattern ids are globally unique", () => {
+  assert.doesNotThrow(() => assertUniquePatternIds([
+    { id: "crud/resource", packageId: "@jskit-ai/a" },
+    { id: "crud/list", packageId: "@jskit-ai/a" },
+    { id: "users/profile", packageId: "@jskit-ai/b" }
+  ]));
+  assert.doesNotThrow(() => assertUniquePatternIds([]));
   assert.throws(
     () => assertUniquePatternIds([
       { id: "crud/resource", packageId: "@jskit-ai/a" },
+      { id: "users/profile", packageId: "@jskit-ai/b" },
       { id: "crud/resource", packageId: "@jskit-ai/b" }
     ]),
-    /Duplicate JSKIT pattern id/
+    { message: 'Duplicate JSKIT pattern id "crud/resource" in @jskit-ai/a and @jskit-ai/b.' }
   );
 });

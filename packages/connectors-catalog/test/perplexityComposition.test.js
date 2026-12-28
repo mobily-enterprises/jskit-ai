@@ -22,7 +22,7 @@ test("Perplexity composition uses the saved slot for cited answers, streaming, c
   key = "fixture-rotated"; const controller = new AbortController(); const received = [];
   for await (const chunk of await answer({ ...input, stream: true, signal: controller.signal })) received.push(chunk);
   assert.deepEqual(received, chunks); assert.equal(calls[1].options.apiKey, key); assert.equal(calls[1].request.signal, controller.signal);
-  controller.abort(); await assert.rejects(answer({ ...input, signal: controller.signal })); assert.equal(calls.length, 2);
+  controller.abort(); await assert.rejects(answer({ ...input, signal: controller.signal }), { name: "AbortError" }); assert.equal(calls.length, 2);
 });
 test("Perplexity denies before secret lookup and never exposes missing or malformed bindings", async () => {
   let lookups = 0; let clients = 0;

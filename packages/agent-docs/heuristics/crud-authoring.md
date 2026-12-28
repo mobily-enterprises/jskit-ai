@@ -28,8 +28,9 @@ Read these package-owned source patterns:
 5. Declare the package provider and framework capabilities in `package.json`.
 6. Build thin route pages over JSKIT's shared CRUD screen APIs.
 7. Install the coherent package graph once.
-8. Rebuild a disposable database and run focused server, client, and browser
-   verification.
+8. Run focused server, client, and browser verification on the databases
+   `jskit test --databases` restores from the migration snapshot, and replay the
+   migrations once with `jskit migration-history`.
 
 The migration and resource are both authored contracts. A live schema is useful
 for understanding an imported system, but it is never the sole source of truth.
@@ -111,7 +112,7 @@ is no longer its principal public contract.
 
 ## Verification
 
-- rebuild from zero in a fresh disposable database
+- replay the migrations from empty once, with `jskit migration-history` (the one replay check); tests run on the databases `jskit test --databases` restores from the snapshot
 - validate accepted and rejected values at the resource boundary
 - test list/view/create/update/delete document shapes
 - test positive owner access and negative cross-owner access

@@ -42,7 +42,9 @@ async function startExchangeServer(t, directory, refused) {
   server.stdout.destroy();
   const origin = `http://127.0.0.1:${port}`;
   const requests = async () => (await readFile(log, "utf8")).trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
-  return { origin, requests };
+  // How the stand-in answers from now on: "" as GitHub and npm do, or a failure (support/oidc-exchange-server.mjs).
+  const answerAs = mode => writeFile(`${log}.mode`, mode);
+  return { origin, requests, answerAs };
 }
 
 async function setManifest(record, change) {
@@ -62,6 +64,7 @@ async function trustedFixture(t, { catalog = false, repositories = [], added = f
   const f = await publicationFixture(t, "jskit");
   const exchange = await startExchangeServer(t, f.directory, refused);
   f.oidcRequests = exchange.requests;
+  f.oidcAnswerAs = exchange.answerAs;
   const run = f.run;
   f.run = (args, env = {}, cwd) => run(args.includes("--trusted-publishing") ? [...args, "--registry", exchange.origin] : args,
     { ACTIONS_ID_TOKEN_REQUEST_URL: `${exchange.origin}/id-token`, ...env }, cwd);
@@ -232,4 +235,23 @@ test("publish --trusted-publishing refuses, naming the command, a catalog a toke
   const made = (await f.calls()).slice(calls);
   assert.deepEqual(uploads(made), []);
   assert.equal(made.some(call => call.args[0] === "dist-tag"), false);
+});
+
+test("publish --trusted-publishing refuses before any upload when GitHub gives no OIDC token, and when npm's exchange cannot be asked", async t => {
+  const f = await trustedFixture(t);
+  const head = f.head();
+  await f.oidcAnswerAs("no-id-token");
+  const untokened = f.run(["publish", "--trusted-publishing"], OIDC);
+  assert.equal(untokened.status, 1);
+  assert.match(untokened.stderr, /GitHub gave this job no OIDC token for npm:127\.0\.0\.1 \(200 \{"count":0\}\), so nothing was uploaded: run the publish workflow again\./u);
+  assert.deepEqual((await f.oidcRequests()).map(request => request.path), ["/id-token"], "no exchange without an ID token");
+
+  await f.oidcAnswerAs("exchange-unavailable");
+  const unavailable = f.run(["publish", "--trusted-publishing"], OIDC);
+  assert.equal(unavailable.status, 1);
+  assert.match(unavailable.stderr, /npm would not let this workflow publish 2 of the 2 packages this release uploads, so nothing was uploaded:\n- @jskit-ai\/a \(503 Service Unavailable\): npm could not be asked; run the publish workflow again\n- @jskit-ai\/b \(503 Service Unavailable\): npm could not be asked; run the publish workflow again\n/u);
+
+  assert.deepEqual(uploads(await f.calls()), []);
+  assert.equal(f.head(), head);
+  assert.equal(existsSync(f.pushMarker), false);
 });

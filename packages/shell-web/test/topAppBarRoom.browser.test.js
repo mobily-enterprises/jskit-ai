@@ -6,7 +6,6 @@ import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 const TEST_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE_ROOT = path.resolve(TEST_DIRECTORY, "../fixtures/adaptive-shell");
 test.use({ fixtureApp: { fixtureRoot: FIXTURE_ROOT } });
-test.describe.configure({ timeout: 90_000 });
 const options = { tag: "@shell-web-browser-integration" };
 // The room an expanded or large bar leaves its title before a page action folds (appBarWidths.js).
 const WIDE_TITLE_FLOOR = 200;

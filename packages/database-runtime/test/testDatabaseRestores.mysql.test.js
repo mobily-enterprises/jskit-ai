@@ -80,7 +80,9 @@ async function write(admin, copy) {
     SET FOREIGN_KEY_CHECKS = 1`, [copy]);
 }
 
-test("four restores of one test database at once each end, one after the other, and leave it the snapshot", { timeout: 120_000 }, async (context) => {
+// Measured 6.2 s on one 2-CPU test machine (check ef65bee4) and over 18.7 s on another (check 35a499e1, cut at a
+// 15 s limit): about three times the longer, as the test machines differ that much.
+test("four restores of one test database at once each end, one after the other, and leave it the snapshot", { timeout: 60_000 }, async (context) => {
   const { knexConfig, admin, copy, snapshot } = await preparedCopy(context);
   for (let round = 1; round <= 10; round += 1) {
     await write(admin, copy);
@@ -131,7 +133,8 @@ function recordingPool(record) {
   };
 }
 
-test("a restore deletes the rows a file added to a table keyed by an auto-increment id, and copies a table back only when that leaves it differing", { timeout: 120_000 }, async (context) => {
+// Measured 1.1 s on one test machine and 8.6 s on another: about twice the longer, over the runner's 10 s per test.
+test("a restore deletes the rows a file added to a table keyed by an auto-increment id, and copies a table back only when that leaves it differing", { timeout: 20_000 }, async (context) => {
   const statements = [];
   const { knexConfig, admin, copy, snapshot } = await preparedCopy(context, { migration: ITEMS,
     pool: recordingPool((sql) => statements.push(sql)) });
@@ -175,7 +178,7 @@ test("a restore deletes the rows a file added to a table keyed by an auto-increm
   assert.deepEqual(await restore(), []);
 });
 
-test("a restore copies a table back on connections without unique checks, and the table keeps its unique index", { timeout: 120_000 }, async (context) => {
+test("a restore copies a table back on connections without unique checks, and the table keeps its unique index", async (context) => {
   const sessions = new Map();
   const { knexConfig, admin, copy, snapshot } = await preparedCopy(context, { migration: ITEMS,
     pool: recordingPool((sql, session) => sessions.set(session, [...(sessions.get(session) ?? []), sql])) });
@@ -190,4 +193,14 @@ test("a restore copies a table back on connections without unique checks, and th
     ["1 one", "2 two", "3 three"]);
   assert.deepEqual(await restoreTestDatabase(knexConfig, copy, snapshot), [], "the copy is the snapshot");
   await assert.rejects(admin.raw("INSERT INTO ??.items (name) VALUES ('one')", [copy]), { code: "ER_DUP_ENTRY" });
+});
+
+test("a snapshot whose migrations leave a trigger is refused, since a copy made from its tables would lack it", async (context) => {
+  const migration = MIGRATION.replace("  await knex(\"templates\").where({ id }).update({ current_version_id: versionId });\n",
+      "  await knex(\"templates\").where({ id }).update({ current_version_id: versionId });\n" +
+      "  await knex.raw(\"CREATE TRIGGER templates_named BEFORE INSERT ON templates FOR EACH ROW SET NEW.name = UPPER(NEW.name)\");\n");
+  assert.match(migration, /CREATE TRIGGER/u);
+  await assert.rejects(preparedCopy(context, { migration }), {
+    message: /^\S+_r[0-9a-f]{4}_0 holds triggers, routines or events; MySQL test databases copied from a snapshot hold tables only\.$/u
+  });
 });

@@ -20,20 +20,44 @@ function sharedStorage() {
 }
 
 const gvisor = gvisorExecutor();
-const executors = [["local", localExecutor(), false], ["gVisor", gvisor, gvisor.available() ? false : "gVisor's runsc isn't installed (AGENT_RUNSC)"]];
+// No CI run installs runsc, so the gVisor sandbox (no network, hidden folders, the server's environment kept out) is
+// unverified: it runs only on a machine with runsc, and nowhere in CI. The reason says so wherever it skips.
+const executors = [["local", localExecutor(), false], ["gVisor", gvisor, gvisor.available() ? false : "gVisor's runsc isn't installed (AGENT_RUNSC); no CI run installs it, so the gVisor sandbox is unverified"]];
 
 for (const [name, executor, unavailable] of executors) {
-  // Its own timeout, about twice its longest (jskit test gives a test 10 s): 12.6 s in three green Verify runs (9 Dec 2026).
+  // Its own timeout, about twice its longest (jskit test gives a test 10 s): 12.6 s in three green Verify runs (9 Dec 2026),
+  // measured before its waits were cut by about 6 s; to be set again from CI's PostgreSQL job's next measured time.
   test(`commands run in the workspace (${name}): output cut and read whole, background, the server's environment kept out`, { skip: OTHER_DATABASE || unavailable, timeout: 30_000 }, async (context) => {
     const knex = await testDatabase(context);
     const agent = await agentOwner(knex);
     const root = await mkdtemp(path.join(os.tmpdir(), "agent-commands-"));
     const outputDir = await mkdtemp(path.join(os.tmpdir(), "agent-outputs-"));
     context.after(() => Promise.all([root, outputDir].map((dir) => rm(dir, { recursive: true, force: true }))));
-    const ended = [];
-    const commands = createCommands({ ...agent, executor, storage: sharedStorage(), outputDir, onEnd: (row) => ended.push(row.id), limits: { ...COMMAND_LIMITS, foregroundSeconds: 3, outputHead: 100, outputTail: 100 } });
+    // Each command's end, as onEnd hears it.
+    const ends = new Map();
+    const endOf = (run) => {
+      if (!ends.has(run)) ends.set(run, Promise.withResolvers());
+      return ends.get(run).promise;
+    };
+    const onEnd = (row) => {
+      endOf(String(row.id));
+      ends.get(String(row.id)).resolve(row);
+    };
+    // A cap that only a hang reaches.
+    const ending = (run) => {
+      let timer;
+      return Promise.race([endOf(run), new Promise((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(`command ${run} did not end within 10 s`)), 10_000);
+      })]).finally(() => clearTimeout(timer));
+    };
+    const commands = createCommands({ ...agent, executor, storage: sharedStorage(), outputDir, onEnd, limits: { ...COMMAND_LIMITS, foregroundSeconds: 1.5, outputHead: 100, outputTail: 100 } });
     const tools = commandTools({ commands, conversationId: 1, root });
 
+    const previousSecret = process.env.AGENT_TEST_SECRET;
+    context.after(() => {
+      if (previousSecret === undefined) delete process.env.AGENT_TEST_SECRET;
+      else process.env.AGENT_TEST_SECRET = previousSecret;
+    });
     process.env.AGENT_TEST_SECRET = "hidden";
     const made = await tools.runCommand.execute({ why: "Making a file", script: "echo made > made.txt; echo \"secret=${AGENT_TEST_SECRET:-none}\"; pwd" });
     assert.equal(made.status, "done");
@@ -57,17 +81,19 @@ for (const [name, executor, unavailable] of executors) {
     assert.equal(failing.exitCode, 3);
     assert.match(failing.output, /oops/u);
 
-    const slow = await tools.runCommand.execute({ why: "Waiting", script: "sleep 5; echo finally" });
+    const slow = await tools.runCommand.execute({ why: "Waiting", script: "sleep 3; echo finally" });
     assert.equal(slow.status, "running", "past the foreground time it carries on in the background");
     assert.equal((await tools.checkCommand.execute({ run: slow.run })).status, "running");
-    for (let tries = 0; tries < 40 && !ended.includes(slow.run) && !ended.map(String).includes(slow.run); tries += 1) await new Promise((resolve) => setTimeout(resolve, 250));
+    await ending(slow.run);
     const checked = await tools.checkCommand.execute({ run: slow.run });
     assert.equal(checked.status, "done");
     assert.match(checked.output, /finally/u);
 
-    const timed = await tools.runCommand.execute({ why: "Too slow", script: "sleep 30", seconds: 5 });
-    const timedOut = timed.status === "running" ? await new Promise((resolve) => setTimeout(async () => resolve(await tools.checkCommand.execute({ run: timed.run })), 4000)) : timed;
-    assert.equal(timedOut.status, "timed_out");
+    // The tool takes at least 5 seconds; the command itself takes any limit, which is what times out here.
+    const timed = await commands.run({ conversationId: 1, cwd: root, why: "Too slow", script: "sleep 30", seconds: 2 });
+    assert.equal(timed.status, "running", "it is still going past the foreground time");
+    await ending(timed.run);
+    assert.equal((await tools.checkCommand.execute({ run: timed.run })).status, "timed_out");
 
     assert.match((await commandTools({ commands, conversationId: 2, root }).checkCommand.execute({ run: made.run })).error, /no such command/u, "another conversation's commands can't be seen");
   });

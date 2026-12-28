@@ -254,6 +254,13 @@ test("normalizeAuthSecurityStatus emits the canonical policy", () => {
   assert.equal(status.actions.changePassword, true);
   assert.equal(status.actions.linkProvider, false);
   assert.deepEqual(normalizeAuthSecurityStatus(status), status);
+  // A provider without second factors reports none set up; one with them keeps what it says.
+  assert.deepEqual(status.mfa, { status: "not_enabled", enrolled: false, methods: [] });
+  const withMfa = buildSecurityStatusFromAuthMethodsStatus({ methods: [] }, {
+    mfa: { status: "enabled", enrolled: true, methods: ["totp"] }
+  });
+  assert.deepEqual(withMfa.mfa, { status: "enabled", enrolled: true, methods: ["totp"] });
+  assert.deepEqual(normalizeAuthSecurityStatus({ mfa: {} }).mfa, { status: "not_enabled", enrolled: false, methods: [] });
 });
 
 test("unsupported auth operation errors are stable AppErrors", () => {

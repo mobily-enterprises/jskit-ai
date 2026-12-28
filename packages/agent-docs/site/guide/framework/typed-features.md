@@ -1350,8 +1350,11 @@ the last run's largest app server reached.**
   double, or a test-only env value pointing at a local fake. A test file that
   must reach one says why on its first line,
   `// jskit-test: network - <reason>`, and `jskit test` runs it without the
-  guard, after the others; a marker without a reason fails the run. A test
-  runner whose workers `jskit test` does not start, such as Vitest's (its
+  guard, after the others; a marker without a reason fails the run. The
+  guard is loaded into Node processes only: a program of another kind that a
+  test starts (`curl`, a Python script) is not guarded and inherits the
+  developer's keys, so the test gives it an environment of its own, holding
+  only what that program needs. A test runner whose workers `jskit test` does not start, such as Vitest's (its
   `test.setupFiles`), installs the guard itself in a setup file:
   `import { installNetworkGuard } from "@jskit-ai/jskit-catalog/network-guard";`
   then `installNetworkGuard({ command: "npm run test:client" })`, where
@@ -1368,8 +1371,9 @@ the last run's largest app server reached.**
   it: node:test lets nothing outside a test file give one test a timeout. An
   app whose node tests are slow runs its whole suite once, then gives each
   test or hook over about 5 s its own `{ timeout }`, or for the time that
-  takes sets a ceiling with its reason,
-  `"testMs": { "ms": 600000, "reason": "<the measurement, and that it comes down>" }`,
+  takes sets a ceiling of about twice its longest measured test, with its
+  reason,
+  `"testMs": { "ms": 30000, "reason": "<the longest test took 14.2 s; it comes down as tests get their own>" }`,
   and lowers it as the tests get their own.
 - `jskit test` ends with its 10 slowest test files and tests, records each
   file's time in `node_modules/.cache/jskit-test/file-times.json`, and warns

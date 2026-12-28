@@ -80,7 +80,7 @@ test("a CRUD contract that says nothing of its record ids answers positive integ
     [operations.view.output, { id: "0", name: "Legacy" }, "id"],
     [operations.delete.output, { id: "0", deleted: true }, "id"]
   ]) {
-    assert.ok(outputErrors(output, payload)?.[field], `${field}: ${JSON.stringify(outputErrors(output, payload))}`);
+    assert.deepEqual(outputErrors(output, payload), { [field]: "Value does not match the required pattern." }, field);
   }
 });
 
@@ -98,7 +98,7 @@ test("a CRUD contract whose recordId says its ids takes and answers them: the as
   assert.equal(outputErrors(operations.list.output, { items: [{ id: "0", name: "Legacy" }], nextCursor: null }), null);
   assert.equal(outputErrors(operations.view.output, { id: "0", name: "Legacy" }), null);
   assert.equal(outputErrors(operations.delete.output, { id: "0", deleted: true }), null);
-  assert.ok(outputErrors(operations.view.output, { id: "00", name: "Legacy" })?.id);
+  assert.deepEqual(outputErrors(operations.view.output, { id: "00", name: "Legacy" }), { id: "Value does not match the required pattern." });
 
   const knex = knexLib({ client: "better-sqlite3", connection: { filename: ":memory:" }, useNullAsDefault: true });
   t.after(() => knex.destroy());

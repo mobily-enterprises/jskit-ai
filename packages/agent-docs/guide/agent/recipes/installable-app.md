@@ -348,7 +348,7 @@ Prove each behaviour at the cheapest level that shows it, browser tests only
 for what needs a browser, never against development data and never against a
 real push service. Each fix is seen failing first.
 
-- **Server tests** (`jskit test`, on `TEST_DB_NAME`): own rows only; folding
+- **Server tests** (`npm test`, which is `jskit test --databases`, each file on its own copy of `TEST_DB_NAME`): own rows only; folding
   per chat; the 15-second read check; quiet hours across midnight in the
   person's zone; muted chats; kinds switched off; 410 forgets a device;
   production-only sending (`push.send()` with `APP_ENV: "production"` and a

@@ -141,14 +141,18 @@ test("an empty summary is an error; failures back off 1, then 2 minutes", { skip
   assert.equal(once.attempts, 1);
   assert.equal(once.last_error, "The summary came back empty.");
   assert.equal(once.lease_until, null);
-  const firstWait = once.run_after.getTime() - Date.now();
-  assert.ok(firstWait > 30000 && firstWait < 90000, `about a minute (${firstWait} ms)`);
+  // The wait is from the database's now() when runOne wrote it, which is a moment before the now() read after it.
+  const databaseNow = async () => new Date((await knex.raw("select now() as now")).rows[0].now).getTime();
+  const assertWaits = (row, readAt, minutes) => {
+    const wait = row.run_after.getTime() - readAt;
+    assert.ok(wait > minutes * 60000 - 5000 && wait <= minutes * 60000 + 1, `${minutes} minute(s) from the database's now (${wait} ms)`);
+  };
+  assertWaits(once, await databaseNow(), 1);
   await knex("agent_summary_queue").where({ conversation_id: 7 }).update({ run_after: knex.fn.now() });
   assert.equal(await store.runOne(), true);
   const twice = await queued(7);
   assert.equal(twice.attempts, 2);
-  const secondWait = twice.run_after.getTime() - Date.now();
-  assert.ok(secondWait > 90000 && secondWait < 150000, `about two minutes (${secondWait} ms)`);
+  assertWaits(twice, await databaseNow(), 2);
   assert.deepEqual(await store.current(7), { summary: "", after: 0 }, "nothing was written");
 });
 

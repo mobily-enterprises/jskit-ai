@@ -269,3 +269,23 @@ test("requireRewardedUnlock fails closed when a non-blocking gate state has no e
     }
   );
 });
+
+test("requireRewardedUnlock refuses a blocked gate with a reason it does not know with the generic 423", async () => {
+  const gateState = { gateKey: "progress-logging", enabled: true, available: true, blocked: true, reason: "ad-network-paused", unlock: null };
+  await assert.rejects(requireRewardedUnlock(createRewardedService(gateState), { gateKey: "progress-logging" }, { context: REQUEST_CONTEXT }), (error) => {
+    assert.deepEqual([error.status, error.code, error.message], [423, "rewarded_unlock_blocked", "Rewarded unlock is required before this action can continue."]);
+    assert.equal(error.details.rewardedGate, gateState);
+    return true;
+  });
+});
+
+test("requireRewardedUnlock uses the caller's error code and message in place of the reason's", async () => {
+  const gateState = { gateKey: "progress-logging", enabled: true, available: true, blocked: true, reason: "reward-required", unlock: null };
+  const service = createRewardedService(gateState);
+  await assert.rejects(requireRewardedUnlock(service, { gateKey: "progress-logging" }, { context: REQUEST_CONTEXT, errorCode: "progress.rewardRequired" }), {
+    status: 423, code: "progress.rewardRequired", message: "Rewarded unlock required."
+  });
+  await assert.rejects(requireRewardedUnlock(service, { gateKey: "progress-logging" }, { context: REQUEST_CONTEXT, errorCode: "progress.rewardRequired", errorMessage: "Watch an ad to log progress." }), {
+    status: 423, code: "progress.rewardRequired", message: "Watch an ad to log progress."
+  });
+});

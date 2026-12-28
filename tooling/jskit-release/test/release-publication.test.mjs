@@ -80,6 +80,21 @@ test("publish rebases its release commit when main moved and retries the push", 
   assert.equal(f.git("rev-parse", "HEAD").toString(), f.git("ls-remote", "origin", "refs/heads/main").toString().split("\t")[0] + "\n");
 });
 
+test("publish stops, uploading nothing, when its release commit cannot be pushed in three attempts", async t => {
+  const f = await publicationFixture(t, "jskit");
+  await f.published(0, { content: "export const value = 2;\n" });
+  const origin = f.git("ls-remote", "origin", "refs/heads/main").toString();
+  const attempts = path.join(f.directory, "push-attempts");
+  await writeFile(path.join(f.repo, ".git/hooks/pre-push"), `#!/bin/sh\necho attempt >> "${attempts}"\necho "the remote refuses this push" >&2\nexit 1\n`, { mode: 0o755 });
+  const result = f.run(["publish"]);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /git push failed in [^\n]+: [\s\S]*the remote refuses this push/u);
+  assert.equal((await readFile(attempts, "utf8")).trim().split("\n").length, 3, "three pushes, then it stops");
+  assert.equal(result.stdout.match(/main moved; rebasing the release commit and retrying/gu).length, 2);
+  assert.equal((await f.calls()).filter(call => call.args[0] === "publish").length, 0, "nothing uploaded");
+  assert.equal(f.git("ls-remote", "origin", "refs/heads/main").toString(), origin, "origin's main is where it was");
+});
+
 test("publication refuses newer registry releases discovered after preparation", async t => {
   const f = await publicationFixture(t, "jskit");
   await f.published(1, { version: "1.0.1" });
@@ -332,6 +347,19 @@ test("publish without NPM_TOKEN uses the maintainer's own npm login, with no tok
   assert.deepEqual(calls.filter(call => call.args.includes("--userconfig")).map(call => call.args.join(" ")), []);
   assert.equal(calls.filter(call => call.args[0] === "whoami").length, 1, "it checks the login before any upload");
   assert.equal(calls.filter(call => call.args[0] === "publish").length, 1);
+});
+
+test("publish without NPM_TOKEN refuses, uploading nothing, when npm says the maintainer is not logged in", async t => {
+  const f = await publicationFixture(t, "jskit");
+  await f.published(0);
+  const head = f.git("rev-parse", "HEAD").toString();
+  const result = f.run(["publish"], { NPM_TOKEN: "", RELEASE_TEST_FAIL: "whoami", RELEASE_TEST_CODE: "ENEEDAUTH" });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /You are not logged in to npm \(npm whoami --registry https:\/\/registry\.npmjs\.org failed \(code=1, signal=none\)\): run `npm login`, then publish again; npm asks for a 2FA code at each upload\./u);
+  const calls = await f.calls();
+  assert.equal(calls.filter(call => call.args[0] === "whoami").length, 1);
+  assert.equal(calls.filter(call => call.args[0] === "publish").length, 0);
+  assert.equal(f.git("rev-parse", "HEAD").toString(), head, "nothing to prepare, nothing committed");
 });
 
 // A maintainer whose shell still holds an NPM_TOKEN npm refuses (the packages disallow tokens) publishes with their own

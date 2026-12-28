@@ -51,27 +51,29 @@ const EXPECTED = [
   ["fn:src/start.js#1:1", "function", "startsAtOrigin", undefined]
 ];
 
-test("functions start where Genesis's syntax sites start, with module code as fn:<path>#module", async (t) => {
+// One inspection of SOURCE serves both subtests.
+test("SOURCE's functions", async (t) => {
   const { result } = await inspectCallsOf(t, SOURCE);
-  const actual = new Map(result.functions.map((entry) => [entry.id, [entry.id, entry.kind, entry.name, entry.container]]));
-  assert.deepEqual([...actual.values()].sort(), [...EXPECTED].sort());
-  for (const entry of result.functions) {
-    const [line, column] = entry.kind === "module" ? [1, 1] : entry.id.split("#")[1].split(":").map(Number);
-    assert.deepEqual(entry.start, { line, column });
-    assert.deepEqual(entry.evidence, [{ path: entry.file, hash: entry.evidence[0].hash, start: entry.start, end: entry.end }]);
-  }
-  // Module code spans the whole file, even when a function also starts at 1:1.
-  assert.deepEqual(result.functions.find((entry) => entry.id === "fn:src/start.js#module").end, { line: 2, column: 18 });
-  assert.equal(result.calls.find((call) => call.callee === "startsAtOrigin").fromFunctionId, "fn:src/start.js#module");
-  assert.equal(result.capabilities.functions, "complete");
-});
+  await t.test("functions start where Genesis's syntax sites start, with module code as fn:<path>#module", () => {
+    const actual = new Map(result.functions.map((entry) => [entry.id, [entry.id, entry.kind, entry.name, entry.container]]));
+    assert.deepEqual([...actual.values()].sort(), [...EXPECTED].sort());
+    for (const entry of result.functions) {
+      const [line, column] = entry.kind === "module" ? [1, 1] : entry.id.split("#")[1].split(":").map(Number);
+      assert.deepEqual(entry.start, { line, column });
+      assert.deepEqual(entry.evidence, [{ path: entry.file, hash: entry.evidence[0].hash, start: entry.start, end: entry.end }]);
+    }
+    // Module code spans the whole file, even when a function also starts at 1:1.
+    assert.deepEqual(result.functions.find((entry) => entry.id === "fn:src/start.js#module").end, { line: 2, column: 18 });
+    assert.equal(result.calls.find((call) => call.callee === "startsAtOrigin").fromFunctionId, "fn:src/start.js#module");
+    assert.equal(result.capabilities.functions, "complete");
+  });
 
-test("only exported top-level functions carry exported, always true", async (t) => {
-  const { result } = await inspectCallsOf(t, SOURCE);
-  const exported = result.functions.filter((entry) => "exported" in entry);
-  assert.ok(exported.every((entry) => entry.exported === true));
-  assert.deepEqual(exported.map((entry) => entry.name).sort(),
-    ["anonymous", "arrow", "asyncArrow", "asynchronous", "exported", "generator", "main", "named", "typed"]);
+  await t.test("only exported top-level functions carry exported, always true", () => {
+    const exported = result.functions.filter((entry) => "exported" in entry);
+    assert.ok(exported.every((entry) => entry.exported === true));
+    assert.deepEqual(exported.map((entry) => entry.name).sort(),
+      ["anonymous", "arrow", "asyncArrow", "asynchronous", "exported", "generator", "main", "named", "typed"]);
+  });
 });
 
 test("function records keep the observation contract's field order", async (t) => {

@@ -451,6 +451,7 @@ export {
   validateRemovedProps,
   validateCapabilityClosure,
   validateMigrations,
+  validatePackage,
   validateProviderExport,
   validateProviderList,
   validateSingletonPeerDependencies

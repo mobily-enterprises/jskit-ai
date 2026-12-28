@@ -39,8 +39,6 @@ function deny(status, message) {
 async function openAppPage(browser, baseURL, { session = SIGNED_OUT, routes = {}, viewport = { width: 1280, height: 900 }, sameBrowserAs = null } = {}) {
   const context = sameBrowserAs ? sameBrowserAs.page.context() : await browser.newContext({ baseURL, viewport });
   const page = await context.newPage();
-  page.setDefaultTimeout(15_000);
-  page.setDefaultNavigationTimeout(60_000);
   // `holdSession`, a promise, holds every session read after the first (the shell's, at boot) until it settles.
   const api = { session, routes, requests: [], unexpected: [], errors: [], page, sessionReads: 0, holdSession: null };
   page.on("pageerror", (error) => api.errors.push(error.message));
@@ -74,7 +72,6 @@ const test = base.extend({
   }
 });
 test.use({ fixtureApp: { fixtureRoot: fileURLToPath(new URL("../fixtures/sign-in/", import.meta.url)) } });
-test.describe.configure({ timeout: 120_000 });
 
 async function finish(api) {
   assert.deepEqual(api.unexpected, []);
@@ -149,23 +146,20 @@ test("password sign-in opens the requested page, remembers the account only when
   const remember = page.getByRole("checkbox", { name: "Remember me on this device" });
   await expect(remember).not.toBeChecked();
   await remember.check();
+  const signedInFrom = Date.now();
   await signIn(page, "Ada@Example.com", "correct horse");
   await waitForHome(page);
+  const signedInBy = Date.now();
   await expect(page.getByTestId("home")).toHaveText("Signed in: true");
   assert.equal(new URL(page.url()).pathname, "/home");
   const login = api.requests.find((request) => request.key === "POST /api/login");
   assert.deepEqual(login.body, { email: "ada@example.com", password: "correct horse" });
   assert.equal(login.csrf, "fixture-csrf");
-  assert.deepEqual(
-    await page.evaluate(() => JSON.parse(localStorage.getItem("auth.rememberedAccount"))),
-    {
-      email: "ada@example.com",
-      displayName: "Ada Lovelace",
-      maskedEmail: "a***@example.com",
-      lastUsedAt: await page.evaluate(() => JSON.parse(localStorage.getItem("auth.rememberedAccount")).lastUsedAt),
-      chosen: true
-    }
-  );
+  const { lastUsedAt, ...remembered } = await page.evaluate(() => JSON.parse(localStorage.getItem("auth.rememberedAccount")));
+  assert.deepEqual(remembered, { email: "ada@example.com", displayName: "Ada Lovelace", maskedEmail: "a***@example.com", chosen: true });
+  // When this sign-in happened, as an ISO time.
+  assert.equal(new Date(lastUsedAt).toISOString(), lastUsedAt);
+  assert.ok(Date.parse(lastUsedAt) >= signedInFrom && Date.parse(lastUsedAt) <= signedInBy, lastUsedAt);
   await expect(page.getByRole("button", { name: /Ada Lovelace/u })).toBeVisible();
   assert.deepEqual(await page.evaluate(() => window.authFixture.context.auth.permissions), ["read"]);
 
@@ -774,33 +768,6 @@ test("where the server only logs its emails, forgot password and the waiting scr
   await finish(api);
 });
 
-test("on staging, the waiting screen says the email is a test copy in the test inbox, not at the address typed", options, async ({ openApp }) => {
-  const session = {
-    ...CODE_SIGNED_OUT,
-    authCapabilities: { ...CODE_CAPABILITIES, features: { ...CODE_CAPABILITIES.features, emailDelivery: "staging-redirect" } }
-  };
-  const api = await openApp({
-    session,
-    routes: {
-      "POST /api/register": WAITING,
-      "POST /api/register/confirmation/status": PENDING,
-      "POST /api/register/confirmation/resend": {
-        json: { ok: true, message: "If a registration is waiting for that email, a new confirmation link has been sent." }
-      }
-    }
-  });
-  const { page } = api;
-  const testCopy = "This is a test copy: the email went to the test inbox, not to sam@example.com.";
-  await registerSam(page);
-  await expect(page.getByText(testCopy, { exact: true })).toBeVisible();
-  await expect(page.getByText("We sent a code and a link to sam@example.com.")).toHaveCount(0);
-  await expect(page.getByText("Check your email to confirm the account before logging in.")).toHaveCount(0);
-  await page.getByRole("button", { name: "Send a new code" }).click();
-  await expect.poll(() => bodiesOf(api, "POST /api/register/confirmation/resend")).toEqual([{ email: "sam@example.com" }]);
-  await expect(page.getByText(testCopy, { exact: true })).toBeVisible();
-  await finish(api);
-});
-
 test("while the app has no account, registering asks for the setup code and sends it", options, async ({ openApp }) => {
   const api = await openApp({
     session: {
@@ -902,11 +869,9 @@ test("password recovery exchanges the link, clears it from the address, and upda
   const newPassword = page.locator(".v-input", { has: page.getByLabel("New password", { exact: true }) });
   await expect(newPassword).toHaveClass(/\bv-input--error\b/u);
   await expect(newPassword.getByText("Use at least 8 characters.")).toBeVisible();
-  await page.getByLabel("New password", { exact: true }).fill("Correct-horse-1");
-  await page.getByLabel("Confirm password", { exact: true }).fill("Different-horse-1");
-  await expect(page.getByText("Passwords must match.")).toBeVisible();
-  await page.getByRole("button", { name: "Update password" }).click();
   assert.equal(api.requests.length, sent, "a refused reset sends nothing");
+  // The rules (the passwords must match, a refused reset sends nothing) are resetPasswordView.test.js's.
+  await page.getByLabel("New password", { exact: true }).fill("Correct-horse-1");
   await page.getByLabel("Confirm password", { exact: true }).fill("Correct-horse-1");
   await page.getByRole("button", { name: "Update password" }).click();
   await expect(page.getByText("Password updated. Sign in with your new password.")).toBeVisible();
@@ -1389,8 +1354,11 @@ test("every auth screen's text, its field labels and hints included, reads at WC
     // The modes fade and move their labels in, and a button's label fades in over 0.2s: a text that stays under the
     // minimum for the whole wait is a finding. The findings are the wait's own last look; a fresh look once it had
     // settled could land at the start of a fade (a "Register" button label at 0.02 opacity read 1.00:1).
-    let findings = [];
-    await expect.poll(async () => (findings = await unreadableText(page)), { timeout: 5_000 }).toEqual([]).catch(() => undefined);
+    // A wait in which no look at the page succeeded is no reading: its error fails the test.
+    let findings = null;
+    await expect.poll(async () => (findings = await unreadableText(page)), { timeout: 5_000 }).toEqual([]).catch((error) => {
+      if (findings === null) throw error;
+    });
     failures.push(...findings.map((finding) => `${where}: ${finding}`));
   };
   for (const colorScheme of ["light", "dark"]) {

@@ -9,7 +9,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { parseEnv, promisify } from "node:util";
 import { parseArgs } from "../scripts/jskit.mjs";
-import { formatEnvFile } from "../scripts/nix-app.mjs";
+import { formatEnvFile, main as launcherMain } from "../scripts/nix-app.mjs";
 import {
   PACKAGE_NIX_MARKER,
   checkPackageNix,
@@ -18,6 +18,7 @@ import {
   packageNix,
   renderPackageNix
 } from "../scripts/package-nix.mjs";
+import { testEnvironment } from "./support/environment.js";
 
 const execFileAsync = promisify(execFile);
 const CLI_PATH = fileURLToPath(new URL("../scripts/jskit.mjs", import.meta.url));
@@ -248,9 +249,10 @@ test("the launcher writes settings as an env file that Node reads back exactly",
   assert.throws(() => formatEnvFile(["x"]), /one JSON object/u);
 });
 
-async function launch(args, options = {}) {
+// The launcher with a test-only environment, never the shell's whole one, which the app's scripts it starts would get.
+async function launch(args, { env = {}, ...options } = {}) {
   try {
-    const { stdout, stderr } = await execFileAsync(process.execPath, [LAUNCHER_PATH, ...args], options);
+    const { stdout, stderr } = await execFileAsync(process.execPath, [LAUNCHER_PATH, ...args], { ...options, env: testEnvironment(env) });
     return { code: 0, stdout, stderr };
   } catch (error) {
     if (typeof error.code !== "number") throw error;
@@ -258,8 +260,10 @@ async function launch(args, options = {}) {
   }
 }
 
+// The app's script: its step, folder and the variables the tests read, never the whole environment, written to out.jsonl.
 const REPORT = `import { appendFileSync } from "node:fs";
-appendFileSync(process.env.OUT, JSON.stringify({ step: process.argv[2], cwd: process.cwd(), env: process.env }) + "\\n");
+const { SECRET, NODE_ENV, PATH, APP_ENV } = process.env;
+appendFileSync(process.env.OUT, JSON.stringify({ step: process.argv[2], cwd: process.cwd(), env: { SECRET, NODE_ENV, PATH, APP_ENV } }) + "\\n");
 process.exitCode = Number(process.argv[3] || 0);
 `;
 
@@ -271,6 +275,11 @@ async function withApp(scripts, run) {
     await run({ root, envFile: path.join(root, "app.env"), steps });
   });
 }
+
+test("the launcher refuses a mode it does not know, naming the modes", async () => {
+  await assert.rejects(launcherMain(["bogus"]), { message: "The mode must be one of serve, migrate, check, prepare, npm-cache: bogus" });
+  await assert.rejects(launcherMain([]), { message: "The mode must be one of serve, migrate, check, prepare, npm-cache: undefined" });
+});
 
 test("serve runs the start script in place of the launcher, from the app, with the env file and NODE_ENV=production", async () => {
   await withApp({ start: "node report.mjs start 7" }, async ({ root, envFile, steps }) => {
@@ -292,9 +301,7 @@ test("serve runs the start script in place of the launcher, from the app, with t
 
 test("serve never sets APP_ENV: the host's settings say where the app runs", async () => {
   await withApp({ start: "node report.mjs start" }, async ({ root, envFile, steps }) => {
-    const serve = () => launch(["serve", "--app", root, "--shell", "/bin/sh", "--env", envFile], {
-      env: { ...process.env, APP_ENV: undefined }
-    });
+    const serve = () => launch(["serve", "--app", root, "--shell", "/bin/sh", "--env", envFile], { env: { APP_ENV: undefined } });
     assert.equal((await serve()).code, 0);
     await writeFile(envFile, `${await readFile(envFile, "utf8")}APP_ENV=staging\n`);
     assert.equal((await serve()).code, 0);

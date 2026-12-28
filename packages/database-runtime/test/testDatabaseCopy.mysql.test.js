@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import knexFactory from "knex";
 import { createKnexMigrationConfig } from "../src/server/knexMigrationConfig.js";
+import { createMysqlPackageTestKnex } from "../src/server/mysqlPackageTestDatabase.js";
 import { RUN_SETTINGS_FILE, claimTestDatabaseCopy, requireTestDatabase, testDatabaseRun } from "../src/server/testDatabases.js";
 
 // claimTestDatabaseCopy() on MySQL and MariaDB, in a `jskit test --databases` run of the test's own on TEST_DB_NAME
@@ -62,4 +63,32 @@ test("claimTestDatabaseCopy() with empty: true gives a test another database wit
   const [left] = await admin.raw("SELECT SCHEMA_NAME AS name FROM information_schema.SCHEMATA WHERE SCHEMA_NAME IN (?, ?)",
     [full.database, empty.database]);
   assert.deepEqual(left, []);
+});
+
+// MariaDB 11.6 turns innodb_snapshot_isolation on by default, which refuses a locking read of a row changed since the
+// transaction's snapshot; a package test's sessions run with it off, as an application's tests do. Each session this
+// test's Knex opens starts with it on, as on such a server, before the package test's own setup runs; a server without
+// the setting (MySQL, an older MariaDB) has nothing to turn off.
+test("a package test's sessions run with innodb_snapshot_isolation off, on a server whose sessions start with it on", async (context) => {
+  const { DB_HOST: host, DB_PORT: port, DB_USER: user, DB_PASSWORD: password } = process.env;
+  const admin = knexFactory({ client: "mysql2", connection: { host, port: Number(port) || 3306, user, password }, pool: { min: 0, max: 1 } });
+  context.after(() => admin.destroy());
+  const [setting] = await admin.raw("SHOW VARIABLES LIKE 'innodb_snapshot_isolation'");
+  const turnedOn = (pool) => ({ ...pool, afterCreate(connection, done) {
+    connection.query("SET SESSION innodb_snapshot_isolation = ON", (error) => {
+      if (error || !pool.afterCreate) return done(error, connection);
+      return pool.afterCreate(connection, done);
+    });
+  } });
+  const db = await createMysqlPackageTestKnex(context, {
+    knexFactory: (config) => knexFactory(setting.length > 0 && config.connection.database
+      ? { ...config, pool: turnedOn(config.pool) } : config),
+    environment: process.env,
+    testDatabase: requireTestDatabase(process.env),
+    pool: { min: 0, max: 2 }
+  });
+  // Two sessions at once, so the pool opens each of them.
+  const sessions = await db.transaction(async (first) => db.transaction(async (second) => Promise.all([first, second].map(
+    async (trx) => (await trx.raw("SHOW SESSION VARIABLES LIKE 'innodb_snapshot_isolation'"))[0].map(({ Value }) => Value)))));
+  assert.deepEqual(sessions, setting.length > 0 ? [["OFF"], ["OFF"]] : [[], []]);
 });

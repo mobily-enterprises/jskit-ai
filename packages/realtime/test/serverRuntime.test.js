@@ -124,17 +124,16 @@ test("realtime leaves slow application upgrades and access denials to their rout
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const origin = `http://127.0.0.1:${server.address().port}`;
-  for (const [pathname, status] of [["/allowed", 101], ["/denied", 403]]) {
-    const response = await new Promise((resolve, reject) => {
-      const request = get(`${origin}${pathname}`, {
-        headers: { Connection: "Upgrade", Upgrade: "websocket" }
-      });
-      request.on("error", reject);
-      request.on("response", (reply) => { reply.resume(); resolve(reply.statusCode); });
-      request.on("upgrade", (reply, socket) => { socket.destroy(); resolve(reply.statusCode); });
+  // Both routes answer after the same 1.2 s check, so both upgrades wait it out together.
+  const statuses = await Promise.all(["/allowed", "/denied"].map((pathname) => new Promise((resolve, reject) => {
+    const request = get(`${origin}${pathname}`, {
+      headers: { Connection: "Upgrade", Upgrade: "websocket" }
     });
-    assert.equal(response, status);
-  }
+    request.on("error", reject);
+    request.on("response", (reply) => { reply.resume(); resolve(reply.statusCode); });
+    request.on("upgrade", (reply, socket) => { socket.destroy(); resolve(reply.statusCode); });
+  })));
+  assert.deepEqual(statuses, [101, 403]);
   client = connectSocketIo(origin, { transports: ["websocket"], reconnection: false });
   await once(client, "connect");
   assert.equal(client.connected, true, "Socket.IO still owns its own upgrade route");
@@ -438,23 +437,14 @@ test("closeSocketIoServer closes Socket.IO's own part and never the HTTP server"
   assert.deepEqual(calls, ["refuse:Realtime has shut down.", "engine.close", "adapter.close"]);
 });
 
-test("closeSocketIoServer is a no-op without a Socket.IO engine", async () => {
-  await closeSocketIoServer(null);
-  await closeSocketIoServer({});
-  assert.equal(true, true);
-});
-
-test("closeSocketIoServer swallows ERR_SERVER_NOT_RUNNING", async () => {
-  const io = {
-    close(done) {
-      const error = new Error("Server is not running.");
-      error.code = "ERR_SERVER_NOT_RUNNING";
-      done(error);
-    }
-  };
-
-  await closeSocketIoServer(io);
-  assert.equal(true, true);
+test("closeSocketIoServer does nothing without a Socket.IO engine", async () => {
+  // It closes only Socket.IO's own part: never Server#close(), which would close the HTTP server its owner closes.
+  const calls = [];
+  const io = { close() { calls.push("server.close"); }, sockets: { adapter: { async close() { calls.push("adapter.close"); } } } };
+  assert.equal(await closeSocketIoServer(null), undefined);
+  assert.equal(await closeSocketIoServer({}), undefined);
+  assert.equal(await closeSocketIoServer(io), undefined);
+  assert.deepEqual(calls, []);
 });
 
 test("resolveRealtimeRedisUrl reads and normalizes env URL", () => {

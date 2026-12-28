@@ -7,6 +7,7 @@ import { createFileConnectionStore, createCredentialProtection } from "../../con
 import { parseIntegrationConfiguration } from "../../connectors-core/src/shared/configuration.js";
 import { zohoBooksProvider } from "../src/server/zoho-books.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { configurationRefusedFor } from "./support/refusals.js";
 
 const context = { applicationId: "application-one", subjectId: "user-one" };
 const args = { context, integrationId: "books" };
@@ -57,6 +58,7 @@ async function fixture(t, settings = { region: "eu" }, selectedScopes = scopes) 
       assert.equal(new Headers(init.headers).get("authorization"), `Zoho-oauthtoken fixture-access-${state.count}`);
       assert.equal(url.searchParams.has("access_token"), false);
       if (state.hang) return new Promise((_, reject) => {
+        state.started?.();
         const timer = setTimeout(() => reject(new Error("Missing abort")), 1000);
         const abort = () => { clearTimeout(timer); reject(init.signal.reason); };
         if (init.signal.aborted) abort(); else init.signal.addEventListener("abort", abort, { once: true });
@@ -99,13 +101,24 @@ test("Zoho Books uses regional PKCE consent and persists verified credentials in
   assert.deepEqual(await restarted.invoke({ ...args, operation: "organizations.list" }), organizations);
 });
 
-test("Zoho Books routes all eight data centers to fixed accounts and API hosts", async (t) => {
-  for (const region of Object.keys(regions)) {
-    const f = await fixture(t, { region }); const start = await f.start(); assert.equal(start.url.origin, f.accounts);
-    await f.service.completeAuthorization({ ...args, callbackUrl: start.callbackUrl });
-    await f.service.invoke({ ...args, operation: "invoices.list", input: { organization_id: org } });
-    assert.equal(f.requests.at(-1).url.origin, f.api);
+test("Zoho Books routes all eight data centers to fixed accounts and API hosts", async () => {
+  const token = (api_domain) => Response.json({ access_token: "fixture-access", token_type: "Bearer", api_domain, expires_in: 60 });
+  for (const [region, [accounts, suffix]] of Object.entries(regions)) {
+    const settings = { region }, api = `https://www.zohoapis.${suffix}`;
+    assert.deepEqual(zohoBooksProvider.oauth(settings), { issuer: accounts, authorization_endpoint: `${accounts}/oauth/v2/auth`, token_endpoint: `${accounts}/oauth/v2/token` }, region);
+    assert.deepEqual(zohoBooksProvider.apiOrigins(settings), [api], region);
+    assert.equal(new URL(zohoBooksProvider.operations["invoices.list"].request({ organization_id: org }, settings).url).origin, api, region);
+    assert.equal((await zohoBooksProvider.normalizeTokenResponse(token(api), { settings })).ok, true, region);
+    await assert.rejects(zohoBooksProvider.normalizeTokenResponse(token("https://www.zohoapis.example"), { settings }), { code: "connector_response_invalid" }, region);
   }
+});
+
+test("Zoho Books connects end to end through a selected data center", async (t) => {
+  const f = await fixture(t, { region: "au" }); const start = await f.start(); assert.equal(start.url.origin, "https://accounts.zoho.com.au");
+  await f.service.completeAuthorization({ ...args, callbackUrl: start.callbackUrl });
+  assert.equal(f.requests[0].url.href, "https://accounts.zoho.com.au/oauth/v2/token");
+  await f.service.invoke({ ...args, operation: "invoices.list", input: { organization_id: org } });
+  assert.equal(f.requests.at(-1).url.origin, "https://www.zohoapis.com.au");
 });
 
 test("Zoho Books requires an explicit organisation and never selects the first or default discovery result", async (t) => {
@@ -164,7 +177,14 @@ test("Zoho Books enforces read or full scopes and isolates application and user 
   await assert.rejects(denied.invoke({ ...args, operation: "organizations.list" }), { code: "connector_access_denied" });
   assert.equal(f.requests.length, 2);
   const full = await fixture(t, { region: "eu", organizationId: org }, ["ZohoBooks.settings.READ", "ZohoBooks.contacts.ALL", "ZohoBooks.invoices.ALL"]);
-  await full.connect(); await full.service.invoke({ ...args, operation: "contacts.list" }); await full.service.invoke({ ...args, operation: "invoices.list" });
+  await full.connect();
+  // With full scopes and a configured organisation, both lists read that organisation without naming it.
+  for (const operation of ["contacts.list", "invoices.list"]) {
+    const result = await full.service.invoke({ ...args, operation });
+    const resource = operation.split(".")[0];
+    assert.equal(result[resource][0].notes, null); assert.equal(full.requests.at(-1).url.pathname, `/books/v3/${resource}`);
+    assert.equal(full.requests.at(-1).url.searchParams.get("organization_id"), org);
+  }
 });
 
 test("Zoho Books refresh retains tokens and scopes across restart and persists before a failed API request", async (t) => {
@@ -230,8 +250,9 @@ test("Zoho Books rejects error envelopes and mismatched pages and redacts provid
 
 test("Zoho Books delivers cancellation and timeout without retrying", async (t) => {
   const f = await fixture(t); await f.connect(); f.state.hang = true;
+  const started = new Promise((resolve) => { f.state.started = resolve; });
   const abort = new AbortController(); const result = f.service.invoke({ ...args, operation: "organizations.list", signal: abort.signal });
-  setTimeout(() => abort.abort(), 10);
+  await Promise.race([started, result]); abort.abort();
   await assert.rejects(result, { code: "connector_cancelled" });
   await assert.rejects(f.service.invoke({ ...args, operation: "organizations.list" }), { code: "connector_provider_timeout" });
   assert.equal(f.requests.length, 4);
@@ -246,8 +267,9 @@ test("Zoho Books guide parses through shared validation and rejects unknown regi
   assert.equal(parseIntegrationConfiguration(JSON.stringify(optional), { providers: [zohoBooksProvider] }).integrations.books.settings.organizationId, undefined);
   for (const change of [{ region: "anything" }, { organizationId: "not-digits" }, { organizationId: " " }, { environment: "sandbox" }]) {
     const invalid = JSON.parse(json); Object.assign(invalid.integrations.books.settings, change);
-    assert.throws(() => parseIntegrationConfiguration(JSON.stringify(invalid), { providers: [zohoBooksProvider] }));
+    assert.throws(() => parseIntegrationConfiguration(JSON.stringify(invalid), { providers: [zohoBooksProvider] }),
+      configurationRefusedFor(Object.keys(change).map((key) => `integrations.books.settings.${key}`)), JSON.stringify(change));
   }
   const invalid = JSON.parse(json); invalid.registrations.zoho.clientSecretRef = "raw-secret";
-  assert.throws(() => parseIntegrationConfiguration(JSON.stringify(invalid), { providers: [zohoBooksProvider] }));
+  assert.throws(() => parseIntegrationConfiguration(JSON.stringify(invalid), { providers: [zohoBooksProvider] }), configurationRefusedFor(["registrations.zoho.clientSecretRef"]));
 });

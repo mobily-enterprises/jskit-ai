@@ -9,6 +9,7 @@ import { createCodexHelperThreadLedgerOwner } from "../src/server/conversation/c
 import { createCodexRuntimeLifecycle } from "../src/server/conversation/codexRuntimeLifecycle.js";
 import { createCodexSessionCleanup } from "../src/server/conversation/codexSessionCleanup.js";
 import { createCodexSessionReconciliation } from "../src/server/conversation/codexSessionReconciliation.js";
+import { codexAppServerTurnState } from "../src/server/conversation/codexTurnState.js";
 import {
   CODEX_HELPER_THREAD_LEDGER_SCHEMA_VERSION,
   CODEX_HELPER_THREAD_LIFECYCLES,
@@ -456,4 +457,89 @@ test("reconciliation keeps every session and prune retires past one failed provi
     "vibe64_session_renewal_quiesced", "provider-a"
   ]);
   assert.equal(result.ok, false);
+});
+
+// A reconciliation over one project's managed providers, whose stale ones it retires.
+function projectReconciliation(helperLifecycle, root, { managed = new Map(), reconcileThread, retired = [] } = {}) {
+  let generation = 0;
+  return createCodexSessionReconciliation({
+    readiness: {
+      reconcileThread: reconcileThread || (async (sessionId) => ({ ok: true, sessionId, status: "reconciled" })),
+      async waitForThreadReconciliations() {}
+    },
+    recoverSessionObservationLoss: async () => null,
+    providerSessions: { assertOpen() {}, managed, owner: { providers: new Map() } },
+    helperLifecycle,
+    lifecycle: {
+      nextReconcileGeneration: () => ++generation,
+      get reconcileGeneration() { return generation; },
+      reconcileTasks: new Set(),
+      async retireProvider(providerKey) { retired.push(providerKey); }
+    },
+    createRuntime: async () => ({ projectContextRoot: "/project", stateRoot: root, async getSession(id) { return { sessionId: id }; } }),
+    namespace: (id) => `codex:${id}`,
+    turnState: codexAppServerTurnState,
+    sessionIdRequiredError: "A session is required.",
+    debugLog() {},
+    debugError: (error) => error?.message
+  });
+}
+
+const reconcilePreparation = (root, session) => ({
+  enabled: true,
+  runtimeBusyCode: "vibe64_codex_runtime_busy",
+  failureMessage: "Codex reconciliation failed.",
+  // The project's helper ledger is empty: restoration only publishes that nothing was restored.
+  helperRestoration: () => ({ projectRuntimeRoot: root, context: { async publish() {} } }),
+  // The session's helper runtime was never started: it owns no helper threads.
+  helperInventory: ({ session: { sessionId } }) => ({ sessionId, projectRuntimeRoot: root,
+    prepareProvider: async () => ({ providerKey: `helper:${sessionId}`, providerOptions: { runtimeDir: path.join(root, "absent-runtime") } }) }),
+  session
+});
+
+const codexRun = (run) => ({ agentRuns: [{ id: "codex_app_server", providerThreadId: "thread-1", providerTurnId: "turn-1", ...run }] });
+
+test("reconciling a session whose Codex observation was lost reports whether its turn's stop was proved", async (t) => {
+  const { root, helperLifecycle } = await withProjectLedger(t);
+  for (const [recoveredState, status] of [["active", "stopUnverified"], ["interrupted", "stopped"]]) {
+    const recovered = codexRun({ state: recoveredState, providerStatus: recoveredState === "active" ? "observation_lost" : "interrupted" });
+    const reconciliation = projectReconciliation(helperLifecycle, root, {
+      reconcileThread: async () => assert.fail("A lost observation is recovered, not reconciled as a ready thread") });
+    const recoveries = [];
+    const result = await reconciliation.reconcileSessions(["session-1"], {}, reconcilePreparation(root, async (sessionId) => ({
+      context: { session: codexRun({ state: "active", providerStatus: "observation_lost" }) },
+      async recover(recover) { recoveries.push(recover); return recovered; },
+      stopped: (value, session) => ({ ...value, recoveredRun: session.agentRuns[0].state })
+    })));
+    assert.equal(recoveries.length, 1, status);
+    assert.deepEqual(result.results.map(({ helperFailure: _failure, helperInventory: _inventory, ...entry }) => entry), [{
+      ok: status === "stopped", sessionId: "session-1", status, threadId: "thread-1", recoveredRun: recoveredState }]);
+    assert.deepEqual(result.failed, status === "stopped" ? [] : [result.results[0]]);
+  }
+});
+
+test("an older reconciliation that ends after a newer one started does not prune the providers the newer one keeps", async (t) => {
+  const { root, helperLifecycle } = await withProjectLedger(t);
+  const managed = new Map([["provider-new", { sessionId: "session-new", projectContext: { targetRoot: "/project" } }]]);
+  const retired = [];
+  const older = Promise.withResolvers();
+  const olderReading = Promise.withResolvers();
+  const reconciliation = projectReconciliation(helperLifecycle, root, { managed, retired,
+    async reconcileThread(sessionId) {
+      if (sessionId === "session-old") { olderReading.resolve(); await older.promise; }
+      return { ok: true, sessionId, status: "reconciled", providerKey: sessionId === "session-new" ? "provider-new" : "" };
+    } });
+  const session = async () => ({ context: { session: codexRun({ state: "completed", providerStatus: "completed" }) }, thread: {} });
+  const first = reconciliation.reconcileSessions(["session-old"], {}, reconcilePreparation(root, session));
+  await olderReading.promise;
+  const second = await reconciliation.reconcileSessions(["session-new"], {}, reconcilePreparation(root, session));
+  assert.equal(second.ok, true);
+  assert.deepEqual(retired, [], "The newer reconciliation keeps its own provider");
+  older.resolve();
+  const stale = await first;
+  assert.equal(stale.ok, true);
+  assert.deepEqual(retired, [], "The older reconciliation, which never saw provider-new, prunes nothing");
+  // The newest reconciliation alone prunes: one that keeps nothing retires the stale provider.
+  await reconciliation.reconcileSessions(["session-old"], {}, reconcilePreparation(root, session));
+  assert.deepEqual(retired, ["provider-new"]);
 });

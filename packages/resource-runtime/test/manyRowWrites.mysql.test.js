@@ -71,23 +71,32 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // 4 s while PROCESSLIST showed both in their locking read.
 const TRX_POLL_MS = 150;
 
+// Transactions on this test's database that wait for a row lock, as INNODB_TRX reports them; it needs the PROCESS
+// privilege.
+const LOCK_WAITS_SQL = "SELECT COUNT(*) AS waiting FROM information_schema.INNODB_TRX t JOIN information_schema.PROCESSLIST p " +
+  "ON p.ID = t.trx_mysql_thread_id WHERE t.trx_state = 'LOCK WAIT' AND p.DB = DATABASE()";
+// The other connections on this test's database inside a statement, as PROCESSLIST reports them live; a user sees its
+// own connections there without PROCESS. The lock's holder has finished its read and sits idle, so only the writers
+// count, each held in its statement by the lock.
+const RUNNING_STATEMENTS_SQL = "SELECT COUNT(*) AS waiting FROM information_schema.PROCESSLIST WHERE DB = DATABASE() " +
+  "AND ID <> CONNECTION_ID() AND COMMAND = 'Query' AND INFO IS NOT NULL";
+
 /**
  * Waits until `count` transactions on this test's database wait for a row lock, reading INNODB_TRX every
- * TRX_POLL_MS so each read is fresh. A server that keeps INNODB_TRX from the test user (it needs PROCESS) gets a
- * fixed pause instead, long enough for both writers to reach the lock.
+ * TRX_POLL_MS so each read is fresh. A server that keeps INNODB_TRX from the test user (it needs PROCESS) is asked
+ * instead which of the user's own connections are inside a statement.
  */
 async function bothWaiting(knex, count) {
+  let sql = LOCK_WAITS_SQL;
   for (let waited = 0; waited < 10_000; waited += TRX_POLL_MS) {
     let waiting;
     try {
-      const [[row]] = await knex.raw(
-        "SELECT COUNT(*) AS waiting FROM information_schema.INNODB_TRX t JOIN information_schema.PROCESSLIST p " +
-        "ON p.ID = t.trx_mysql_thread_id WHERE t.trx_state = 'LOCK WAIT' AND p.DB = DATABASE()"
-      );
+      const [[row]] = await knex.raw(sql);
       waiting = Number(row.waiting);
-    } catch {
-      await pause(500);
-      return;
+    } catch (error) {
+      if (sql !== LOCK_WAITS_SQL) throw error;
+      sql = RUNNING_STATEMENTS_SQL;
+      continue;
     }
     if (waiting >= count) return;
     await pause(TRX_POLL_MS);

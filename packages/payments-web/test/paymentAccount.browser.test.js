@@ -5,8 +5,9 @@ import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 test.use({ fixtureApp: { fixtureRoot: fileURLToPath(new URL("../fixtures/payment-account/", import.meta.url)) } });
 const options = { tag: "@payments-web-browser-integration" };
 
-test("billing component supports responsive layout, keyboard actions and recoverable states", options, async ({ page }) => {
-  test.setTimeout(120_000);
+// What needs a real browser and real Vuetify: the layout at each width (no overflow, no clipped text, 48-pixel targets)
+// and the keyboard. The states (pending, denied, overdue, history, load error, loading) are paymentAccount.test.js's.
+test("billing component lays out at every width without clipping and answers the keyboard", options, async ({ page }) => {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
@@ -30,30 +31,8 @@ test("billing component supports responsive layout, keyboard actions and recover
   assert.deepEqual(await page.evaluate(() => window.paymentFixture.events.pop()), { name: "checkout", value: "studio" });
   await billing.getByRole("button", { name: "Next billing page" }).click();
   assert.deepEqual(await page.evaluate(() => window.paymentFixture.events.pop()), { name: "history", value: { collection: "transactions", after: "next-1" } });
-  await page.evaluate(() => { window.paymentFixture.state.pending = true; });
-  await expect(choose).toBeDisabled();
-  await expect(billing.getByRole("button", { name: "Manage billing" })).toBeDisabled();
-  await page.evaluate(() => { Object.assign(window.paymentFixture.state, { pending: false, canManage: false }); });
-  await expect(billing.getByText("A billing administrator can manage this account.")).toBeVisible();
-  await expect(choose).toBeDisabled();
-  await page.evaluate(() => { Object.assign(window.paymentFixture.state, { canManage: true, account: { balance: 0, features: [], hasCustomer: true, subscriptions: [{ id: "sub-1", planId: "studio", status: "past_due", periodEnd: 1800000000000 }] } }); });
-  await expect(billing.getByText("Payment overdue", { exact: true })).toBeVisible();
-  await expect(choose).toBeDisabled();
   await billing.getByRole("button", { name: "Manage billing" }).focus();
   await page.keyboard.press("Enter");
   assert.equal(await page.evaluate(() => window.paymentFixture.events.pop().name), "portal");
-  await page.evaluate(() => { window.paymentFixture.state.historyError = "History unavailable"; });
-  await billing.getByRole("button", { name: "Retry billing history" }).click();
-  assert.equal(await page.evaluate(() => window.paymentFixture.events.pop().name), "retry-history");
-  await page.evaluate(() => { window.paymentFixture.state.canReadHistory = false; });
-  await expect(billing.getByRole("region", { name: "Billing history" })).toHaveCount(0);
-  await page.evaluate(() => { window.paymentFixture.state.loadError = "Billing unavailable"; });
-  await expect(billing.getByRole("alert")).toHaveText(/Billing unavailable/);
-  await billing.getByRole("button", { name: "Retry billing details" }).click();
-  assert.equal(await page.evaluate(() => window.paymentFixture.events.pop().name), "refresh");
-  await page.evaluate(() => { Object.assign(window.paymentFixture.state, { loadError: "", account: null, loading: true }); });
-  await expect(billing).toHaveAttribute("aria-busy", "true");
-  await expect(billing.locator(".v-skeleton-loader")).toBeVisible();
-  await expect(billing.getByRole("button")).toHaveCount(0);
   assert.deepEqual(errors, []);
 });

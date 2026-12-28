@@ -268,17 +268,13 @@ requires explicit host integration and is not enabled by saving this connector.
 
 ## Proof
 
-Ten focused tests use simulated provider responses and real temporary
-encrypted JSON state. They cover all three origins, Basic credential pairing,
+`test/twilio.test.js` uses simulated provider responses and real temporary
+encrypted JSON state. It covers all three origins, Basic credential pairing,
 restart, key rotation, ownership, disconnect, required settings, reverification,
 query encoding, paging, malformed responses and denied credentials without
 regional fallback. The two added tests cover useful SMS/call writes and status
 reads, form encoding, ambiguous/invalid inputs, operation policy and uncertain
 writes without automatic retry. An independent HMAC fixture tests signed inbound
 content, unknown fields, URL/account/token binding and tampering rejection.
-Public editor browser checks cover SID errors, separate API-key and callback
-token references, all region choices, setup instructions, persistence and
-connect/disconnect at compact, medium and expanded sizes.
 Provider signup, real API use and generated applications are outside the test
-scope. The same ten tests pass using normal exports from an installed package
-in a disposable Node consumer, independently of any editor.
+scope.

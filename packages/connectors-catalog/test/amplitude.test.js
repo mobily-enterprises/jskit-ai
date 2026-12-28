@@ -7,6 +7,7 @@ import { createFileConnectionStore, createCredentialProtection } from "../../con
 import { parseIntegrationConfiguration } from "../../connectors-core/src/shared/configuration.js";
 import { amplitudeProvider, registerAmplitudeClient } from "../src/server/amplitude.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { configurationRefusedFor, fieldErrorsFor } from "./support/refusals.js";
 
 const context = { applicationId: "assistant-host", subjectId: "account-owner" };
 const input = { context, integrationId: "analytics" };
@@ -19,7 +20,7 @@ async function fixture(t, region = "us") {
   t.after(() => rm(directory, { recursive: true, force: true }));
   const protection = createCredentialProtection({ keys: { current: new Uint8Array(32).fill(3) }, activeKeyId: "current" });
   const origin = region === "eu" ? "https://mcp.eu.amplitude.com" : "https://mcp.amplitude.com";
-  const state = { time: Date.now(), scopes, status: 200, list: discovery, call: { content: [{ type: "text", text: "Project analytics" }] } };
+  const state = { time: Date.now(), scopes, list: discovery, call: { content: [{ type: "text", text: "Project analytics" }] } };
   const requests = [];
   const options = {
     configuration: { schemaVersion: 1, registrations: { amplitude: { source: "own", clientId: "fixture-client",
@@ -36,7 +37,6 @@ async function fixture(t, region = "us") {
       const url = String(address);
       requests.push({ url, init, headers: new Headers(init.headers) });
       if (url === `${origin}/token`) {
-        if (state.tokenError) return Response.json({ error: state.tokenError, error_description: "fixture-client-secret" }, { status: 400 });
         const refresh = new URLSearchParams(init.body).get("grant_type") === "refresh_token";
         return Response.json({ token_type: "Bearer", access_token: refresh ? "refreshed-access" : "initial-access",
           refresh_token: refresh ? "rotated-refresh" : "initial-refresh", expires_in: 60, scope: state.scopes.join(" ") });
@@ -44,18 +44,12 @@ async function fixture(t, region = "us") {
       assert.equal(url, `${origin}/mcp`);
       if (init.method === "DELETE") return new Response(null, { status: 204 });
       if (init.method === "GET") return new Response(null, { status: 405 });
-      if (state.status !== 200) return new Response("initial-access fixture-client-secret", { status: state.status,
-        headers: { "WWW-Authenticate": 'Bearer resource_metadata="https://unexpected.invalid/auth"' } });
       const message = JSON.parse(init.body);
       requests.at(-1).message = message;
       if (message.id === undefined) return new Response(null, { status: 202 });
       const result = message.method === "initialize" ? { protocolVersion: message.params.protocolVersion,
         capabilities: { tools: {} }, serverInfo: { name: "amplitude-fixture", version: "1" } }
         : message.method === "tools/list" ? state.list : state.call;
-      if (state.pause && message.method === "tools/call") {
-        state.started();
-        return new Promise((resolve, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }));
-      }
       return Response.json({ jsonrpc: "2.0", id: message.id, result }, { headers: { "Mcp-Session-Id": "amplitude-session" } });
     }
   };
@@ -115,10 +109,11 @@ for (const region of ["us", "eu"]) {
 test("Amplitude configuration and changed regions cannot bypass account ownership or reuse a pending grant", async (t) => {
   const { options, service, complete, requests } = await fixture(t);
   const parse = (config) => parseIntegrationConfiguration(JSON.stringify(config), { providers: [amplitudeProvider] });
-  for (const [field, value] of [["accountMode", "shared"], ["accountMode", "per-user"], ["scopes", ["admin"]], ["settings", { region: "https://unexpected.invalid" }]]) {
+  for (const [field, value, refused] of [["accountMode", "shared", "accountMode"], ["accountMode", "per-user", "accountMode"], ["scopes", ["admin"], "scopes"],
+    ["settings", { region: "https://unexpected.invalid" }, "settings.region"]]) {
     const config = structuredClone(options.configuration);
     config.integrations.analytics[field] = value;
-    assert.throws(() => parse(config));
+    assert.throws(() => parse(config), configurationRefusedFor([`integrations.analytics.${refused}`]));
   }
   const start = await service.beginAuthorization(input);
   const config = structuredClone(options.configuration);
@@ -133,7 +128,7 @@ test("Amplitude configuration and changed regions cannot bypass account ownershi
   assert.equal(requests.length, count);
 });
 
-test("Amplitude authorizes exact tools and arguments, preserves tool errors and cancels without replay", async (t) => {
+test("Amplitude authorizes exact tools and arguments before sending a call", async (t) => {
   const { service, complete, requests, state } = await fixture(t);
   await complete(await service.beginAuthorization(input));
   const count = requests.length;
@@ -146,18 +141,7 @@ test("Amplitude authorizes exact tools and arguments, preserves tool errors and 
   const analytics = { content: [{ type: "text", text: "Allowed project: checkout analytics and saved funnel reports" }] };
   state.call = analytics;
   assert.deepEqual(await service.invoke({ ...input, operation: "tools.call", input: payload }), analytics);
-  state.call = { content: [{ type: "text", text: "No matching project" }], isError: true };
-  assert.deepEqual(await service.invoke({ ...input, operation: "tools.call", input: payload }), state.call);
   assert.deepEqual(requests.findLast(({ message }) => message?.method === "tools/call").message.params, payload);
-  state.pause = true;
-  const started = new Promise((resolve) => { state.started = resolve; });
-  const controller = new AbortController();
-  const pending = assert.rejects(service.invoke({ ...input, operation: "tools.call", input: payload, signal: controller.signal }), { code: "connector_cancelled" });
-  await started;
-  controller.abort();
-  await pending;
-  assert.equal(requests.filter(({ message }) => message?.method === "tools/call").length, 3);
-  assert.equal(requests.at(-1).init.method, "DELETE");
 });
 
 test("Amplitude denied consent, missing read permission and malformed discovery never create a grant", async (t) => {
@@ -171,26 +155,6 @@ test("Amplitude denied consent, missing read permission and malformed discovery 
   state.list = { wrong: [] };
   await assert.rejects(complete(await service.beginAuthorization(input)), { code: "connector_provider_failed" });
   assert.equal((await service.status(input)).status, "disconnected");
-});
-
-test("Amplitude HTTP and refresh failures are sanitized and do not follow authentication metadata", async (t) => {
-  const { service, complete, requests, state, origin } = await fixture(t);
-  for (const [status, code] of [[401, "connector_reconnect_required"], [403, "connector_permission_denied"], [429, "connector_rate_limited"], [500, "connector_provider_failed"]]) {
-    state.status = status;
-    await assert.rejects(complete(await service.beginAuthorization(input)), (error) => {
-      assert.equal(error.code, code);
-      assert(!error.message.includes("fixture-client-secret"));
-      assert.equal(error.cause, undefined);
-      return true;
-    });
-  }
-  assert(requests.every(({ url }) => url === `${origin}/mcp` || url === `${origin}/token`));
-  state.status = 200;
-  await complete(await service.beginAuthorization(input));
-  state.time += 61_000;
-  state.tokenError = "invalid_grant";
-  await assert.rejects(service.invoke({ ...input, operation: "tools.list" }), { code: "connector_reconnect_required" });
-  assert.equal((await service.status(input)).status, "reconnect-required");
 });
 
 test("Amplitude registration uses the SDK and exact regional endpoint with explicit confidential client metadata", async () => {
@@ -212,28 +176,14 @@ test("Amplitude registration uses the SDK and exact regional endpoint with expli
   }
 });
 
-test("Amplitude registration rejects invalid input before HTTP and sanitizes ambiguous provider results without retry", async () => {
+test("Amplitude registration rejects invalid input before HTTP", async () => {
   const valid = { clientName: "CLI client", callbackUrl: callback, scopes };
   let requests = 0;
   const options = { fetchImpl: async () => { requests++; throw new Error("secret-provider-response"); } };
   for (const fields of [{ region: "other" }, { callbackUrl: "http://remote.example/callback" }, { callbackUrl: "https://user:secret@example.test/callback" },
     { callbackUrl: "https://example.test/callback?other=1" }, { scopes: [] }, { scopes: ["mcp:write"] }, { scopes: ["mcp:read", "mcp:read"] }, { clientName: "" }]) {
-    await assert.rejects(registerAmplitudeClient({ ...valid, ...fields }, options));
+    await assert.rejects(registerAmplitudeClient({ ...valid, ...fields }, options), fieldErrorsFor(Object.keys(fields)));
   }
+  // Ambiguous results, a hidden provider failure and interruption are the shared registerMcpClient, proved once in mcp.test.js.
   assert.equal(requests, 0);
-  await assert.rejects(registerAmplitudeClient(valid, options), (error) => {
-    assert.equal(error.code, "connector_registration_failed");
-    assert.equal(error.cause, undefined);
-    assert(!error.message.includes("secret-provider-response"));
-    return true;
-  });
-  assert.equal(requests, 1);
-  for (const changes of [{ client_secret: undefined }, { token_endpoint_auth_method: "none" }, { redirect_uris: ["https://unexpected.invalid"] }]) {
-    await assert.rejects(registerAmplitudeClient(valid, { fetchImpl: async (url, init) => Response.json({ ...JSON.parse(init.body),
-      client_id: "client", client_secret: "secret", ...changes }) }), { code: "connector_registration_failed" });
-  }
-  const controller = new AbortController();
-  controller.abort();
-  await assert.rejects(registerAmplitudeClient(valid, { ...options, signal: controller.signal }), { code: "connector_registration_interrupted" });
-  assert.equal(requests, 1);
 });

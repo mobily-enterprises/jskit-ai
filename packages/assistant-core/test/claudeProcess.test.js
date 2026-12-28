@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import os, { tmpdir } from "node:os";
 import path, { join } from "node:path";
-import { test } from "node:test";
-import { createClaudeAccountQueries, claudePlanUsage, claudeCodeArguments, claudeModelConfiguration, createClaudeCodeProcess, readClaudeCodeAuthStatus, stopClaudeCodeProcess } from "../src/server/conversation/claudeProcess.js";
+import { after, test } from "node:test";
+import { createClaudeAccountQueries, claudePlanUsage, claudeCodeArguments, claudeModelConfiguration, createClaudeCodeProcess, readClaudeCodeAuthStatus, stopClaudeCodeProcess, verifyClaudeProviderKey } from "../src/server/conversation/claudeProcess.js";
 import { createLocalConversationExecution } from "../src/server/conversation/localExecution.js";
+import { testEnvironment } from "../../../tooling/test-support/testEnvironment.mjs";
 
 test("native command construction preserves tool-free constraints without granting permissions by default", () => {
   const args = claudeCodeArguments({ sessionId: "session", resume: true, model: "sonnet", effort: "high", toolFree: true });
@@ -29,8 +30,13 @@ test("native command construction preserves tool-free constraints without granti
   assert.deepEqual(JSON.parse(coding[coding.indexOf("--mcp-config") + 1]), { mcpServers: { application: { type: "sdk", name: "application" } } });
 });
 
-// Account queries whose credentials are not the subject read them from nowhere.
-const ABSENT_CLAUDE_CONFIG = join(tmpdir(), "jskit-absent-claude-config");
+// Account queries whose credentials are not the subject read them from nowhere: a path inside this file's own
+// directory that is never created.
+const ABSENT_CLAUDE_ROOT = await mkdtemp(join(tmpdir(), "jskit-absent-claude-config-"));
+after(() => rm(ABSENT_CLAUDE_ROOT, { recursive: true, force: true }));
+const ABSENT_CLAUDE_CONFIG = join(ABSENT_CLAUDE_ROOT, "absent");
+// The environment every Claude stand-in gets: never the shell's, which may hold real keys or a host MCP cap.
+const TEST_ENV = Object.freeze(testEnvironment());
 
 // Date.now reads `clock.now` until the test ends.
 function fakeClock(t, now = Date.now()) {
@@ -46,7 +52,7 @@ async function fixture(t, body) {
   t.after(() => rm(directory, { recursive: true, force: true }));
   const command = join(directory, "claude-fixture.mjs");
   await writeFile(command, `#!${process.execPath}\n${body}`, { mode: 0o700 });
-  return { command, workdir: directory, env: process.env };
+  return { command, workdir: directory, env: testEnvironment({ HOME: directory }) };
 }
 
 test("standalone Claude startup uses the supplied execution host and carries its native protocol", { skip: process.platform === "win32" }, async (t) => {
@@ -62,7 +68,7 @@ test("standalone Claude startup uses the supplied execution host and carries its
     });
   `);
   const observed = Promise.withResolvers();
-  const native = await createClaudeCodeProcess({ ...setup, env: { ...process.env, CLAUDECODE: "parent-context" },
+  const native = await createClaudeCodeProcess({ ...setup, env: { ...setup.env, CLAUDECODE: "parent-context" },
     onEvent: (frame) => observed.resolve(frame) });
   t.after(() => native.stop());
   assert.equal(native.initialization.models[0].value, "fixture");
@@ -104,28 +110,29 @@ test("Claude's interrupt ends the turn and spares its background agent, which ru
         emit({ type: "system", subtype: "task_notification", task_id: "agent", status: "killed" });
         return;
       }
-      // The agent finishes after the Stop, and Claude answers its report in a loop of its own.
-      setTimeout(() => {
-        emit({ type: "system", subtype: "task_notification", task_id: "agent", status: "completed" });
-        emit({ type: "user", uuid: "agent-report", origin: { kind: "task-notification" }, message: { role: "user", content: "Agent report" } });
-        emit({ type: "result", subtype: "success", result: "The agent finished." });
-      }, 20);
+      // The agent finishes after the Stop, and Claude answers its report in a loop of its own: these frames follow the
+      // interrupt's result on the same stream, so they arrive after it.
+      emit({ type: "system", subtype: "task_notification", task_id: "agent", status: "completed" });
+      emit({ type: "user", uuid: "agent-report", origin: { kind: "task-notification" }, message: { role: "user", content: "Agent report" } });
+      emit({ type: "result", subtype: "success", result: "The agent finished." });
     });
   `);
   const frames = [];
   const started = Promise.withResolvers();
   const settled = Promise.withResolvers();
+  const answered = Promise.withResolvers();
   const native = await createClaudeCodeProcess({ ...setup, onEvent(frame) {
     frames.push(frame);
     if (frame.subtype === "task_started") started.resolve();
     if (frame.subtype === "task_notification") settled.resolve(frame.status);
+    if (frame.result === "The agent finished.") answered.resolve();
   } });
   t.after(() => native.stop());
   await native.client.send("Start a background agent", { messageId: "request", sessionId: "conversation" });
   await started.promise;
   assert.deepEqual(await native.client.interrupt(), { still_queued: [] });
   assert.equal(await settled.promise, "completed", "The interrupt must not end the background agent");
-  while (!frames.some(frame => frame.result === "The agent finished.")) await new Promise(resolve => setTimeout(resolve, 5));
+  await answered.promise;
   assert.deepEqual(frames.filter(frame => frame.type === "result").map(frame => frame.terminal_reason || frame.result),
     ["aborted_streaming", "The agent finished."], "The Stop ended the turn, and the same process answered the agent's report");
 });
@@ -197,7 +204,7 @@ test("Claude model configuration maps background calls and resets external setti
 });
 
 test("Claude status reads native JSON and returns only public account details", async () => {
-  const status = await readClaudeCodeAuthStatus({ env: process.env, credentialHome: { home: "/home/fixture-json" }, commandRunner: async (input) => {
+  const status = await readClaudeCodeAuthStatus({ env: TEST_ENV, credentialHome: { home: "/home/fixture-json" }, commandRunner: async (input) => {
     assert.deepEqual(input.args, ["auth", "status", "--json"]);
     assert.equal(input.timeout, 30_000);
     assert.equal(input.credentialHome.home, "/home/fixture-json");
@@ -212,24 +219,30 @@ test("Claude signed-out JSON is normal while failed and malformed status respons
   // Reads of one account share an entry, so each response gets its own account.
   let account = 0;
   const readStatus = (result) => readClaudeCodeAuthStatus({
-    env: process.env, credentialHome: { home: `/home/fixture-signed-out-${account += 1}` }, commandRunner: async () => result
+    env: TEST_ENV, credentialHome: { home: `/home/fixture-signed-out-${account += 1}` }, commandRunner: async () => result
   });
   const signedOut = { ok: false, exitCode: 1, stdout: JSON.stringify({ loggedIn: false, authMethod: "none" }) };
   assert.deepEqual(await readStatus(signedOut), {
     loggedIn: false, email: "", authMethod: "none", subscriptionType: ""
   });
+  const notConnected = { loggedIn: false, error: "Claude Code is not connected.", messageCode: "assistant.claude.notConnected", messageParams: {} };
   for (const result of [
     { ...signedOut, timedOut: true },
     { ...signedOut, signal: "SIGTERM" },
     { ...signedOut, exitCode: 2 },
     { ...signedOut, stdout: JSON.stringify({ loggedIn: true, email: "owner@example.test" }) },
-    { ...signedOut, stdout: "invalid" },
-    { ok: true, stdout: "{}" },
-    { ok: true, stdout: "null" }
+    { ...signedOut, stdout: "invalid" }
   ]) {
-    const status = await readStatus(result);
-    assert.equal(status.loggedIn, false);
-    assert.ok(status.error);
+    assert.deepEqual(await readStatus(result), notConnected, JSON.stringify(result));
+  }
+  assert.deepEqual(await readStatus({ ok: false, exitCode: 2, error: "Claude Code crashed." }), { loggedIn: false, error: "Claude Code crashed." },
+    "a failed run reports its own error");
+  // A run that succeeded but answered no account status is a broken answer, not a signed-out account.
+  const invalid = { loggedIn: false, error: "Claude Code returned an invalid account status.",
+    messageCode: "assistant.claude.accountStatusInvalid", messageParams: {} };
+  for (const result of [{ ok: true, stdout: "{}" }, { ok: true, stdout: "null" }, { ok: true, stdout: "not json" },
+    { ok: true, stdout: JSON.stringify({ loggedIn: "yes" }) }, { ok: true, stdout: "", output: "{\"email\":\"a@example.test\"}" }]) {
+    assert.deepEqual(await readStatus(result), invalid, JSON.stringify(result));
   }
 });
 
@@ -422,7 +435,7 @@ test("Claude preserves the execution host's failed-start identity and cleanup pr
       async start() { throw failure; },
       async stop() { stops += 1; return { scopeEmpty: true }; }
     };
-    await assert.rejects(createClaudeCodeProcess({ execution, env: process.env }), error => {
+    await assert.rejects(createClaudeCodeProcess({ execution, env: TEST_ENV }), error => {
       assert.equal(error, failure);
       assert.equal(error.executionId, "admitted-execution");
       assert.equal(error.stopProof, stopProof);
@@ -480,7 +493,7 @@ test("Claude observes parent exit after initialization even while a child retain
     done();
   } });
   let failures = 0;
-  const native = await createClaudeCodeProcess({ env: process.env, execution: {
+  const native = await createClaudeCodeProcess({ env: TEST_ENV, execution: {
     async start() { return { id: "parent-exit", stdin, stdout, exited: exited.promise }; },
     async stop() { return { scopeEmpty: true }; }
   }, onFailure(error) { failures++; failed.resolve(error); } });
@@ -505,14 +518,18 @@ test("Claude reports a task-limit exit that arrives after its stream ended", { t
     stdout.write(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: frame.request_id, response: {} } }) + "\n");
     done();
   } });
-  const native = await createClaudeCodeProcess({ env: process.env, execution: {
+  const native = await createClaudeCodeProcess({ env: TEST_ENV, execution: {
     async start() { return { id: "task-limit", stdin, stdout, exited: exited.promise }; },
     async stop() { return { scopeEmpty: true }; }
   }, onFailure(error) { failed.resolve(error); } });
   t.after(() => native.stop());
+  const ended = new Promise(resolve => stdout.once("end", resolve));
   stdout.end();
   const taskLimit = { source: "cgroup-pids-events", count: 3 };
-  setTimeout(() => exited.resolve({ code: 1, signal: null, taskLimit }), 50);
+  // The exit arrives once the stream's end has been read and its handlers have run.
+  await ended;
+  await new Promise(setImmediate);
+  exited.resolve({ code: 1, signal: null, taskLimit });
   const error = await failed.promise;
   assert.equal(error.code, "assistant_claude_observation_lost");
   assert.deepEqual(error.processExit, { code: 1, signal: null, taskLimit });
@@ -529,7 +546,7 @@ test("Claude host startup budget allows slow initialization and still bounds fai
       requested.resolve(JSON.parse(chunk.toString())); done();
     } });
     const stops = [];
-    const pending = createClaudeCodeProcess({ env: process.env, initializationTimeoutMs: 90_000, execution: {
+    const pending = createClaudeCodeProcess({ env: TEST_ENV, initializationTimeoutMs: 90_000, execution: {
       async start() { return { id: "cold-start", stdin, stdout }; },
       async stop(id) { stops.push(id); return { scopeEmpty: true }; }
     } });
@@ -575,7 +592,7 @@ test("Claude initialization rejects confirmed execution exit before half-open pr
         return { scopeEmpty: cleanup === "verified" };
       }
     };
-    const pending = createClaudeCodeProcess({ execution, env: process.env });
+    const pending = createClaudeCodeProcess({ execution, env: TEST_ENV });
     let failure;
     void pending.catch(error => { failure = error; });
     try {
@@ -609,7 +626,7 @@ test("Claude initialization preserves rejected execution observation and exact c
   const stdin = new Writable({ write(_chunk, _encoding, done) { requested.resolve(); done(); } });
   const failure = new Error("Execution observation failed");
   const stops = [];
-  const pending = createClaudeCodeProcess({ env: process.env, execution: {
+  const pending = createClaudeCodeProcess({ env: TEST_ENV, execution: {
     async start() { return { id: "observed-startup", stdin, stdout, exited: exited.promise }; },
     async stop(id) { stops.push(id); return { scopeEmpty: true }; }
   } });
@@ -1104,3 +1121,37 @@ for (const method of ["readCatalogue", "readPlanUsage"]) {
     });
   }
 }
+
+test("a Claude provider key is saved only after a real Messages API answer, and each refusal says why", async () => {
+  const provider = { label: "Fixture AI", claudeBaseUrl: "https://fixture.example.test/anthropic", models: [{ id: "fixture-model" }] };
+  const requests = [];
+  const answering = (response) => async (url, options) => { requests.push({ url, options }); return response; };
+  const json = (status, body) => {
+    const cancelled = [];
+    return { ok: status < 300, status, json: async () => body, body: { cancel: async () => { cancelled.push(status); } }, cancelled };
+  };
+
+  await verifyClaudeProviderKey(provider, "fixture-key", answering(json(200, { id: "msg_1", type: "message", content: [] })));
+  assert.equal(requests[0].url, "https://fixture.example.test/anthropic/v1/messages");
+  assert.equal(requests[0].options.headers.Authorization, "Bearer fixture-key");
+  assert.equal(requests[0].options.redirect, "error");
+  assert.equal(JSON.parse(requests[0].options.body).model, "fixture-model");
+
+  await assert.rejects(verifyClaudeProviderKey(provider, "fixture-key", async () => { throw new Error("getaddrinfo ENOTFOUND fixture.example.test"); }),
+    { message: "Fixture AI could not be reached through Claude Code. Your previous connection is unchanged; try again." });
+  for (const status of [401, 403]) {
+    const response = json(status, { error: { message: "secret upstream detail" } });
+    await assert.rejects(verifyClaudeProviderKey(provider, "fixture-key", answering(response)),
+      { message: "Fixture AI rejected this key. Check the key and the required account plan." });
+    assert.deepEqual(response.cancelled, [status], "a refused answer's body is not left open");
+  }
+  await assert.rejects(verifyClaudeProviderKey(provider, "fixture-key", answering(json(429, {}))),
+    { message: "Fixture AI could not complete a Claude Code test request (HTTP 429). Check your plan or API credit." });
+  for (const body of [null, {}, { id: "msg_1", type: "error", content: [] }, { id: "msg_1", type: "message", content: [], error: { type: "overloaded" } },
+    { id: "msg_1", type: "message", content: "OK" }]) {
+    await assert.rejects(verifyClaudeProviderKey(provider, "fixture-key", answering(json(200, body))),
+      { message: "Fixture AI did not return a usable Messages API result. The key was not saved." }, JSON.stringify(body));
+  }
+  await assert.rejects(verifyClaudeProviderKey(provider, "fixture-key", answering({ ok: true, status: 200, json: async () => { throw new SyntaxError("Unexpected token"); } })),
+    { message: "Fixture AI did not return a usable Messages API result. The key was not saved." }, "a body that is not JSON");
+});

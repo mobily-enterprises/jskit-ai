@@ -184,6 +184,49 @@ test("guarded reload keeps the page alive when the server is unreachable", async
   assert.equal(state.stale, false);
 });
 
+test("guarded reload keeps the page when the server answers but not ok", async () => {
+  const state = createAsyncModuleRecoveryState();
+  const reloadCalls = [];
+  const result = await guardedReloadApp({
+    state,
+    label: "App",
+    message: "App cannot reload yet.",
+    browserWindow: {
+      location: {
+        href: "https://example.test/app",
+        reload() {
+          reloadCalls.push("reload");
+        }
+      }
+    },
+    async fetchFn() {
+      return { ok: false, status: 503 };
+    }
+  });
+
+  assert.equal(result, false);
+  assert.deepEqual(reloadCalls, []);
+  assert.equal(state.visible, true);
+  assert.equal(state.label, "App");
+  assert.equal(state.message, "App cannot reload yet.");
+  assert.equal(state.error.message, "Reload check failed with HTTP 503.");
+  assert.equal(state.stale, false);
+});
+
+test("guarded reload does nothing without a window location", async () => {
+  const state = createAsyncModuleRecoveryState();
+  const fetchCalls = [];
+  const fetchFn = async (input) => {
+    fetchCalls.push(input);
+    return { ok: true, status: 200 };
+  };
+
+  assert.equal(await guardedReloadApp({ state, browserWindow: null, fetchFn }), false);
+  assert.equal(await guardedReloadApp({ state, browserWindow: {}, fetchFn }), false);
+  assert.deepEqual(fetchCalls, []);
+  assert.equal(state.visible, false);
+});
+
 test("async module recovery gives each sentence a messageCode that renders its English", async () => {
   const { useJskitText } = await import("./i18n.js");
   const { serverMessage } = useJskitText();

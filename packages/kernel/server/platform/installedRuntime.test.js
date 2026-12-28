@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { defineProvider } from "@jskit-ai/kernel/shared/capabilities";
-import { createInstalledRuntime } from "@jskit-ai/kernel/server/platform";
+import { createInstalledRuntime, createStaticInstalledRuntime } from "@jskit-ai/kernel/server/platform";
 import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
 
 /**
@@ -88,6 +88,7 @@ test("installed runtime composes explicit package providers and application inpu
   context.after(() => rm(appRoot, { recursive: true, force: true }));
 
   let observed = null;
+  const logger = { debug() {}, info() {}, warn() {}, error() {} };
   const observer = defineProvider({
     id: "fixture.observer",
     requires: {
@@ -102,13 +103,23 @@ test("installed runtime composes explicit package providers and application inpu
   const runtime = await createInstalledRuntime({
     appRoot,
     env: { APP_ENV: "test", APP_NAME: "Books" },
-    logger: { debug() {}, info() {}, warn() {}, error() {} },
+    logger,
     providers: [observer]
   });
 
   assert.equal(observed.example.name, "Books");
-  assert.equal(typeof observed.actions.execute, "function");
-  assert.equal(typeof observed.logger.info, "function");
+  // runtime.actions is the kernel's action catalogue, and runtime.logger the application's own logger.
+  assert.deepEqual(Object.keys(observed.actions), [
+    "register",
+    "registerContextContributor",
+    "execute",
+    "executeStream",
+    "authorize",
+    "contextFor",
+    "listDefinitions",
+    "getDefinition"
+  ]);
+  assert.equal(observed.logger, logger);
   assert.deepEqual(runtime.packageOrder, ["@fixture/example"]);
   assert.deepEqual(runtime.providerPackageOrder, ["@fixture/example"]);
   assert.deepEqual(runtime.diagnostics.providerOrder, [
@@ -155,8 +166,9 @@ test("installed runtime attaches one idempotent Fastify shutdown hook", async (c
     setErrorHandler() {}
   };
   const installed = await createInstalledRuntime({ appRoot, env: { APP_ENV: "test" }, fastify, logger: silentLogger });
-  const closeHook = hooks.find((entry) => entry.name === "onClose");
-  assert.ok(closeHook);
+  const closeHooks = hooks.filter((entry) => entry.name === "onClose");
+  assert.equal(closeHooks.length, 1);
+  const [closeHook] = closeHooks;
   await closeHook.handler();
   await closeHook.handler();
   assert.equal(installed.runtime.diagnostics().lifecycleState, "stopped");
@@ -173,4 +185,33 @@ test("installed runtime refuses a package whose manifest disagrees with its prov
     createInstalledRuntime({ appRoot, env: { APP_ENV: "test" }, logger: silentLogger }),
     { message: "Package @fixture/example requires capability runtime.env in its providers but not in its manifest." }
   );
+});
+
+test("both installed runtimes refuse a missing appRoot, an incomplete logger and a fastify that is not Fastify", async () => {
+  const installed = { providers: [], packageOrder: [], providerPackageOrder: [], globalUiPaths: [] };
+  const fastify = { addHook() {}, route() {} };
+  for (const [name, start] of [
+    ["createInstalledRuntime", (options) => createInstalledRuntime(options)],
+    ["createStaticInstalledRuntime", (options) => createStaticInstalledRuntime({ ...options, installed })]
+  ]) {
+    for (const [options, message] of [
+      [{ env: { APP_ENV: "test" }, logger: silentLogger }, `${name} requires appRoot.`],
+      [{ appRoot: 42, env: { APP_ENV: "test" }, logger: silentLogger }, `${name} requires appRoot.`],
+      [{ appRoot: "/app", env: { APP_ENV: "test" } }, `${name} requires a logger with debug(), info(), warn() and error().`],
+      [
+        { appRoot: "/app", env: { APP_ENV: "test" }, logger: { info() {}, warn() {}, error() {} } },
+        `${name} requires a logger with debug(), info(), warn() and error().`
+      ],
+      [
+        { appRoot: "/app", env: { APP_ENV: "test" }, logger: silentLogger, fastify: { route() {} } },
+        `${name} requires a Fastify instance when it serves HTTP.`
+      ],
+      [
+        { appRoot: "/app", env: { APP_ENV: "test" }, logger: silentLogger, fastify: { ...fastify, route: "GET /" } },
+        `${name} requires a Fastify instance when it serves HTTP.`
+      ]
+    ]) {
+      await assert.rejects(start(options), { name: "TypeError", message });
+    }
+  }
 });

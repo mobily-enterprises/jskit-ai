@@ -99,7 +99,7 @@ function createRecordingLogger() {
 
 function createHarness(completions, { executeToolCall = null, tools: configuredTools = null, attachments, supportsAttachments = true, wrapRuntime = (runtime) => runtime,
   once, personContext = NO_PERSON_CONTEXT, instructions, savedSystemPrompt = "", workspace = null, transcriptFailures = {},
-  whileAnswering } = {}) {
+  whileAnswering, provider = { enabled: true } } = {}) {
   const pendingCompletions = [...completions];
   const completionRequests = [];
   const transcriptMessages = [];
@@ -126,7 +126,7 @@ function createHarness(completions, { executeToolCall = null, tools: configuredT
     aiClientFactory: {
       resolveClient() {
         return {
-          enabled: true,
+          enabled: provider.enabled,
           supportsAttachments,
           provider: "test",
           defaultModel: "test-model",
@@ -219,7 +219,20 @@ function createHarness(completions, { executeToolCall = null, tools: configuredT
   ]) {
     streamWriter[method] = (payload) => {
       streamEvents.push({ method, payload: structuredClone(payload) });
+      for (const waiter of eventWaiters.filter(entry => entry.method === method)) {
+        eventWaiters.splice(eventWaiters.indexOf(waiter), 1);
+        waiter.resolve();
+      }
     };
+  }
+  // The tests waiting for the stream's first event of a method.
+  const eventWaiters = [];
+  /** Settles once the stream has sent an event of `method`. */
+  function streamed(method) {
+    if (streamEvents.some(event => event.method === method)) return Promise.resolve();
+    const waiter = { method, ...Promise.withResolvers() };
+    eventWaiters.push(waiter);
+    return waiter.promise;
   }
 
   async function run(input = "Help me", payload = {}) {
@@ -249,6 +262,7 @@ function createHarness(completions, { executeToolCall = null, tools: configuredT
     executedTools,
     logged: logged.entries,
     run,
+    streamed,
     streamEvents,
     transcriptMessages
   };
@@ -453,6 +467,38 @@ test("a database error streams, saves and replays only as the kernel's generic a
     error.code === "kernel.database.concurrentWrite");
 });
 
+test("a surface whose AI connection is off refuses the turn before claiming it, so the same message runs once it is on", async () => {
+  const provider = { enabled: false };
+  const harness = createHarness([textCompletion("Now I can answer.")], { provider });
+  await assert.rejects(harness.run("Help me"), { status: 503, code: "assistant.runtime.provider.notConfigured",
+    message: "Assistant provider is not configured." });
+  assert.deepEqual([harness.completionRequests, harness.transcriptMessages, harness.streamEvents], [[], [], []]);
+
+  provider.enabled = true;
+  assert.equal((await harness.run("Help me")).status, "completed", "nothing was claimed for the refused message");
+  assert.deepEqual(assistantMessages(harness.streamEvents), ["Now I can answer."]);
+});
+
+test("a conversation engine's completed turn without answer text fails, saying the assistant returned no output", async () => {
+  // The API engine answers an empty reply with its own words, so this engine's finished turn comes back with no answer.
+  const wrapRuntime = runtime => ({ ...runtime, async open(input) {
+    const handle = await runtime.open(input);
+    return { ...handle, async wait(request) {
+      const snapshot = await handle.wait(request);
+      return { ...snapshot, conversationLog: snapshot.conversationLog.map(turn =>
+        turn.turnId === request.turnId ? { ...turn, assistant: { ...turn.assistant, text: "  " } } : turn) };
+    } };
+  } });
+  const harness = createHarness([textCompletion("Words the engine drops.")], { wrapRuntime });
+  const result = await harness.run();
+  assert.equal(result.status, "failed");
+  const sent = harness.streamEvents.find(event => event.method === "sendError").payload;
+  assert.deepEqual({ code: sent.code, message: sent.message, status: sent.status },
+    { code: "assistant.runtime.request.noOutput", message: "Assistant returned no output.", status: 502 });
+  assert.deepEqual(harness.completedConversations.map(completion => completion.status), ["failed"]);
+  assert.deepEqual(harness.streamEvents.filter(event => event.method === "sendAssistantMessage"), []);
+});
+
 test("answer text reaches the client before the provider finishes, then persists once", async () => {
   const firstChunk = Promise.withResolvers();
   const continueResponse = Promise.withResolvers();
@@ -466,8 +512,7 @@ test("answer text reaches the client before the provider finishes, then persists
   const harness = createHarness([response()]);
   const running = harness.run();
   await firstChunk.promise;
-  const deltas = () => harness.streamEvents.filter(event => event.method === "sendAssistantDelta");
-  for (let tries = 0; tries < 200 && !deltas().length; tries += 1) await new Promise(resolve => setTimeout(resolve, 5));
+  await harness.streamed("sendAssistantDelta");
   try {
     assert.deepEqual(harness.streamEvents.filter(event => event.method === "sendAssistantDelta").map(event => event.payload.delta), ["The first sentence."]);
     assert.deepEqual(harness.completedConversations, []);
@@ -521,10 +566,13 @@ test("application-authorized attachments reach the model and are authorized agai
   await assert.rejects(denied.run("Read this", { attachmentIds: ["another-users-file"] }), /access denied/);
   assert.deepEqual(denied.completionRequests, []);
   assert.deepEqual(denied.transcriptMessages, []);
+  const notConfigured = { status: 400, code: "assistant.runtime.attachments.notConfigured",
+    message: "File attachments are not configured for this assistant." };
   const disabled = createHarness([textCompletion("Must not run")]);
-  await assert.rejects(disabled.run("Read this", { attachmentIds: ["file-one"] }), /not configured/);
+  await assert.rejects(disabled.run("Read this", { attachmentIds: ["file-one"] }), notConfigured);
   const legacy = createHarness([textCompletion("Must not run")], { attachments, supportsAttachments: false });
-  await assert.rejects(legacy.run("Read this", { attachmentIds: ["file-one"] }), /not configured/);
+  await assert.rejects(legacy.run("Read this", { attachmentIds: ["file-one"] }), notConfigured);
+  assert.deepEqual([...disabled.completionRequests, ...legacy.completionRequests], []);
 });
 
 test("attachment identifiers use the conversation runtime's shape before any file is resolved", async () => {

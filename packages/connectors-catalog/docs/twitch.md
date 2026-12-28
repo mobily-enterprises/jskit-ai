@@ -55,8 +55,7 @@ JSON serialization. JSKIT validates immediately before each request; validation
 requests remain GET even when the following Helix operation is a PATCH.
 See the [official API reference](https://dev.twitch.tv/docs/api/reference).
 
-Controlled acceptance: source tests **20/20**, installed-package consumer tests
-**20/20**, and expanded, medium and compact editor tests **1/1 each**. These cover
+`test/twitch.test.js` (`npm test -w packages/connectors-catalog`) covers
 useful operations, authorization failures, portable configuration, inline setup
 and the applicable connection lifecycle. The application owns the EventSub socket,
 reconnection and event processing described below. Live Twitch interoperability
@@ -421,10 +420,9 @@ must not invent a registration endpoint or bypass those steps. A hosting
 platform's operator-managed credential storage can simplify wiring after the
 app-specific registration exists, but this fragment does not provision that service.
 
-Twenty controlled runtime tests cover consent formats and replay, encrypted file
+`test/twitch.test.js` covers consent formats and replay, encrypted file
 restart, refresh rotation, owner/client isolation, validation, bounded paging,
-malformed responses, provider failures and interruption. Public-editor tests
-cover the configuration form. No live registration, user data, consent or
+malformed responses, provider failures and interruption. No live registration, user data, consent or
 sample application is part of this proof.
 
 ## OAuth pattern composition: Twitch

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import test from "node:test";
+import test, { after, before } from "node:test";
 import { decodeJwt } from "jose";
 import { BACKCHANNEL_LOGOUT_EVENT } from "../src/server/lib/backchannelLogout.js";
 import { resolveOidcConfig } from "../src/server/lib/config.js";
@@ -25,12 +25,20 @@ function tamperingFetch(issuer, change) {
   };
 }
 
+// One issuer for the file's tests that use it as it is: each test's relying party registers a client of its own there.
+// A test that signs in another account, or keeps static clients, starts its own.
+let sharedIssuer;
+before(async () => {
+  sharedIssuer = await startMockIssuer();
+});
+after(() => sharedIssuer?.close());
+
 async function relyingParty(t, options = {}) {
-  const issuer = await startMockIssuer(options.account ? { account: options.account } : {});
+  const issuer = options.account ? await startMockIssuer({ account: options.account }) : sharedIssuer;
   const rp = await createRelyingParty({ issuer, ...(options.change ? { fetchImpl: tamperingFetch(issuer, options.change) } : {}) });
   t.after(async () => {
     await rp.close();
-    await issuer.close();
+    if (issuer !== sharedIssuer) await issuer.close();
   });
   return { issuer, rp };
 }
@@ -146,15 +154,11 @@ test("RP 17: a logout token naming only the issuer session ends that session", a
 });
 
 test("production sessions use a host-only __Host- cookie", async (t) => {
-  const issuer = await startMockIssuer();
   const rp = await createRelyingParty({
-    issuer,
+    issuer: sharedIssuer,
     env: { APP_ENV: "production", NODE_ENV: "production", AUTH_OIDC_SESSION_SECRET: "fixture-oidc-session-secret-0123456789" }
   });
-  t.after(async () => {
-    await rp.close();
-    await issuer.close();
-  });
+  t.after(() => rp.close());
   const written = [];
   const reply = { setCookie: (name, value, options) => written.push({ name, options }) };
   rp.service.writeSessionCookies(reply, { token: "opaque-session-token", expires_in: 60 });
@@ -181,11 +185,10 @@ test("staging and production need AUTH_OIDC_SESSION_SECRET, which development ge
 });
 
 test("in staging and production a sign-in reached over plain http at a public address asks for APP_PUBLIC_URL", async (t) => {
-  const issuer = await startMockIssuer();
+  const issuer = sharedIssuer;
   const parties = [];
   t.after(async () => {
     for (const rp of parties) await rp.close();
-    await issuer.close();
   });
   const publicHttp = requestAt("http://app.example.test");
   for (const APP_ENV of ["staging", "production"]) {
@@ -208,11 +211,10 @@ test("in staging and production a sign-in reached over plain http at a public ad
 });
 
 test("in staging and production a self-registering app signs in only at APP_PUBLIC_URL, never at a Host it is sent", async (t) => {
-  const issuer = await startMockIssuer();
+  const issuer = sharedIssuer;
   const parties = [];
   t.after(async () => {
     for (const rp of parties) await rp.close();
-    await issuer.close();
   });
   const production = { APP_ENV: "production", NODE_ENV: "production", AUTH_OIDC_SESSION_SECRET: "fixture-oidc-session-secret-0123456789" };
   const forwarded = (host) => ({

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -41,7 +41,15 @@ class SilentRecognizer {}
 
 const singleWorkers = { recognitionWorkers: 1, synthesisWorkers: 1 };
 
-test("streaming recognition uses bounded beam search and its installed technical vocabulary", async () => {
+// A models root of the test's own: the engine reads <root>/stt/hotwords.txt and
+// <root>/sources.json, so a fixed path would read whatever a machine keeps there.
+async function scratchModelsRoot(t) {
+  const root = await mkdtemp(path.join(os.tmpdir(), "jskit-voice-engine-root-"));
+  t.after(() => rm(root, { force: true, recursive: true }));
+  return root;
+}
+
+test("streaming recognition uses bounded beam search and its installed technical vocabulary", async t => {
   let recognizerConfig = null;
   let synthesizerConfig = null;
   let result = "";
@@ -58,7 +66,7 @@ test("streaming recognition uses bounded beam search and its installed technical
     isEndpoint() { return true; }
     reset() { resets += 1; result = ""; }
   }
-  const modelsRoot = path.resolve("/tmp/jskit-voice-models");
+  const modelsRoot = await scratchModelsRoot(t);
   const engine = await createSherpaSpeechEngine({
     ...singleWorkers,
     modelsRoot,
@@ -109,7 +117,7 @@ test("streaming recognition uses bounded beam search and its installed technical
   assert.equal(finishes, 2);
 });
 
-test("thread and active path counts outside their limits are refused, naming the limit", async () => {
+test("counts and settings outside their limits are refused, naming the limit, before any worker starts", async () => {
   let started = 0;
   const options = { ...singleWorkers, createRecognizer: async () => { started += 1; return inProcessRecognizer(new SilentRecognizer()); },
     createSynthesizer: async () => ({ sampleRate: 22050, numSpeakers: 1, running: true, async close() {} }) };
@@ -122,6 +130,41 @@ test("thread and active path counts outside their limits are refused, naming the
   for (const recognizerActivePaths of [0, 65, 100]) {
     await assert.rejects(createSherpaSpeechEngine({ ...options, recognizerActivePaths }), { name: "TypeError", message: /Recognizer active paths must be a whole number from 1 to 64/u });
   }
+  const voice = (overrides = {}) => ({ id: "cori", label: "Cori", speakerId: 0, ...overrides });
+  const refusals = [
+    [{ recognitionWorkers: 65 }, "Recognition workers must be a whole number from 1 to 64."],
+    [{ recognitionWorkers: 0 }, "Recognition workers must be a whole number from 1 to 64."],
+    [{ synthesisWorkers: 65 }, "Synthesis workers must be a whole number from 1 to 64."],
+    [{ synthesisWorkers: 2.5 }, "Synthesis workers must be a whole number from 1 to 64."],
+    [{ configuration: [] }, "Speech configuration must be an object."],
+    ...[[], { "": "Blank" }, { "  ": "Blank" }, { acme: 1 }, { acme: "  " }].map(recognitionVocabulary => [
+      { configuration: { recognitionVocabulary } },
+      "Recognition vocabulary must map nonempty phrases to their written spellings."
+    ]),
+    ...[-0.01, 3.01, Number.NaN, "1"].map(recognizerTailPaddingSeconds => [
+      { configuration: { recognizerTailPaddingSeconds } },
+      "Recognizer tail padding must be between zero and three seconds."
+    ]),
+    ...[-0.001, 0.11, Number.POSITIVE_INFINITY].map(recognizerMinimumRms => [
+      { configuration: { recognizerMinimumRms } },
+      "Recognizer minimum RMS must be between zero and 0.1."
+    ]),
+    ...[
+      [],
+      [voice(), voice({ label: "Cori again" })],
+      [voice({ label: "  " })],
+      [voice({ label: "x".repeat(101) })],
+      [voice({ label: 7 })],
+      [voice({ id: "bad id!" })],
+      [voice({ speakerId: -1 })],
+      [voice({ speakerId: 0.5 })]
+    ].map(voices => [{ configuration: { voices } }, "Configure unique voice IDs, names and valid model speaker IDs."]),
+    [{ configuration: { voices: [voice()], defaultVoice: "alba" } }, "The default voice must be in the configured voice list."],
+    [{ configuration: { synthesizer: {}, synthesizers: { default: {} } } }, "Configure synthesizer or synthesizers, not both."]
+  ];
+  for (const [refused, message] of refusals) {
+    await assert.rejects(createSherpaSpeechEngine({ ...options, ...refused }), { name: "TypeError", message }, JSON.stringify(refused));
+  }
   assert.equal(started, 0, "no worker starts with a refused count");
   let recognizerConfig;
   let synthesizerConfig;
@@ -132,6 +175,30 @@ test("thread and active path counts outside their limits are refused, naming the
   assert.equal(recognizerConfig.modelConfig.numThreads, 8);
   assert.equal(recognizerConfig.maxActivePaths, 64);
   assert.equal(synthesizerConfig.model.numThreads, 8);
+});
+
+test("warmup runs each recognition process's warmup and has each synthesis worker speak once in the default voice", async () => {
+  let warmed = 0;
+  const spoken = [];
+  const engine = await createSherpaSpeechEngine({
+    recognitionWorkers: 2,
+    synthesisWorkers: 3,
+    configuration: {
+      synthesizer: {},
+      voices: [{ id: "low", label: "Low", speakerId: 0 }, { id: "bright", label: "Bright", speakerId: 1, speed: 1.2 }],
+      defaultVoice: "bright"
+    },
+    createRecognizer: async () => ({ ...inProcessRecognizer(new SilentRecognizer()), async warmup() { warmed += 1; } }),
+    createSynthesizer: async () => ({
+      sampleRate: 22050, numSpeakers: 2, running: true, async close() {},
+      async synthesize(text, options) { spoken.push({ text, ...options }); return { sampleRate: 22050, samples: 1 }; }
+    })
+  });
+  assert.equal(warmed, 0, "starting the engine warms nothing");
+  assert.equal(await engine.warmup(), true);
+  await engine.close();
+  assert.equal(warmed, 2);
+  assert.deepEqual(spoken, Array.from({ length: 3 }, () => ({ text: "Ready.", speakerId: 1, speed: 1.2 })));
 });
 
 // Ten seconds of exact zeros (a muted microphone) made the default pack's recognizer hear "And" and "I am"; one-step
@@ -165,7 +232,7 @@ test("digital silence reaches the recognizer as noise of one 16-bit step, the sa
   assert.deepEqual(record(), [silence, speech, lookahead], "the same recording feeds the same samples");
 });
 
-test("an explicit RMS floor gates only onset and retains configured final lookahead", async () => {
+test("an explicit RMS floor gates only onset and retains configured final lookahead", async t => {
   let result = "";
   let resets = 0;
   let finishes = 0;
@@ -179,7 +246,7 @@ test("an explicit RMS floor gates only onset and retains configured final lookah
   }
   const engine = await createSherpaSpeechEngine({
     ...singleWorkers,
-    modelsRoot: path.resolve("/tmp/jskit-voice-models"),
+    modelsRoot: await scratchModelsRoot(t),
     configuration: { recognizerMinimumRms: 0.001, recognizerTailPaddingSeconds: 1 },
     createSynthesizer: async () => ({ sampleRate: 22050, numSpeakers: 1, running: true, async close() {} }),
     createRecognizer: recognizerFrom(OnlineRecognizer)
@@ -242,11 +309,50 @@ test("voice model contracts verify every selected file", async (context) => {
   );
 });
 
-test("operator model configuration and named voices reach native synthesis without shared selection state", async () => {
+test("the voice model contract refuses every malformed contract and path, naming each by its code", async t => {
+  const root = await scratchModelsRoot(t);
+  await mkdir(path.join(root, "stt"));
+  const modelFile = path.join(root, "stt", "tokens.txt");
+  await writeFile(modelFile, "token\n");
+  const sha256 = await sha256File(modelFile);
+  const contractFile = path.join(root, "voice-models.json");
+  const verify = async contract => {
+    await writeFile(contractFile, typeof contract === "string" ? contract : JSON.stringify({ schema: "jskit.assistant-voice.models.v1", ...contract }));
+    return verifyVoiceModelContract({ modelsRoot: root });
+  };
+  const entry = (overrides = {}) => ({ bytes: 6, path: "stt/tokens.txt", sha256, ...overrides });
+  const cases = [
+    ["{ not json", "voice_model_contract_unreadable"],
+    [{ schema: "jskit.assistant-voice.models.v0", files: [entry()] }, "voice_model_contract_invalid"],
+    [{ files: "stt/tokens.txt" }, "voice_model_contract_invalid"],
+    [{ files: [] }, "voice_model_contract_empty"],
+    [{ files: [entry({ sha256: "abc" })] }, "voice_model_contract_file_invalid"],
+    [{ files: [entry({ bytes: 0 })] }, "voice_model_contract_file_invalid"],
+    [{ files: [entry({ bytes: 6.5 })] }, "voice_model_contract_file_invalid"],
+    [{ files: [entry({ path: "" })] }, "voice_model_path_invalid"],
+    [{ files: [entry({ path: "../outside/tokens.txt" })] }, "voice_model_path_invalid"],
+    [{ files: [entry({ path: "stt/../../outside/tokens.txt" })] }, "voice_model_path_invalid"],
+    [{ files: [entry({ path: "stt\\..\\..\\outside" })] }, "voice_model_path_invalid"],
+    [{ files: [entry({ path: modelFile })] }, "voice_model_path_invalid"],
+    [{ files: [entry({ path: "stt/missing.txt" })] }, "voice_model_file_missing"],
+    [{ files: [entry({ path: "stt" })] }, "voice_model_file_size_mismatch"],
+    [{ files: [entry({ sha256: "0".repeat(64) })] }, "voice_model_file_hash_mismatch"]
+  ];
+  for (const [contract, code] of cases) {
+    await assert.rejects(verify(contract), { code }, JSON.stringify(contract));
+  }
+  await rm(contractFile);
+  await assert.rejects(verifyVoiceModelContract({ modelsRoot: root }), { code: "voice_model_contract_unreadable" });
+  assert.deepEqual((await verify({ files: [entry({ sha256: sha256.toUpperCase() })] })).files, [entry()],
+    "a hash is compared in lower case");
+});
+
+test("operator model configuration and named voices reach native synthesis without shared selection state", async t => {
+  const modelsRoot = await scratchModelsRoot(t);
   let recognizer;
   let synthesizer;
   const speakers = [];
-  const engine = await createSherpaSpeechEngine({ ...singleWorkers, modelsRoot: "/tmp/custom-speech", configuration: {
+  const engine = await createSherpaSpeechEngine({ ...singleWorkers, modelsRoot, configuration: {
     recognizer: { modelConfig: { tokens: "${MODELS_ROOT}/different/tokens.txt" } },
     synthesizer: { model: { kokoro: { model: "${MODELS_ROOT}/tts/model.onnx", voices: "${MODELS_ROOT}/tts/voices.bin" } } },
     voices: [{ id: "male", label: "Male", speakerId: 1 }, { id: "female", label: "Female", speakerId: 0, speed: 1.15 }], defaultVoice: "female"
@@ -256,8 +362,8 @@ test("operator model configuration and named voices reach native synthesis witho
       async synthesize(text, { speakerId, speed, onAudio = () => null }) { speakers.push({ speakerId, speed }); onAudio(Buffer.alloc(4)); }
     };
   } });
-  assert.equal(recognizer.modelConfig.tokens, "/tmp/custom-speech/different/tokens.txt");
-  assert.equal(synthesizer.model.kokoro.voices, "/tmp/custom-speech/tts/voices.bin");
+  assert.equal(recognizer.modelConfig.tokens, `${modelsRoot}/different/tokens.txt`);
+  assert.equal(synthesizer.model.kokoro.voices, `${modelsRoot}/tts/voices.bin`);
   assert.equal(engine.sampleRate, 24000);
   const audio = [];
   await engine.synthesize("Male voice.", { voiceId: "male", onAudio: frame => audio.push(frame) });
@@ -275,7 +381,8 @@ test("Piper retains one model, releases it before switching and reuses an unchan
   const spoken = [];
   const ids = ["cori", "alba", "joe", "bryce"];
   let resident = 0;
-  const engine = await createSherpaSpeechEngine({ ...singleWorkers, modelsRoot: "/tmp/piper", configuration: {
+  const modelsRoot = await scratchModelsRoot(t);
+  const engine = await createSherpaSpeechEngine({ ...singleWorkers, modelsRoot, configuration: {
     synthesizers: Object.fromEntries(ids.map(id => [id, { model: { vits: { model: `\${MODELS_ROOT}/tts/${id}.onnx` } } }])),
     voices: ids.map(id => ({ id, label: id, modelId: id, speakerId: 0 })), defaultVoice: "cori"
   }, createRecognizer: recognizerFrom(SilentRecognizer), createSynthesizer: async config => {
@@ -290,7 +397,7 @@ test("Piper retains one model, releases it before switching and reuses an unchan
     };
   } });
   t.after(() => engine.close());
-  const expected = ids.map(id => `/tmp/piper/tts/${id}.onnx`);
+  const expected = ids.map(id => `${modelsRoot}/tts/${id}.onnx`);
   assert.deepEqual(loaded, [...expected.slice(1), expected[0]], "validate each model, finishing with the default");
   assert.equal(resident, 1);
   for (const voiceId of [...ids, ...ids]) assert.equal((await engine.synthesize("Hello.", { voiceId })).sampleRate, 22050);

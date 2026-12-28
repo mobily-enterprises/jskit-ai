@@ -104,7 +104,7 @@ test("ending every session reads the account's approved apps in one query and se
   assert.match(appReads[0], /`status` in \(/u, "The approved apps are chosen by status in SQL");
 });
 
-test("ending every session tells only the apps the account signed in to, after the request has answered", { timeout: 15_000 }, async (t) => {
+test("ending every session tells only the apps the account signed in to, after the request has answered", async (t) => {
   const audiences = [];
   const release = Promise.withResolvers();
   const gated = Fastify({ logger: false, forceCloseConnections: true });

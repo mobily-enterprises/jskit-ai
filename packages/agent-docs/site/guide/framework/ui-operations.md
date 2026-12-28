@@ -167,8 +167,10 @@ searches from the app and that folder's `.package-lock.json`, so a package
 linked to another copy, or an installed copy put back, rebuilds it; `public/`
 and the app's root files. An edit to server code alone reuses it. A plugin
 that reads a file without registering it (`this.addWatchFile`) is not seen.
-After a change to the browser-test setup, run the suite twice: the second run
-says `Frontend build unchanged, reused` and passes the same tests.
+After a change to the browser-test setup, run one spec twice
+(`npm run test:e2e -- <one spec>`, through the managed runner where the host
+provides one): the second run says `Frontend build unchanged, reused` and
+passes the same tests.
 
 For explicitly enabled direct-local auth, use
 `loginAsExistingUser()` from `@jskit-ai/auth-web/test/playwright`; never expose

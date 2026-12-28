@@ -27,8 +27,10 @@ const assistantEnvelopeOutputSchema = {
 
 function readAssistantResponseEnvelope(text) {
   const parsed = JSON.parse(text);
+  // Only a JSON object is an envelope: the schema itself refuses anything else with its own developer message.
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Invalid assistant response envelope.");
   const result = assistantEnvelopeSchema.create(parsed);
-  if (Object.keys(result.errors).length || !parsed || Array.isArray(parsed)) throw new Error("Invalid assistant response envelope.");
+  if (Object.keys(result.errors).length) throw new Error("Invalid assistant response envelope.");
   const value = result.validatedObject;
   if (value.kind === "reply" && (!value.text || value.toolName || value.arguments)) throw new Error("A reply needs text and no tool call.");
   if (value.kind === "tool" && (!value.toolName || !value.arguments || (value.text || "").length > ENVELOPE_LIMITS.toolProgress)) {

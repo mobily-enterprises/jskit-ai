@@ -19,6 +19,23 @@ const OTHER_RUNS = /\.(?:mysql|postgres|browser)\.test\.js$/u;
 // call, whose first argument may hold parentheses of its own (`{ after: (cleanup) => cleanups.push(cleanup) }`).
 const RUN_KNEX = /createPackageTestKnex\([^;]*?environment:\s*process\.env\b/u;
 
+// What a test run's processes get of the environment that started it: what Node, the test runner and the data tests read
+// (the system's paths and locale, NODE_*, the machine's test budget V64_*, and the DB_* and TEST_DB_* settings), never
+// the shell's whole environment, which may hold a development environment's real keys.
+const TEST_RUN_VARIABLES = new Set(["PATH", "HOME", "TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL", "TZ", "CI", "TERM", "FORCE_COLOR", "NO_COLOR"]);
+const TEST_RUN_PREFIXES = Object.freeze(["NODE_", "V64_", "DB_", "TEST_DB_"]);
+
+/**
+ * The test-only environment a run gives its files, from `environment` (process.env), with `overrides` over it.
+ * @param {Record<string, string | undefined>} environment
+ * @param {Record<string, string>} [overrides]
+ */
+function testRunEnvironment(environment, overrides = {}) {
+  const kept = Object.entries(environment).filter(([name, value]) =>
+    value !== undefined && (TEST_RUN_VARIABLES.has(name) || TEST_RUN_PREFIXES.some((prefix) => name.startsWith(prefix))));
+  return { ...Object.fromEntries(kept), ...overrides };
+}
+
 /** The packages' test files (`packages/<name>/test/*.test.js`) that keep(fileName, file) keeps, relative to the repository, sorted. */
 function packageTestFiles(keep, rootDir = ROOT_DIR) {
   const files = [];
@@ -49,7 +66,7 @@ function main() {
   process.stderr.write(`test:sqlite: ${files.length} package test file(s) on SQLite, DB_CLIENT unset.\n`);
   const run = spawnSync(process.execPath, [JSKIT_CLI, "test", ...files], {
     cwd: ROOT_DIR,
-    env: { ...process.env, DB_CLIENT: "" },
+    env: testRunEnvironment(process.env, { DB_CLIENT: "" }),
     stdio: "inherit"
   });
   process.exitCode = run.status ?? 1;
@@ -59,4 +76,4 @@ if (process.argv[1] && path.resolve(process.argv[1]) === SCRIPT_PATH) {
   main();
 }
 
-export { packageTestFiles, runKnexTestFiles };
+export { packageTestFiles, runKnexTestFiles, testRunEnvironment };

@@ -10,9 +10,11 @@ import { createDatabaseFanout } from "../../src/server/realtimeFanout.js";
 import realtimeDeliveries from "../../migrations/realtime_deliveries.cjs";
 import { countStatements, elapse } from "./fanoutStatements.js";
 
-// A test that hangs fails naming itself, well before the CI job's own 10-minute limit cuts the whole run off. It is a
-// hang guard, not a speed target: under a full parallel run, copying a MySQL test database alone took about 23 s.
-const TEST_TIMEOUT_MS = 90_000;
+// A test that hangs fails naming itself, well before the CI job's own 10-minute limit cuts the whole run off: about
+// twice the longest measured time, as node:test takes a test's timeout only in its file. Under a full parallel run,
+// copying a MySQL test database alone took about 23 s; on a test machine of 2 CPUs the slowest MariaDB case took
+// 1.8 s (26 Dec 2026).
+const TEST_TIMEOUT_MS = 50_000;
 
 // Two servers of one application, each its own runtime and HTTP server, sharing one database and no Redis, as several
 // copies behind a router without sticky routing run. A browser's socket reaches one of them only.

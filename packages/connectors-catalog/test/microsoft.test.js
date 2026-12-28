@@ -347,7 +347,7 @@ test("microsoft-excel: bounded cell reads, values/formulas and explicit persiste
   }
   workbook.state.status = 429;
   const before = workbook.requests.length;
-  await assert.rejects(invoke("ranges.update", { ...range, values: [[2, 3]] }));
+  await assert.rejects(invoke("ranges.update", { ...range, values: [[2, 3]] }), { code: "connector_rate_limited" });
   assert.equal(workbook.requests.length, before + 1);
   workbook.state.status = 200;
   workbook.state.response = {};
@@ -386,7 +386,7 @@ test("microsoft-onedrive: nested browsing, private download links and bounded bi
   await assert.rejects(invoke("items.get", { itemId: "file-2" }), { code: "connector_response_invalid" });
   f.state.status = 409;
   const before = f.requests.length;
-  await assert.rejects(invoke("files.upload", { parentId: "folder-2", name: "report.bin", bodyBase64: data.toString("base64") }));
+  await assert.rejects(invoke("files.upload", { parentId: "folder-2", name: "report.bin", bodyBase64: data.toString("base64") }), { code: "connector_conflict" });
   assert.equal(f.requests.length, before + 1);
   const read = await fixture(t, entry);
   await read.service.completeAuthorization({ ...read.input, callbackUrl: (await read.start()).callbackUrl });
@@ -423,7 +423,7 @@ test("microsoft-onenote: traverses pages, reads HTML and creates/appends escaped
   await assert.rejects(invoke("pages.content", { pageId: "page:1" }), { code: "connector_response_too_large" });
   f.state.status = 429; f.state.response = {};
   const count = f.requests.length;
-  await assert.rejects(invoke("pages.append", { pageId: "page:1", text: "No replay" }));
+  await assert.rejects(invoke("pages.append", { pageId: "page:1", text: "No replay" }), { code: "connector_rate_limited" });
   assert.equal(f.requests.length, count + 1);
   const read = await fixture(t, entry);
   await read.service.completeAuthorization({ ...read.input, callbackUrl: (await read.start()).callbackUrl });
@@ -467,7 +467,7 @@ test("microsoft-outlook: body and file reads, approved send/move/read actions an
   await assert.rejects(invoke("messages.get", { messageId: "../../other" }), { code: "connector_input_invalid" });
   assert.equal(f.requests.length, before);
   f.state.status = 429;
-  await assert.rejects(invoke("messages.send", { subject: "No replay", text: "No", to: ["customer@example.com"] }));
+  await assert.rejects(invoke("messages.send", { subject: "No replay", text: "No", to: ["customer@example.com"] }), { code: "connector_rate_limited" });
   assert.equal(f.requests.length, before + 1);
   const read = await fixture(t, entry);
   await read.service.completeAuthorization({ ...read.input, callbackUrl: (await read.start()).callbackUrl });
@@ -509,7 +509,7 @@ test("microsoft-sharepoint: navigates libraries, transfers files and edits list 
   }
   assert.equal(f.requests.length, before);
   f.state.status = 412;
-  await assert.rejects(invoke("listItems.update", update));
+  await assert.rejects(invoke("listItems.update", update), { code: "connector_provider_failed" });
   assert.equal(f.requests.length, before + 1);
   const read = await fixture(t, entry);
   await read.service.completeAuthorization({ ...read.input, callbackUrl: (await read.start()).callbackUrl });
@@ -545,7 +545,7 @@ test("microsoft-teams: channels, replies and existing chats use separate read/se
   await assert.rejects(invoke("messages.send", { ...channel, channelId: "../../other", text: "No" }), { code: "connector_input_invalid" });
   assert.equal(f.requests.length, before);
   f.state.status = 429;
-  await assert.rejects(invoke("messages.send", { ...channel, text: "No replay" }));
+  await assert.rejects(invoke("messages.send", { ...channel, text: "No replay" }), { code: "connector_rate_limited" });
   assert.equal(f.requests.length, before + 1);
   const basic = await fixture(t, entry);
   await basic.service.completeAuthorization({ ...basic.input, callbackUrl: (await basic.start()).callbackUrl });

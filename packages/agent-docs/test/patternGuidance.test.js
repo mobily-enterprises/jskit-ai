@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { access, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
-import os from "node:os";
+import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -77,27 +76,19 @@ test("JSKIT documentation publishes complete pattern pages and self-contained in
   );
 });
 
-// npm's own pack decides what ships. A package with no dependencies installs as its archive's package/ folder unpacked
-// into node_modules, so the test unpacks it there rather than paying for a second npm process; the packed manifest's
-// dependencies, which are what an install would add beside it, name no other JSKIT package.
-test("a clean install of the packed agent-docs package has no dangling indexed paths", async (t) => {
-  const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), "jskit-agent-docs-package-"));
-  const packRoot = path.join(temporaryRoot, "pack");
-  const installedRoot = path.join(temporaryRoot, "fixture/node_modules/@jskit-ai/agent-docs");
-  t.after(() => rm(temporaryRoot, { recursive: true, force: true }));
-  await mkdir(packRoot, { recursive: true });
-  await mkdir(installedRoot, { recursive: true });
+// npm's own pack decides what ships. `npm pack --dry-run --json` lists the archive's files without writing it or running
+// any lifecycle script, so each indexed path is checked against what an install would unpack, in one npm process with a
+// test-only environment. The packed manifest's dependencies, which are what an install would add beside it, name no
+// other JSKIT package.
+test("a clean install of the packed agent-docs package has no dangling indexed paths", async () => {
+  const environment = Object.fromEntries(Object.entries(process.env)
+    .filter(([key]) => ["PATH", "HOME", "NODE_OPTIONS"].includes(key) || key.startsWith("JSKIT_TEST_")));
+  const packed = await execFileAsync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { cwd: packageRoot, env: environment });
+  const [{ files }] = JSON.parse(packed.stdout);
+  const shipped = new Set(files.map((file) => file.path));
 
-  const packed = await execFileAsync("npm", [
-    "pack",
-    "--json",
-    "--pack-destination",
-    packRoot,
-  ], { cwd: packageRoot });
-  const [{ filename }] = JSON.parse(packed.stdout);
-  await execFileAsync("tar", ["-xzf", path.join(packRoot, filename), "-C", installedRoot, "--strip-components=1", "package/"]);
-
-  const manifest = JSON.parse(await readFile(path.join(installedRoot, "package.json"), "utf8"));
+  assert.ok(shipped.has("package.json"));
+  const manifest = JSON.parse(await readFile(path.join(packageRoot, "package.json"), "utf8"));
   assert.equal(manifest.name, "@jskit-ai/agent-docs");
   assert.deepEqual(
     ["dependencies", "optionalDependencies", "peerDependencies"]
@@ -105,8 +96,17 @@ test("a clean install of the packed agent-docs package has no dangling indexed p
       .filter((name) => name.startsWith("@jskit-ai/")),
     []
   );
-  await assertIndexedTargetsExist(path.join(installedRoot, "reference/autogen/PATTERN_INDEX.md"));
-  await assertIndexedTargetsExist(path.join(installedRoot, "skills/jskit/references/pattern-index.md"));
+  for (const indexPath of ["reference/autogen/PATTERN_INDEX.md", "skills/jskit/references/pattern-index.md"]) {
+    assert.ok(shipped.has(indexPath), `${indexPath} ships`);
+    const targets = indexedTargets(await readFile(path.join(packageRoot, indexPath), "utf8"));
+    assert.ok(targets.length > 0, indexPath);
+    for (const target of targets) {
+      // A PATTERN.md is a file the archive holds; an example/ folder is one it holds files under.
+      const shippedPath = path.posix.normalize(path.posix.join(path.posix.dirname(indexPath), decodeURIComponent(target)));
+      const holds = shippedPath.endsWith("/") ? [...shipped].some((file) => file.startsWith(shippedPath)) : shipped.has(shippedPath);
+      assert.ok(holds, `${indexPath} indexes ${target}, which the packed package does not hold`);
+    }
+  }
 });
 
 test("generated reference maps state the exclusions the generator actually applies", async () => {

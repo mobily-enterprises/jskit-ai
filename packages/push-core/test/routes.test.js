@@ -30,3 +30,39 @@ test("removing one of the person's devices from the settings answers 200, and th
   assert.deepEqual(response.json(), { ok: true });
   assert.deepEqual((await push.readOverview(as(1))).devices, []);
 });
+
+test("the overview, registering, forgetting and settings routes take their body and answer what the person sees", async (t) => {
+  const { app, push } = await servePush(t);
+
+  const registered = await app.inject({ method: "POST", url: "/api/push/devices", payload: { kind: "fcm", token: "ada-phone", label: "Ada's phone" } });
+  assert.equal(registered.statusCode, 200, registered.body);
+  assert.deepEqual(registered.json(), { id: registered.json().id, kind: "fcm", label: "Ada's phone", environment: "" });
+
+  const saved = await app.inject({ method: "PUT", url: "/api/push/settings", payload: { kindsOff: ["mention"], showText: false, quietFrom: "22:00", quietTo: "07:00", timeZone: "Europe/Rome" } });
+  assert.equal(saved.statusCode, 200, saved.body);
+  assert.deepEqual(saved.json(), { kindsOff: ["mention"], showText: false, quietFrom: "22:00", quietTo: "07:00", timeZone: "Europe/Rome" });
+
+  const overview = await app.inject({ method: "GET", url: "/api/push" });
+  assert.equal(overview.statusCode, 200, overview.body);
+  const shown = overview.json();
+  assert.equal(shown.publicKey, "");
+  assert.deepEqual(shown.configured, { webpush: false, apns: false, fcm: false });
+  assert.deepEqual(shown.devices.map(({ id, kind, label }) => ({ id, kind, label })), [{ id: registered.json().id, kind: "fcm", label: "Ada's phone" }]);
+  assert.deepEqual(shown.settings, saved.json());
+
+  const forgotten = await app.inject({ method: "POST", url: "/api/push/devices/forget", payload: { kind: "fcm", token: "ada-phone" } });
+  assert.equal(forgotten.statusCode, 200, forgotten.body);
+  assert.deepEqual(forgotten.json(), { ok: true });
+  assert.deepEqual((await push.readOverview(as(1))).devices, []);
+});
+
+test("a body the route's schema refuses answers 400 naming the field, and nothing is registered", async (t) => {
+  const { app, push } = await servePush(t);
+
+  const response = await app.inject({ method: "POST", url: "/api/push/devices", payload: { kind: "carrier-pigeon", token: "coo" } });
+
+  assert.equal(response.statusCode, 400, response.body);
+  assert.deepEqual(response.json().fieldErrors, { kind: "Value must match one of the allowed enum values." });
+  assert.deepEqual(response.json().details.fieldErrorCodes, { kind: { code: "kernel.validation.field.enumValue", params: { allowed: ["webpush", "apns", "fcm"] } } });
+  assert.deepEqual((await push.readOverview(as(1))).devices, []);
+});

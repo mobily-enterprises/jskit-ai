@@ -7,6 +7,7 @@ import { createFileConnectionStore, createCredentialProtection } from "../../con
 import { parseIntegrationConfiguration } from "../../connectors-core/src/shared/configuration.js";
 import { inngestProvider } from "../src/server/inngest.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { configurationRefusedFor } from "./support/refusals.js";
 
 const context = { applicationId: "workflow-app", subjectId: "workspace" };
 const input = { context, integrationId: "jobs" };
@@ -134,12 +135,12 @@ test("Inngest rejects invalid configuration, event payloads and metadata inputs 
   for (const eventKeyRef of [undefined, "raw-key", "env: KEY"]) {
     const config = structuredClone(options.configuration);
     config.integrations.jobs.settings.eventKeyRef = eventKeyRef;
-    assert.throws(() => parse(config));
+    assert.throws(() => parse(config), configurationRefusedFor(["integrations.jobs.settings.eventKeyRef"]));
   }
   for (const branchEnvironment of ["branch\nAuthorization: other", "branch with spaces", "bránch"]) {
     const config = structuredClone(options.configuration);
     config.integrations.jobs.settings.branchEnvironment = branchEnvironment;
-    assert.throws(() => parse(config));
+    assert.throws(() => parse(config), configurationRefusedFor(["integrations.jobs.settings.branchEnvironment"]));
   }
   await service.connectApiKey(input);
   const count = requests.length;

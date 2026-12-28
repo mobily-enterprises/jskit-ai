@@ -65,6 +65,10 @@ test("google rewarded workflow routes mount with explicit request and response c
     path: "/api/w/:workspaceSlug/rewarded/close"
   });
 
+  // Each route names its action, so the action's checks run before the route's validation.
+  assert.deepEqual([currentRoute?.actionId, startRoute?.actionId, grantRoute?.actionId, closeRoute?.actionId],
+    ["rewarded.current.read", "rewarded.start", "rewarded.grant", "rewarded.close"]);
+
   assert.equal(currentRoute?.auth, "required");
   assert.equal(currentRoute?.visibility, "workspace_user");
   assert.equal(currentRoute?.surface, "app");
@@ -80,160 +84,32 @@ test("google rewarded workflow routes mount with explicit request and response c
   assert.equal(closeRoute?.responses?.[200]?.transportSchema?.properties?.closed?.["x-json-rest-schema"]?.castType, "boolean");
 });
 
-test("google rewarded workflow route handlers build action input from request.input", async () => {
+test("google rewarded workflow route handlers build action input from request.input and send the action's answer", async () => {
   const routes = mountRoutes();
   const calls = [];
+  // Each action answers a marker of its own, so each reply is seen to carry its own action's answer.
   const executeAction = async (payload) => {
     calls.push(payload);
-    if (payload.actionId === "rewarded.current.read") {
-      return {
-        gateKey: "progress-logging",
-        workspaceSlug: "alpha",
-        surface: "app",
-        enabled: true,
-        available: true,
-        blocked: true,
-        reason: "reward-required",
-        rule: null,
-        providerConfig: null,
-        unlock: null,
-        cooldownUntil: null,
-        dailyLimitRemaining: null
-      };
-    }
-    if (payload.actionId === "rewarded.start") {
-      return {
-        gateKey: "progress-logging",
-        workspaceSlug: "alpha",
-        surface: "app",
-        enabled: true,
-        available: true,
-        blocked: true,
-        reason: "reward-required",
-        rule: null,
-        providerConfig: null,
-        unlock: null,
-        cooldownUntil: null,
-        dailyLimitRemaining: null,
-        session: null
-      };
-    }
-    if (payload.actionId === "rewarded.grant") {
-      return {
-        unlocked: true,
-        workspaceSlug: "alpha",
-        gateKey: "progress-logging",
-        unlock: null,
-        session: null
-      };
-    }
-    return {
-      closed: true,
-      workspaceSlug: "alpha",
-      gateKey: "progress-logging",
-      session: null,
-      reason: null
-    };
+    return { answeredBy: payload.actionId };
   };
+  const requests = [
+    ["GET", "current", { params: { workspaceSlug: "Alpha" }, query: { gateKey: "progress-logging" } }],
+    ["POST", "start", { params: { workspaceSlug: "Alpha" }, body: { gateKey: "progress-logging" } }],
+    ["POST", "grant", { params: { workspaceSlug: "Alpha" }, body: { sessionId: "41" } }],
+    ["POST", "close", { params: { workspaceSlug: "Alpha" }, body: { sessionId: "41" } }]
+  ];
+  const replies = [];
+  for (const [method, name, input] of requests) {
+    const reply = createReplyDouble();
+    await findRoute(routes, { method, path: `/api/w/:workspaceSlug/rewarded/${name}` }).handler(createActionRequest({ input, executeAction }), reply);
+    replies.push([reply.statusCode, reply.payload]);
+  }
 
-  await findRoute(routes, {
-    method: "GET",
-    path: "/api/w/:workspaceSlug/rewarded/current"
-  }).handler(
-    createActionRequest({
-      input: {
-        params: {
-          workspaceSlug: "Alpha"
-        },
-        query: {
-          gateKey: "progress-logging"
-        }
-      },
-      executeAction
-    }),
-    createReplyDouble()
-  );
-
-  await findRoute(routes, {
-    method: "POST",
-    path: "/api/w/:workspaceSlug/rewarded/start"
-  }).handler(
-    createActionRequest({
-      input: {
-        params: {
-          workspaceSlug: "Alpha"
-        },
-        body: {
-          gateKey: "progress-logging"
-        }
-      },
-      executeAction
-    }),
-    createReplyDouble()
-  );
-
-  await findRoute(routes, {
-    method: "POST",
-    path: "/api/w/:workspaceSlug/rewarded/grant"
-  }).handler(
-    createActionRequest({
-      input: {
-        params: {
-          workspaceSlug: "Alpha"
-        },
-        body: {
-          sessionId: "41"
-        }
-      },
-      executeAction
-    }),
-    createReplyDouble()
-  );
-
-  await findRoute(routes, {
-    method: "POST",
-    path: "/api/w/:workspaceSlug/rewarded/close"
-  }).handler(
-    createActionRequest({
-      input: {
-        params: {
-          workspaceSlug: "Alpha"
-        },
-        body: {
-          sessionId: "41"
-        }
-      },
-      executeAction
-    }),
-    createReplyDouble()
-  );
-
-  assert.deepEqual(calls[0], {
-    actionId: "rewarded.current.read",
-    input: {
-      workspaceSlug: "alpha",
-      gateKey: "progress-logging"
-    }
-  });
-  assert.deepEqual(calls[1], {
-    actionId: "rewarded.start",
-    input: {
-      workspaceSlug: "alpha",
-      gateKey: "progress-logging"
-    }
-  });
-  assert.deepEqual(calls[2], {
-    actionId: "rewarded.grant",
-    input: {
-      workspaceSlug: "alpha",
-      sessionId: "41"
-    }
-  });
-  assert.deepEqual(calls[3], {
-    actionId: "rewarded.close",
-    input: {
-      workspaceSlug: "alpha",
-      sessionId: "41"
-    }
-  });
+  assert.deepEqual(calls, [
+    { actionId: "rewarded.current.read", input: { workspaceSlug: "alpha", gateKey: "progress-logging" } },
+    { actionId: "rewarded.start", input: { workspaceSlug: "alpha", gateKey: "progress-logging" } },
+    { actionId: "rewarded.grant", input: { workspaceSlug: "alpha", sessionId: "41" } },
+    { actionId: "rewarded.close", input: { workspaceSlug: "alpha", sessionId: "41" } }
+  ]);
+  assert.deepEqual(replies, calls.map(({ actionId }) => [200, { answeredBy: actionId }]));
 });

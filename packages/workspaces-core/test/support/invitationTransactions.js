@@ -303,7 +303,17 @@ export async function verifyInvitationTransactions(t, db) {
     assert.equal(f.delivered.length, 0);
   });
 
-  for (const state of ["stale", "revoked-review", "departed-person", "invalid-scope", "inviter-departed", "conflicting-account", "foreign-workspace"]) {
+  // Each state the application refuses, and the participant's own words for it.
+  const applicationRefusals = {
+    "stale": "Invalid reviewed association",
+    "revoked-review": "Invalid reviewed association",
+    "departed-person": "Invalid reviewed association",
+    "invalid-scope": "Invalid reviewed association",
+    "inviter-departed": "Invalid reviewed association",
+    "conflicting-account": "Conflicting account",
+    "foreign-workspace": "Foreign workspace association"
+  };
+  for (const [state, message] of Object.entries(applicationRefusals)) {
     await t.test(`application rejects ${state} without partial activation`, async () => {
       const f = await fixture();
       const prepared = await f.prepareOnce();
@@ -313,7 +323,7 @@ export async function verifyInvitationTransactions(t, db) {
       await db("test_invitation_drafts").where({ id: f.draftId }).update(patch);
       const before = await f.draft();
       f.participate(f.applyAssociation);
-      await assert.rejects(f.redeem(prepared), (error) => error.name === "AssertionError");
+      await assert.rejects(f.redeem(prepared), (error) => error.name === "AssertionError" && error.message.split("\n")[0] === message);
       assert.deepEqual(await f.draft(), before);
       assert.equal(await memberships.findByWorkspaceIdAndUserId(f.workspace.id, f.user.id), null);
       assert.equal((await f.invitation(prepared)).status, "pending");
@@ -321,7 +331,16 @@ export async function verifyInvitationTransactions(t, db) {
     });
   }
 
-  for (const state of ["unauthenticated", "wrong-email", "missing", "expired", "revoked", "accepted"]) {
+  // Each state acceptance refuses, and the refusal's status and code.
+  const acceptanceRefusals = {
+    unauthenticated: [401, "workspaces.auth.required"],
+    "wrong-email": [403, "workspaces.invite.emailMismatchUser"],
+    missing: [404, "workspaces.invite.invitationNotFoundOrHandled"],
+    expired: [409, "workspaces.invite.expired"],
+    revoked: [404, "workspaces.invite.invitationNotFoundOrHandled"],
+    accepted: [404, "workspaces.invite.invitationNotFoundOrHandled"]
+  };
+  for (const [state, [status, code]] of Object.entries(acceptanceRefusals)) {
     await t.test(`${state} invitation cannot reach the participant`, async () => {
       const f = await fixture();
       const prepared = await f.prepareOnce();
@@ -338,7 +357,7 @@ export async function verifyInvitationTransactions(t, db) {
       await assert.rejects(pending.acceptInviteByToken({
         user: state === "unauthenticated" ? null : state === "wrong-email" ? f.owner : f.user,
         token: state === "missing" ? encodeInviteTokenHash("f".repeat(64)) : prepared.inviteTokenPreview
-      }), (error) => [401, 403, 404, 409].includes(error.status));
+      }), (error) => error.status === status && error.code === code);
       assert.equal(called, false);
       assert.deepEqual(await memberships.findByWorkspaceIdAndUserId(f.workspace.id, f.user.id), membershipBefore);
       if (state === "expired") assert.equal((await f.invitation(prepared)).status, "expired");
@@ -350,7 +369,18 @@ export async function verifyInvitationTransactions(t, db) {
     const prepared = await f.prepareOnce();
     let called = false;
     f.participate(async () => { called = true; });
-    await assert.rejects(f.redeem(prepared, "accept", f.owner, { user: f.user, personId: f.draftId, roleSid: "owner" }));
+    await assert.rejects(
+      f.redeem(prepared, "accept", f.owner, { user: f.user, personId: f.draftId, roleSid: "owner" }),
+      (error) => {
+        assert.equal(error.status, 400);
+        assert.equal(error.code, "ACTION_VALIDATION_FAILED");
+        assert.deepEqual(Object.keys(error.details.fieldErrors).sort(), ["personId", "roleSid", "user"]);
+        return true;
+      }
+    );
+    // Without the forged fields, the signed-in owner is still not the invited address.
+    await assert.rejects(f.redeem(prepared, "accept", f.owner),
+      (error) => error.status === 403 && error.code === "workspaces.invite.emailMismatchUser");
     assert.equal(called, false);
     await f.assertUnlinked(prepared);
   });
@@ -358,7 +388,8 @@ export async function verifyInvitationTransactions(t, db) {
   await t.test("transaction misuse fails without invitation or membership writes", async () => {
     const f = await fixture();
     await assert.rejects(f.members.prepareInvite(f.workspace, f.owner, f.payload), /needs a transaction/);
-    await assert.rejects(db.transaction((trx) => f.members.prepareInvite(f.workspace, f.owner, f.payload, { trx })));
+    await assert.rejects(db.transaction((trx) => f.members.prepareInvite(f.workspace, f.owner, f.payload, { trx })),
+      /options\.trx is not a transaction a handle opened/);
     assert.equal((await db("workspace_invites").where({ workspace_id: f.workspace.id })).length, 0);
     const prepared = await f.prepareOnce();
     await invites.withTransaction({}, async (txOptions) => {
@@ -373,7 +404,17 @@ export async function verifyInvitationTransactions(t, db) {
     assert.equal(f.delivered.length, 0);
   });
 
-  for (const state of ["missing", "foreign", "expired", "revoked", "accepted", "mismatched", "empty-token"]) {
+  // Each state delivery refuses, and the refusal's status and code.
+  const deliveryRefusals = {
+    missing: [404, "workspaces.invite.notFoundOrHandled"],
+    foreign: [404, "workspaces.invite.notFoundOrHandled"],
+    expired: [409, "workspaces.invite.expired"],
+    revoked: [404, "workspaces.invite.notFoundOrHandled"],
+    accepted: [404, "workspaces.invite.notFoundOrHandled"],
+    mismatched: [400, "workspaces.invite.tokenMismatch"],
+    "empty-token": [400, "workspaces.invite.tokenMismatch"]
+  };
+  for (const [state, [status, code]] of Object.entries(deliveryRefusals)) {
     await t.test(`delivery rejects ${state} invitation`, async () => {
       const f = await fixture();
       const prepared = await f.prepareOnce();
@@ -384,7 +425,7 @@ export async function verifyInvitationTransactions(t, db) {
         : ["mismatched", "empty-token"].includes(state) ? { ...prepared, inviteTokenPreview: state === "empty-token" ? "" : "wrong-token" }
           : prepared;
       const workspace = state === "foreign" ? (await fixture()).workspace : f.workspace;
-      await assert.rejects(f.members.sendInvite(workspace, f.owner, delivery), (error) => [400, 404, 409].includes(error.status));
+      await assert.rejects(f.members.sendInvite(workspace, f.owner, delivery), (error) => error.status === status && error.code === code);
       assert.equal(f.delivered.length, 0);
     });
   }
@@ -431,8 +472,7 @@ export async function verifyInvitationTransactions(t, db) {
     for (const acceptanceWins of [true, false]) {
       if (competitor === "accept" && !acceptanceWins) continue;
       await t.test(`native acceptance versus ${competitor}, ${acceptanceWins ? "acceptance" : "competitor"} holds the first lock`, {
-        skip: !native && "SQLite single-connection fixture is not native locking evidence",
-        timeout: 15000
+        skip: !native && "SQLite single-connection fixture is not native locking evidence"
       }, async () => {
         const entered = Promise.withResolvers();
         const release = Promise.withResolvers();

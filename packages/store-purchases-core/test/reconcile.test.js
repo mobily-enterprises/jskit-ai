@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { matchApple, parseAppleFinancial } from "../src/server/reconcile.js";
+import { matchApple, matchGoogle, parseAppleFinancial, parseGoogleEarnings } from "../src/server/reconcile.js";
 import { createTestAppStore, createTestPlayStore } from "./support/fakeStores.js";
 import { as, startStore } from "./support/storeHarness.js";
 
@@ -90,10 +90,53 @@ test("Apple's report counts a sale in the month it was made and its refund in th
   assert.deepEqual(december.differences, [], "December's report returns the one refunded in December");
 });
 
+test("a sale refunded in the month it was made is reconciled with no proceeds, as Apple paid none for it", async (t) => {
+  const apple = createTestAppStore();
+  const { storePurchases, knex } = await startStore(t, { stores: { apple: apple.store, google: null } });
+  const bought = {};
+  for (const transactionId of ["1", "2"]) {
+    const intent = await storePurchases.createIntent({ productId: "credits-100", subjectId: "own-1" }, as(1));
+    bought[transactionId] = { transactionId, originalTransactionId: transactionId, appAccountToken: intent.appAccountToken, purchaseDate: Date.parse("2026-11-10T10:00:00Z") };
+    await storePurchases.confirmAppleTransaction({ signedTransaction: apple.issue(bought[transactionId]) });
+  }
+  await storePurchases.receiveAppleNotification({ signedPayload: apple.notify("REFUND", { ...bought["2"], revocationDate: Date.parse("2026-11-20T12:00:00Z"), revocationReason: 0 }) });
+  const header = "Start Date\tEnd Date\tUPC\tISRC/ISBN\tVendor Identifier\tQuantity\tPartner Share\tExtended Partner Share\tPartner Share Currency\tCustomer Price\tCustomer Currency\tCountry Of Sale";
+  const report = [header, "11/01/2026\t11/30/2026\t\t\tcom.example.credits100\t1\t4.24\t4.24\tEUR\t4.99\tEUR\tIT"].join("\n");
+  const november = await storePurchases.reconcileReport({ source: "app_store", environment: "sandbox", reportName: "financial_202611.txt", report, from: "2026-11-01", before: "2026-12-01" }, OPERATOR);
+  assert.deepEqual([november.reconciled, november.differences], [2, []], "November's report nets the sale and its refund");
+  const rows = await knex("store_purchase_ledger").orderBy("transaction_id").select("transaction_id", "report_proceeds_milli", "money_status");
+  assert.deepEqual(rows.map((row) => [row.transaction_id, Number(row.report_proceeds_milli), row.money_status]),
+    [["1", 4240, "reconciled"], ["2", 0, "reconciled"]]);
+});
+
 test("matchApple refuses the period's ledger rows it took before, naming the net units it takes now", () => {
   const header = "Start Date\tEnd Date\tUPC\tISRC/ISBN\tVendor Identifier\tQuantity\tPartner Share\tExtended Partner Share\tPartner Share Currency\tCustomer Price\tCustomer Currency\tCountry Of Sale";
   const totals = parseAppleFinancial([header, "11/01/2026\t11/30/2026\t\t\tcom.example.credits100\t2\t4.24\t8.48\tEUR\t4.99\tEUR\tIT"].join("\n"));
   const rows = [1, 2].map((id) => ({ id: `app_store:sandbox:${id}`, storeProductId: "com.example.credits100", refundState: null }));
   assert.throws(() => matchApple(totals, rows, "financial_202611.txt"), { name: "TypeError", message: /\[\{ storeProductId, units \}\].*unitsInPeriod\(\)/u });
   assert.deepEqual(matchApple(totals, [{ storeProductId: "com.example.credits100", units: 2 }]).differences, []);
+});
+
+test("matchGoogle names an order whose charge differs from the ledger's price, and still fills its money", () => {
+  const orders = parseGoogleEarnings(GOOGLE_REPORT).filter((order) => order.orderId === "GPA.1");
+  const row = { id: "google_play:sandbox:GPA.1", transactionId: "GPA.1", priceMilli: 5490, currency: "EUR", refundState: null };
+  const { changes, differences } = matchGoogle(orders, [row], "earnings_202611.csv");
+  assert.deepEqual(differences, [{ kind: "amount_mismatch", reference: "GPA.1", ledger: 5490, report: 4990 }]);
+  assert.deepEqual(changes.map((change) => [change.id, change.priceMilli, change.moneyStatus]), [["google_play:sandbox:GPA.1", 5490, "reconciled"]],
+    "the ledger's own price stays");
+  assert.deepEqual(matchGoogle(orders, [{ ...row, priceMilli: 4990 }], "earnings_202611.csv").differences, [], "the same price differs in nothing");
+  assert.deepEqual(matchGoogle(orders, [{ ...row, priceMilli: null }], "earnings_202611.csv").differences, [], "a price the store never stated is not compared");
+});
+
+test("matchApple names a product the ledger sold in the period that the report leaves out", () => {
+  const header = "Start Date\tEnd Date\tUPC\tISRC/ISBN\tVendor Identifier\tQuantity\tPartner Share\tExtended Partner Share\tPartner Share Currency\tCustomer Price\tCustomer Currency\tCountry Of Sale";
+  const totals = parseAppleFinancial([header, "11/01/2026\t11/30/2026\t\t\tcom.example.credits100\t2\t4.24\t8.48\tEUR\t4.99\tEUR\tIT"].join("\n"));
+  const { matched, differences } = matchApple(totals, [
+    { storeProductId: "com.example.credits100", units: 2 },
+    { storeProductId: "com.example.pro.monthly", units: 3 },
+    { storeProductId: "com.example.netted", units: 0 }
+  ]);
+  assert.deepEqual(matched, [{ productId: "com.example.credits100", share: 4240, period: "11/01/2026..11/30/2026" }]);
+  assert.deepEqual(differences, [{ kind: "missing_in_report", reference: "com.example.pro.monthly", ledger: 3 }],
+    "a product whose sales and refunds net to nothing is not missing");
 });

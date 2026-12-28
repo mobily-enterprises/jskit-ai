@@ -7,8 +7,8 @@ import { createSocketIoClient } from "@jskit-ai/realtime/client/runtime";
 import { registerFastifyConversations } from "../src/server/registerFastifyConversations.js";
 import { ASSISTANT_CONVERSATION_EVENT, ASSISTANT_CONVERSATION_SUBSCRIBE } from "../src/shared/conversationRealtime.js";
 // The routes load realtime's provider, and the API engine its AI client, the first time they need them. Loading both
-// with the file keeps that import, which takes seconds on a cold or busy machine, out of the 20 s the test's own work
-// is bounded by.
+// with the file keeps that import, which takes seconds on a cold or busy machine, out of the time limit the test's own
+// work is bounded by.
 import "@jskit-ai/realtime/server/RealtimeProvider";
 import "../../assistant-core/src/server/lib/aiConnectionClient.js";
 
@@ -28,7 +28,7 @@ async function until(changes, predicate) {
   while (!predicate()) await once(changes, "change", { signal: AbortSignal.timeout(5_000) });
 }
 
-test("Fastify conversations await trusted authentication across HTTP and shared sockets without owning the runtime", { timeout: 20_000 }, async t => {
+test("Fastify conversations await trusted authentication across HTTP and shared sockets without owning the runtime", async t => {
   const trusted = { actor: { id: "42" }, applicationId: "host-application", policy: { owner: "server" } };
   const sessions = new Map([["owner-session", trusted]]);
   const authorizations = [];
@@ -71,7 +71,7 @@ test("Fastify conversations await trusted authentication across HTTP and shared 
   for (const id of ids) conversations.set(id, await runtime.open({ id, context: trusted,
     configuration: { integrationId: "test", systemPrompt: "Answer briefly." } }));
   authorizations.length = 0;
-  await registerFastifyConversations(app, { runtime, config, env: {},
+  await registerFastifyConversations(app, { runtime, config, env: { APP_ENV: "test" },
     async authenticate(request) {
       await Promise.resolve();
       authenticated.push(request);

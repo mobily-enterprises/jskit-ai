@@ -23,7 +23,7 @@ function offered(version, { id = version, key = privateKey } = {}) {
 }
 
 /** The phone and the server, faked: the plugin's calls, the server's answers in order, and the app's foreground. */
-function phone({ answers, ready = { previousBundleId: null, currentBundleId: null, rollback: false }, downloaded = [], unsaved = false }) {
+function phone({ answers, ready = { previousBundleId: null, currentBundleId: null, rollback: false }, downloaded = [], unsaved = false, key = PUBLIC_KEY, reload = async () => {} }) {
   const calls = [];
   const requests = [];
   const plugin = {
@@ -31,7 +31,7 @@ function phone({ answers, ready = { previousBundleId: null, currentBundleId: nul
     async getBundles() { return { bundleIds: downloaded }; },
     async downloadBundle(options) { calls.push(`download ${options.bundleId} ${options.url} ${options.checksum.slice(0, 4)}`); },
     async setNextBundle({ bundleId }) { calls.push(`next ${bundleId}`); },
-    async reload() { calls.push("reload"); }
+    async reload() { calls.push("reload"); await reload(); }
   };
   let activeHandler = null;
   let clock = 0;
@@ -40,7 +40,7 @@ function phone({ answers, ready = { previousBundleId: null, currentBundleId: nul
   const runtime = createLiveUpdateRuntime({
     liveUpdate: createLiveUpdate({ plugin }),
     appShell: { onActiveChange(handler) { activeHandler = handler; return () => { activeHandler = null; }; } },
-    settings: { channel: "production", publicKey: PUBLIC_KEY, resumeAfterMinutes: 15 },
+    settings: { channel: "production", publicKey: key, resumeAfterMinutes: 15 },
     platform: "ios",
     nativeVersion: "2.0",
     readRunningVersion: async () => "2.0.0.1",
@@ -128,7 +128,31 @@ test("below the bundle floor it applies the current bundle at once, or asks for 
   const tooOld = phone({ answers: [{ status: "updateRequired", minNativeVersion: "3.0" }] });
   await tooOld.runtime.forceUpdate();
   assert.equal(tooOld.runtime.updating.value, false);
-  assert.ok(tooOld.nativeUpdates() >= 1);
+  assert.equal(tooOld.nativeUpdates(), 1, "\"please update\" is asked for once");
+});
+
+test("without the bundle key built into the app live updates are off: nothing is asked, and below the floor it asks for a store update", async () => {
+  const app = phone({ answers: [{ status: "update", bundle: offered("2.0.0.5", { id: "9" }) }], key: "" });
+  await app.runtime.start();
+  assert.equal(await app.runtime.check(), "disabled");
+  assert.deepEqual([app.requests, app.calls], [[], []]);
+  await app.runtime.forceUpdate();
+  assert.deepEqual([app.runtime.updating.value, app.runtime.updateFailed.value, app.nativeUpdates(), app.requests], [false, false, 1, []]);
+});
+
+test("below the bundle floor a bundle that fetched but would not start stays on Updating, says so, and Try again starts it", async () => {
+  let refuse = true;
+  const app = phone({
+    answers: [{ status: "update", bundle: offered("2.0.0.5", { id: "9" }) }, { status: "update", bundle: offered("2.0.0.5", { id: "9" }) }],
+    downloaded: ["9"],
+    reload: async () => { if (refuse) throw new Error("The bundle could not be loaded."); }
+  });
+  await app.runtime.forceUpdate();
+  assert.deepEqual([app.runtime.updating.value, app.runtime.updateFailed.value, app.nativeUpdates()], [true, true, 0]);
+  refuse = false;
+  await app.runtime.forceUpdate();
+  assert.equal(app.runtime.updateFailed.value, false);
+  assert.deepEqual(app.calls, ["next 9", "reload", "next 9", "reload"]);
 });
 
 test("below the bundle floor without a connection it stays on Updating, says so, and Try again finishes the update", async () => {

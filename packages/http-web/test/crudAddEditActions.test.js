@@ -44,6 +44,7 @@ async function fixture(t, {
   screenResource = null,
   parent = "",
   navigationRuntime = null,
+  saveSuccess = { navigateToView: false, navigateToList: false },
   ...options
 } = {}) {
   const node = (type, text = "") => ({ type, text, props: {}, children: [], parent: null });
@@ -120,7 +121,7 @@ async function fixture(t, {
           onSaveSuccess: onSaveSuccess ? (payload, context) => onSaveSuccess(screen, payload, context) : undefined,
           ...options
         },
-        saveSuccess: { navigateToView: false, navigateToList: false }
+        saveSuccess
       });
       return () => h(CrudAddEditScreen, { screen }, {
         fields: ({ formState }) => h("input", {
@@ -423,3 +424,51 @@ test("addEditOptions cannot become a second source for top-level form facts", as
   }
   await assert.rejects(fixture(t, { listUrlTemplat: "/books" }), /does not support addEditOptions\.listUrlTemplat/);
 });
+
+// The shell's navigation as a form page has it, recording where the form leaves for.
+function recordingNavigation() {
+  const finished = [];
+  return {
+    finished,
+    runtime: {
+      trail: ref([]),
+      visibleParentPanes: ref(0),
+      pageTitleSource: ref(null),
+      pageClose: ref(null),
+      setPageTitle: () => () => {},
+      setPageClose: () => () => {},
+      finish(target) {
+        finished.push(target);
+        return Promise.resolve();
+      },
+      up: () => Promise.resolve(),
+      pageUnavailable: () => false
+    }
+  };
+}
+
+for (const { name, viewUrlTemplate, saveSuccess, leavesFor } of [
+  {
+    name: "the saved record's view",
+    viewUrlTemplate: "/books/:bookId",
+    saveSuccess: { invalidateQueryKey: ["books", "list"], listUrlTemplate: "/books" },
+    leavesFor: ["/books/1"]
+  },
+  { name: "the list, where there is no view", viewUrlTemplate: "", saveSuccess: { listUrlTemplate: "/books" }, leavesFor: ["/books"] },
+  { name: "nowhere, when the page turns both off", viewUrlTemplate: "/books/:bookId", saveSuccess: { navigateToView: false, navigateToList: false }, leavesFor: [] }
+]) {
+  test(`after a save the form leaves for ${name}, after invalidating the key it is given`, async (t) => {
+    const navigation = recordingNavigation();
+    const { screen, queryClient } = await fixture(t, { viewUrlTemplate, saveSuccess, navigationRuntime: navigation.runtime });
+    const invalidated = [];
+    queryClient.invalidateQueries = async (filters) => {
+      invalidated.push({ queryKey: filters.queryKey, leftAlready: navigation.finished.length > 0 });
+    };
+    Object.assign(screen.formState, { title: "Kindred", author: "Octavia E. Butler" });
+
+    await screen.addEdit.submit();
+
+    assert.deepEqual(navigation.finished, leavesFor);
+    assert.deepEqual(invalidated, saveSuccess.invalidateQueryKey ? [{ queryKey: ["books", "list"], leftAlready: false }] : []);
+  });
+}

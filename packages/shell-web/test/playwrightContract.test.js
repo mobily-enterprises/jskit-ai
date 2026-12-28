@@ -9,12 +9,12 @@ import {
 
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-test("adaptive shell smoke navigates through Playwright baseURL", async () => {
+// What the smoke does is proven by running it (adaptiveShell.browser.test.js); these guard only what a run cannot show.
+test("adaptive shell smoke takes its address from Playwright's baseURL, never a written one", async () => {
   const source = await readFile(path.join(PACKAGE_ROOT, "src/test/adaptiveShellSmoke.js"), "utf8");
 
-  assert.match(source, /page\.goto\(smokePath\)/u);
   assert.doesNotMatch(source, /PLAYWRIGHT_BASE_URL/u);
-  assert.doesNotMatch(source, /http:\/\/127\.0\.0\.1/u);
+  assert.doesNotMatch(source, /https?:\/\/(?:127\.0\.0\.1|localhost)/u);
 });
 
 test("adaptive shell navigation accepts canonical descendants without accepting prefix siblings", () => {
@@ -50,22 +50,10 @@ test("adaptive shell navigation accepts canonical descendants without accepting 
   );
 });
 
-test("adaptive shell smoke follows rendered layout state and waits for drawer transitions", async () => {
+test("adaptive shell smoke waits for what it checks, never a fixed time, and finds the drawer's scrim by its place", async () => {
   const source = await readFile(path.join(PACKAGE_ROOT, "src/test/adaptiveShellSmoke.js"), "utf8");
 
-  assert.match(source, /data-layout/u);
-  assert.match(source, /data-navigation-item-spacing/u);
-  assert.match(source, /data-rail-width/u);
-  assert.match(source, /expect\.poll/u);
-  assert.match(source, /toBeFocused/u);
-  // The modal drawer opens over the app bar; the smoke closes it from the scrim beside it and with Escape.
-  assert.match(source, /toHaveAttribute\("aria-label", "Close navigation menu"\)/u);
-  assert.match(source, /page\.mouse\.click\(viewport\.width - 8/u);
-  assert.doesNotMatch(source, /v-navigation-drawer__scrim/u);
-  assert.match(source, /page\.keyboard\.press\("Escape"\)[\s\S]*data-presentation", "drawer"/u);
-  assert.match(source, /centers\.push\(box\.x \+ box\.width \/ 2\)/u);
-  assert.match(source, /fit\.endGap - configuredSpacing/u);
-  assert.match(source, /fit\.iconLabelGaps/u);
-  assert.doesNotMatch(source, /viewport\.name === "compact"/u);
   assert.doesNotMatch(source, /await new Promise.*setTimeout|waitForTimeout/u);
+  assert.doesNotMatch(source, /v-navigation-drawer__scrim/u);
+  assert.doesNotMatch(source, /viewport\.name === "compact"/u);
 });

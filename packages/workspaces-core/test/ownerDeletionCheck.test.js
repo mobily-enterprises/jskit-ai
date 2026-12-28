@@ -58,7 +58,7 @@ test("an owner whose workspace has other members can't delete their account; one
   let owners = 0;
   await expectFlatQueries({
     sizes: [1, 200],
-    environment: { TEST_DB_NAME: "owner_deletion_check" },
+    environment: process.env,
     knex,
     async seed(size) {
       const owner = await person(`many-${owners++}`);

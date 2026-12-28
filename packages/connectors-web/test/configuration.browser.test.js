@@ -1,11 +1,10 @@
 import { fileURLToPath } from "node:url";
 import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
-const TEST_ROOT = fileURLToPath(new URL(".", import.meta.url));
+const FIXTURE_ROOT = fileURLToPath(new URL("./fixtures/", import.meta.url));
 const options = { tag: "@connectors-web-browser" };
-test.describe.configure({ timeout: 90_000 });
 // One fixture server for the file (the worker's `fixtureApp`), the same app selectTypeahead.browser.test.js serves.
-test.use({ fixtureApp: { fixtureRoot: TEST_ROOT, configFile: "vite.config.js" } });
+test.use({ fixtureApp: { fixtureRoot: FIXTURE_ROOT, configFile: "vite.config.js" } });
 
 for (const width of [390, 820, 1440]) {
   test(`Snowflake setting changes select required scopes without restoring optional choices at ${width}px`, options, async ({ page }) => {
@@ -256,7 +255,7 @@ for (const width of [390, 820, 1440]) {
     const value = JSON.parse(await page.getByTestId("export").textContent());
     expect(value.integrations.calendar.displayName).toBe("My calendar");
     expect(value.integrations.calendar.extensions.businessRule).toBe("keep-me");
-    expect(value.integrations.calendar.scopes).toHaveLength(1);
+    expect(value.integrations.calendar.scopes).toEqual(["https://www.googleapis.com/auth/calendar.calendarlist.readonly"]);
 
     await page.getByRole("button", { name: "Leave configuration" }).click();
     await page.getByRole("button", { name: "Return to configuration" }).click();

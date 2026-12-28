@@ -199,3 +199,37 @@ test("the file store requires the application's environment instead of reading p
   assert.throws(() => createFileConnectionStore({ directory, protection: protection() }),
     /createFileConnectionStore needs env, the application's environment/u);
 });
+
+test("the file store refuses a relative directory, missing protection and an incomplete owner or slot", async (t) => {
+  const { directory, store } = await fixture(t);
+  assert.throws(() => createFileConnectionStore({ directory: "connections", protection: protection(), env: { APP_ENV: "test" } }),
+    { name: "TypeError", message: "Use an absolute private runtime directory." });
+  for (const partial of [undefined, { seal: protection().seal }, { open: protection().open }]) {
+    assert.throws(() => createFileConnectionStore({ directory, protection: partial, env: { APP_ENV: "test" } }),
+      { name: "TypeError", message: "Credential protection is required." });
+  }
+  for (const slot of [
+    { ...identity, owner: { ...identity.owner, applicationId: "" } },
+    { ...identity, owner: { ...identity.owner, subjectId: 7 } },
+    { ...identity, integrationId: "" }
+  ]) {
+    await assert.rejects(store.withConnection(slot, () => assert.fail("must not open an incomplete slot")),
+      { name: "TypeError", message: "Connection storage requires a complete owner and slot." });
+  }
+  assert.deepEqual(await readdir(directory), []);
+});
+
+test("a connection file over 4 MiB is refused unread and left in place, and one of exactly 4 MiB is read", async (t) => {
+  const { directory, store } = await fixture(t);
+  await store.withConnection(identity, async ({ save }) => save({ status: "connected" }));
+  const [name] = await readdir(directory);
+  const file = path.join(directory, name);
+  const record = (await readFile(file, "utf8")).trimEnd();
+  const limit = 4 * 1024 * 1024;
+  // Trailing whitespace keeps the envelope valid JSON, so only its size can refuse it.
+  await writeFile(file, record.padEnd(limit, " "));
+  await store.withConnection(identity, async ({ connection }) => assert.deepEqual(connection, { status: "connected" }));
+  await writeFile(file, record.padEnd(limit + 1, " "));
+  await assert.rejects(store.withConnection(identity, () => assert.fail("must not read an oversized file")), { code: "connector_storage_invalid" });
+  assert.equal((await stat(file)).size, limit + 1);
+});

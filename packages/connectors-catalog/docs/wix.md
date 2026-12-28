@@ -628,7 +628,7 @@ Wix/HTTP library and backend Env credentials. No editor service or JSKIT runtime
 is required for that implementation.
 
 Source: [Wix Query Data Items](https://dev.wix.com/docs/api-reference/business-solutions/cms/data-items/query-data-items).
-The filtered-query case passes in both the source and installed-package suites.
+`test/wix.test.js` covers the filtered query.
 
 
 ### Read and edit one CMS item
@@ -679,10 +679,8 @@ backend Env key and project authorization apply in CLI apps and other frameworks
 use native Wix GET/PATCH calls there. This is not a content-editor UI, schema
 migration or draft/publication system.
 
-Controlled source proof: **28/28**, including conditional request shape, wrong
-item/collection rejection, explicit field operations and no write replay. The
-installed-package suite also passes **28/28** through public exports. The added
-permission instruction has expanded rendered proof; compact refresh is pending.
+`test/wix.test.js` covers the conditional request shape, wrong
+item/collection rejection, explicit field operations and no write replay.
 
 
 ### Create and replace business locations
@@ -731,10 +729,9 @@ through another framework's native Wix client.
 
 Sources: [Create Location](https://dev.wix.com/docs/api-reference/business-management/locations/create-location),
 [Update Location](https://dev.wix.com/docs/api-reference/business-management/locations/update-location).
-Source suite **29/29** covers native create/PUT bodies, preserved optional fields,
+`test/wix.test.js` covers native create/PUT bodies, preserved optional fields,
 exact revisions, invalid coordinates/timezones, response identity and no retries.
-The installed-package suite passes29/29 through public exports; these latest
-instructions have expanded rendered proof; compact refresh remains pending. Archive/default-location controls are described below.
+Archive/default-location controls are described below.
 
 
 ### Archive or select the default location
@@ -762,8 +759,7 @@ After an uncertain result, read the location before a deliberate retry.
 
 Sources: [Archive Location](https://dev.wix.com/docs/api-reference/business-management/locations/archive-location),
 [Set Default Location](https://dev.wix.com/docs/api-reference/business-management/locations/set-default-location).
-Controlled source suite **30/30** passes; installed-package proof remains29/29
-until the next refresh. Tests include request placement, resulting state, identity,
+`test/wix.test.js` covers request placement, resulting state, identity,
 provider refusal and host-denied writes. No live site has been modified.
 
 
@@ -819,9 +815,8 @@ customer or establish an online payment provider. CLI and other frameworks can
 send the same service object to the native Wix endpoint.
 
 Source: [Wix Create Service](https://dev.wix.com/docs/api-reference/business-solutions/bookings/services/services-v2/create-service).
-Source proof **31/31** includes all three service types, required payment/staff/
-duration checks, native price preservation and no replay. Latest installed-package
-proof remains29/29 and the added inline setup sentence requires rendered refresh.
+`test/wix.test.js` covers all three service types, required payment/staff/
+duration checks, native price preservation and no replay.
 
 
 ### Select service categories and staff
@@ -858,9 +853,8 @@ The remaining runtime and CLI guidance applies without an editor dependency.
 
 Sources: [Query Categories](https://dev.wix.com/docs/api-reference/business-solutions/bookings/services/categories-v2/query-categories),
 [Query Staff Members](https://dev.wix.com/docs/api-reference/business-solutions/bookings/staff-members/staff-members/query-staff-members).
-Source suite **32/32** covers cursor and native-body placement, resource identity,
-empty choices and rejection of an unsupported staff filter. Installed-package and
-latest inline setup rendering still need refresh after these additions.
+`test/wix.test.js` covers cursor and native-body placement, resource identity,
+empty choices and rejection of an unsupported staff filter.
 
 
 ### Update pricing and booking settings
@@ -904,9 +898,8 @@ This operation rejects locations and addOnGroups: Wix requires dedicated
 Set Service Locations and add-on operations. It does not create calendar events,
 change staff working-hour schedules or resolve revision conflicts automatically.
 Source: [Update Service](https://dev.wix.com/docs/api-reference/business-solutions/bookings/services/services-v2/update-service).
-Source suite **33/33** passes, including native nested values, exact revision,
-empty settings, invalid JSON and stale writes. Installed-package proof remains
-29/29 until refreshed for these additions.
+`test/wix.test.js` covers native nested values, exact revision,
+empty settings, invalid JSON and stale writes.
 
 
 ### Replace a service's locations
@@ -944,9 +937,9 @@ uncertain response, inspect the service and affected sessions before deciding wh
 to do next. Returned service identity is checked against serviceId.
 
 Source: [Set Service Locations](https://dev.wix.com/docs/api-reference/business-solutions/bookings/services/services-v2/set-service-locations).
-Source suite **34/34** includes both session decisions, explicit notification,
+`test/wix.test.js` covers both session decisions, explicit notification,
 location details, wrong service results and one-attempt provider failure. All use
-fixtures. Package/rendered proof still requires the next refresh.
+fixtures.
 
 
 ### Service choices before booking
@@ -976,11 +969,9 @@ automatically confirm or charge a booking.
 
 References: [lookup by service ID](https://dev.wix.com/docs/api-reference/business-solutions/bookings/services/service-options-and-variants/get-service-options-and-variants-by-service-id),
 [single-service booking flow](https://dev.wix.com/docs/api-reference/business-solutions/bookings/flow-single-service-booking).
-Source suite **35/35** passed with controlled transport, including exact endpoint,
+`test/wix.test.js` uses controlled transport to cover the exact endpoint,
 site header, preserved choices/prices, mismatched service rejection, malformed
-responses, host denial and an unretried 404. Installed-package proof was refreshed: **35/35** passed (719ms) using an
-offline-installed tarball in the isolated consumer, including this new operation.
-Tarball SHA1: `529b9da1227db1489b359161d2393414948d75ac`. No generated app or live provider was used.
+responses, host denial and an unretried 404. No generated app or live provider was used.
 
 
 ### Apply service choices and add-ons
@@ -1043,11 +1034,9 @@ the app user's choices on the backend before making the request.
 References: [add-on lookup](https://dev.wix.com/docs/api-reference/business-solutions/bookings/services/services-v2/list-add-on-groups-by-service-id),
 [availability](https://dev.wix.com/docs/api-reference/business-solutions/bookings/time-slots/time-slots-v2/list-availability-time-slots),
 [booking](https://dev.wix.com/docs/api-reference/business-solutions/bookings/bookings/bookings-writer-v2/create-booking).
-Source **37/37** passed (790ms), including native availability/booking bodies,
+`test/wix.test.js` covers native availability/booking bodies,
 mutually exclusive totals, invalid groups/selections, preserved add-on discovery
-and single-attempt provider errors. Installed proof remains the previous
-35-case snapshot; the new two cases and newest inline copy need their final
-package/rendering refresh. No live booking, customer notification or payment was
+and single-attempt provider errors. No live booking, customer notification or payment was
 performed.
 
 
@@ -1088,10 +1077,9 @@ bookings may still affect Wix's automatic decision.
 References: [automatic decision](https://dev.wix.com/docs/api-reference/business-solutions/bookings/bookings/bookings-writer-v2/confirm-or-decline-booking),
 [explicit confirm](https://dev.wix.com/docs/api-reference/business-solutions/bookings/bookings/bookings-writer-v2/confirm-booking),
 [explicit decline](https://dev.wix.com/docs/api-reference/business-solutions/bookings/bookings/bookings-writer-v2/decline-booking).
-Controlled source **38/38** passed (786ms), covering all three endpoints, precise
+`test/wix.test.js` covers all three endpoints, precise
 revision strings, notification opt-in, all automatic result states, mismatched
-identity, invalid input, host denial and single-attempt failure. Package evidence
-still covers the prior35-case snapshot; final refresh remains pending.
+identity, invalid input, host denial and single-attempt failure.
 
 
 ### Reschedule appointments and classes
@@ -1120,10 +1108,9 @@ credentials; the native request body is `{ revision, slot, participantNotificati
 The generated app owns the slot picker, confirmation and error handling.
 
 [Wix rescheduling reference](https://dev.wix.com/docs/api-reference/business-solutions/bookings/bookings/bookings-writer-v2/reschedule-booking).
-Source **39/39** passed (808ms), including full appointment/event requests,
+`test/wix.test.js` covers full appointment/event requests,
 notifications, rejected overrides, invalid timing, mismatched booking identity and
-single-attempt provider failure. Final installed and rendered refresh remains
-pending; no live changes were made.
+single-attempt provider failure. No live changes were made.
 
 
 ### Send a customer to Wix-hosted checkout
@@ -1185,21 +1172,9 @@ service are passed through the browser.
 References: [Create Cart](https://dev.wix.com/docs/api-reference/business-solutions/e-commerce/purchase-flow/cart-v2/create-cart),
 [Get Checkout URL](https://dev.wix.com/docs/api-reference/business-solutions/e-commerce/purchase-flow/cart-v2/get-checkout-url),
 [Cart V2 migration guide](https://dev.wix.com/docs/api-reference/business-solutions/e-commerce/purchase-flow/cart-v2/migration-guide).
-Controlled source **40/40 passed** (823ms), including exact V2 bodies/paths, native
+`test/wix.test.js` covers exact V2 bodies/paths, native
 options and money preservation, key/site ownership, invalid URLs/inputs, host
-denial and unretried inventory failure. The installed snapshot is still35/35;
-newest runtime and inline-copy package/browser proof remains pending. No real
-checkout or payment was created.
-
-Installed-package refresh: **40/40 passed** (802ms) in the isolated offline consumer.
-Tarball SHA1: `8523ad1db0917879df986d91c5800994dc233291`. This supersedes the earlier35-case
-installed snapshot for all current runtime operations. Latest browser proof is
-recorded separately.
-
-Latest public-editor verification: fresh-build expanded form/lifecycle **1/1**
-passed (27.4s). It explicitly asserts Cart V2 permission labels, add-on guidance
-and direct confirmation's availability warning, plus configuration save/reload
-and connect/reconnect/disconnect. Compact latest-copy refresh remains pending.
+denial and unretried inventory failure. No real checkout or payment was created.
 
 
 ### Read recorded order fulfillments

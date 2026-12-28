@@ -73,7 +73,7 @@ Exports
 - `assertNoOutsidePathDependencies`
 - `ciVerdict(runs)`
 - `recordCiOverride(repoRoot, head, message)`
-- `assertReleaseCheckout(repoRoot, { allowAhead = false, anyBranch = false, branch = "main" } = {})`
+- `assertReleaseCheckout(repoRoot, { allowAhead = false, anyBranch = false, branch = "main", intent = "publish" } = {})`
 - `bumpPatch`
 - `collectPublishDependencies`
 - `collectPatternPackageJsonPaths`

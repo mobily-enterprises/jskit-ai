@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
 const PASSWORD = "correct horse battery staple";
+// A frame's session is refused when its request did not come by a signed link, or its link's session has ended.
+const FRAME_LINK_INVALID = Object.freeze({ status: 401, code: "auth.local.frame.linkInvalid", message: "This link has expired or is not valid." });
 
 /**
  * An app's request as Fastify gives it once auth-core has read it as an app's: no cookies, its access token (if any)
@@ -61,7 +63,7 @@ async function exerciseAppSessions({ service }) {
   const { session: frameSession } = await service.startFrameSession(linkRequest(linked));
   assert.equal(frameSession.purpose, "frame");
   assert.ok(frameSession.refresh_token && frameSession.access_token);
-  await assert.rejects(service.startFrameSession({ ...linkRequest(linked), authCredentials: "cookies" }), { status: 401 });
+  await assert.rejects(service.startFrameSession({ ...linkRequest(linked), authCredentials: "cookies" }), FRAME_LINK_INVALID);
   assert.equal((await service.authenticateRequest(appRequest())).authenticated, false, "no token, no session");
   assert.equal((await service.authenticateRequest(appRequest("not-a-token"))).authenticated, false);
   assert.equal((await service.authenticateRequest({ headers: {}, cookies: {}, authCredentials: "app" })).authenticated, false);
@@ -75,7 +77,7 @@ async function exerciseAppSessions({ service }) {
   await assert.rejects(service.refreshAppSession(second.refreshToken, appRequest()), { status: 401 });
   assert.equal((await service.authenticateRequest(appRequest(second.accessToken))).authenticated, false, "reuse revoked the session");
   assert.equal((await service.authenticateRequest(linkRequest(linked))).authenticated, false, "a link dies with its session");
-  await assert.rejects(service.startFrameSession(linkRequest(linked)), { status: 401 }, "and starts no frame");
+  await assert.rejects(service.startFrameSession(linkRequest(linked)), FRAME_LINK_INVALID, "and starts no frame");
   await assert.rejects(service.refreshAppSession("", appRequest()), { status: 401 });
   await assert.rejects(service.refreshAppSession("unknown-token", appRequest()), { status: 401 });
 
@@ -93,7 +95,7 @@ async function exerciseAppSessions({ service }) {
   const browserReply = recordingReply({ headers: {}, cookies: {} });
   const browser = await service.login({ email: "app@example.com", password: PASSWORD }, null);
   service.writeSessionCookies(browserReply, browser.session);
-  assert.ok(browserReply.cookies.length >= 2, "a browser's sign-in still sets its cookies");
+  assert.deepEqual(browserReply.cookies, ["jskit_local_access_token", "jskit_local_refresh_token"], "a browser's sign-in still sets its cookies");
   const viaCookies = await service.authenticateRequest({ headers: { authorization: `Bearer ${browser.session.access_token}` }, cookies: {} });
   assert.equal(viaCookies.authenticated, false, "a token in a header never signs a cookie request in");
 }

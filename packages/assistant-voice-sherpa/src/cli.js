@@ -77,6 +77,17 @@ function countSetting(options, key, environmentKey, fallback) {
   return Number(value);
 }
 
+// An unset or empty port takes 3092; 0 lets the system choose one, which the
+// running service returns in its address.
+function portSetting(options) {
+  const value = setting(options, "port", "JSKIT_VOICE_PORT");
+  if (!value) return 3092;
+  if (!/^[0-9]+$/u.test(value) || Number(value) > 65535) {
+    throw new TypeError(`--port must be a whole number from 0 to 65535, 0 letting the system choose, not "${value}".`);
+  }
+  return Number(value);
+}
+
 // A host's hotwords (one per line) or spellings ("spoken phrase => Written
 // form" per line) file; a refusal names the file and line.
 async function readRecognitionFile(filePath, parse, none) {
@@ -175,7 +186,7 @@ async function runVoiceCli(argv = process.argv.slice(2), { createEngine = create
     maximumConnections: countSetting(options, "max-connections", "JSKIT_VOICE_MAX_CONNECTIONS", undefined),
     maximumConnectionsPerClient: countSetting(options, "max-connections-per-client", "JSKIT_VOICE_MAX_CONNECTIONS_PER_CLIENT", undefined),
     maximumQueuedSpeech: countSetting(options, "max-queued-speech", "JSKIT_VOICE_MAX_QUEUED_SPEECH", undefined),
-    port: countSetting(options, "port", "JSKIT_VOICE_PORT", 3092)
+    port: portSetting(options)
   };
   const engine = await createEngine({
     modelsRoot,

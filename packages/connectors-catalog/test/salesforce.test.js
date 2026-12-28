@@ -7,6 +7,7 @@ import { createFileConnectionStore, createCredentialProtection } from "../../con
 import { validateIntegrationConfiguration } from "../../connectors-core/src/shared/configuration.js";
 import { salesforceProvider as provider } from "../src/server/salesforce.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { holdProviderTimeout } from "./support/timeouts.js";
 
 const context = { applicationId: "crm-app", subjectId: "user-one" };
 const input = { context, integrationId: "crm" };
@@ -35,6 +36,7 @@ async function fixture(t, settings = { environment: "production", accountUrl }) 
       assert.equal(url.origin, origin);
       const token = url.pathname === "/services/oauth2/token";
       if (state.stall === true || state.stall === (token ? "token" : "api")) return new Promise((resolve, reject) => {
+        state.sent?.resolve();
         init.signal.throwIfAborted(); init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true });
       });
       if (token) {
@@ -235,15 +237,20 @@ test("Salesforce host policy, cancelled/denied consent and managed references ca
 });
 
 test("Salesforce cancellation and timeout interrupt requests and a revoked refresh becomes reconnect-required", async (t) => {
-  // The fake transport has no socket to keep Node 22 alive for an unrefed timeout.
-  const keepAlive = setTimeout(() => {}, 1000);
-  t.after(() => clearTimeout(keepAlive));
   const f = await fixture(t); await f.connect(); f.state.stall = "api";
+  // The provider's 30 ms timeout signal aborts once the request is out, with the TimeoutError AbortSignal.timeout gives.
+  const providerTimeout = holdProviderTimeout(t, 30);
   const timed = createConnectionService({ appEnv: "test", ...f.options, providers: [{ ...provider, requestTimeoutMs: 30 }] });
-  await assert.rejects(timed.invoke({ ...input, operation: "limits.read" }), { code: "connector_provider_timeout" });
+  f.state.sent = Promise.withResolvers();
+  const timing = timed.invoke({ ...input, operation: "limits.read" });
+  await Promise.race([f.state.sent.promise, timing]);
+  providerTimeout.fire();
+  await assert.rejects(timing, { code: "connector_provider_timeout" }); providerTimeout.assertCreated();
+  // The cancellation is sent once the stalled request is out, never on a timer racing it.
+  f.state.sent = Promise.withResolvers();
   const controller = new AbortController(); const pending = f.service.invoke({ ...input, operation: "limits.read", signal: controller.signal });
-  const timer = setTimeout(() => controller.abort(), 30);
-  await assert.rejects(pending, { code: "connector_cancelled" }); clearTimeout(timer);
+  await Promise.race([f.state.sent.promise, pending]); controller.abort();
+  await assert.rejects(pending, { code: "connector_cancelled" });
   assert.equal((await f.service.status(input)).status, "connected");
   f.state.stall = false; f.state.time += 300000; f.state.tokenStatus = 400;
   await assert.rejects(f.service.invoke({ ...input, operation: "limits.read" }), { code: "connector_reconnect_required" });

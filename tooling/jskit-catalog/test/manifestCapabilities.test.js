@@ -30,7 +30,8 @@ test("every JSKIT package manifest names the capabilities its server providers r
     error() {}
   };
   let checkedPackages = 0;
-  for (const { packageRoot, packageJson } of await discoverFrameworkPackages(PACKAGES_ROOT)) {
+  const frameworkPackages = await discoverFrameworkPackages(PACKAGES_ROOT);
+  for (const { packageRoot, packageJson } of frameworkPackages) {
     const packageEntry = {
       packageId: packageJson.name,
       packageRoot,
@@ -44,7 +45,11 @@ test("every JSKIT package manifest names the capabilities its server providers r
     checkedPackages += 1;
   }
 
-  assert.ok(checkedPackages > 10, `expected the JSKIT packages with server providers, checked ${checkedPackages}`);
+  // Every package that declares server providers loads them and is checked.
+  const declaringServerProviders = frameworkPackages
+    .filter(({ packageJson }) => (packageJson.jskit?.runtime?.server?.providers ?? []).length > 0).length;
+  assert.ok(declaringServerProviders > 10, `the JSKIT packages with server providers: ${declaringServerProviders}`);
+  assert.equal(checkedPackages, declaringServerProviders);
   assert.deepEqual(warnings, []);
 });
 

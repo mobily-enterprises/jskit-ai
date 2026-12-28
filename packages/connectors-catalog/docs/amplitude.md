@@ -192,7 +192,7 @@ or app-user OAuth.
 
 ## Focused proof
 
-Eight tests cover US/EU registration metadata and code/refresh resource binding,
+`test/amplitude.test.js` covers US/EU registration metadata and code/refresh resource binding,
 PKCE, file restart, credential encryption, region changes, owner isolation,
 exact tool policy, declined/insufficient consent, malformed discovery, provider
 failures, cancellation and no automatic registration replay. Editor proof

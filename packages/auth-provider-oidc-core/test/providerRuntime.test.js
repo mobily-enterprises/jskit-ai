@@ -21,7 +21,7 @@ import { followAuthorization, startMockIssuer } from "../test-support/mockIssuer
 
 const quietLogger = { info() {}, warn() {}, error() {}, debug() {} };
 
-async function startApp(t, { env = {}, configureExtensions = () => {} } = {}) {
+async function startApp(t, { env = {}, configureExtensions = () => {}, logger = quietLogger } = {}) {
   const issuer = await startMockIssuer();
   const appRoot = await mkdtemp(path.join(tmpdir(), "jskit-oidc-app-"));
   const knex = createKnex({ client: "better-sqlite3", connection: { filename: ":memory:" }, useNullAsDefault: true });
@@ -50,7 +50,7 @@ async function startApp(t, { env = {}, configureExtensions = () => {} } = {}) {
         ...env
       },
       "runtime.fastify": fastify,
-      "runtime.logger": quietLogger,
+      "runtime.logger": logger,
       "auth.extensions": extensions
     },
     providers: [AuthOidcProvider, probe]
@@ -65,6 +65,17 @@ async function startApp(t, { env = {}, configureExtensions = () => {} } = {}) {
     await rm(appRoot, { recursive: true, force: true });
   });
   return { issuer, knex, fastify, authService };
+}
+
+/** Waits for `check` to answer a value, polling; the limit only catches a hang. */
+async function waitFor(check, what) {
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    const value = await check();
+    if (value) return value;
+    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}.`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
 }
 
 function replyFixture() {
@@ -253,4 +264,23 @@ test("the logout route signs out through auth.service with the application's dec
   const response = await fastify.inject({ method: "GET", url: AUTH_OIDC_LOGOUT_PATH, headers: { "sec-fetch-site": "same-origin" } });
   assert.equal(response.statusCode, 302);
   assert.deepEqual(cleared, ["app cookie"]);
+});
+
+test("with APP_PUBLIC_URL the app registers its client at boot, and a refused registration is logged for sign-in to retry", async (t) => {
+  const { knex } = await startApp(t, { env: { APP_PUBLIC_URL: "http://localhost:5173/" } });
+  const registered = await waitFor(() => knex("auth_oidc_clients").first("origin", "client_id"), "the client registered at boot");
+  assert.equal(registered.origin, "http://localhost:5173");
+  assert.ok(registered.client_id.length > 0, registered.client_id);
+
+  const logged = [];
+  const logger = { ...quietLogger, info: (details, message) => logged.push({ details, message }) };
+  const refused = await startApp(t, {
+    env: { APP_PUBLIC_URL: "http://localhost:5173", AUTH_OIDC_REGISTRATION_TOKEN: "not-the-token" },
+    logger
+  });
+  assert.deepEqual(await waitFor(() => logged.at(0), "the refused registration's log line"), {
+    details: { reason: "Your accounts hub refused this app's registration token. Check AUTH_OIDC_REGISTRATION_TOKEN." },
+    message: "OIDC client is not ready yet; sign-in will retry."
+  });
+  assert.equal((await refused.knex("auth_oidc_clients").count({ count: "*" }))[0].count, 0);
 });

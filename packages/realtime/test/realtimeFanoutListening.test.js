@@ -173,8 +173,9 @@ test("an id a later one passed is read for 10 seconds, then the server reads not
     database.statements.reset();
 
     await elapse(t, clock, database.statements, 10_000);
-    const whileWaiting = database.statements.reads();
-    assert.ok(whileWaiting >= 19, `the outstanding id is read again on each 500 ms timer (${whileWaiting} reads)`);
+    // Each 500 ms timer while the id is under 10 seconds outstanding reads it and the newer ids (19 timers, two reads
+    // each); the 20th, at 10 seconds, gives it up and reads only the newer ids.
+    assert.equal(database.statements.reads(), 19 * 2 + 1, "the outstanding id is read again on each 500 ms timer");
     database.statements.reset();
     await elapse(t, clock, database.statements, 50_000);
     assert.equal(database.statements.reads(), 0, "nothing read once the outstanding id is given up");
@@ -200,13 +201,9 @@ test("an event whose NOTIFY never came is read at the next check of the quiet co
 
 // Each schema's table has its own channel, so servers in other schemas of the same database never wake this one.
 test("a server listens and notifies on its schema's channel", async (t) => {
+  // What a publish notifies, its own channel and the shared one, is asserted beside older servers below.
   const database = await openPostgresDouble(t);
-  const notified = [];
-  database.knex.raw = async (sql, bindings) => {
-    if (/current_schema/u.test(sql)) return { rows: [{ schema: "tenant_a" }] };
-    notified.push(bindings?.[0]);
-    return {};
-  };
+  database.knex.raw = async (sql) => (/current_schema/u.test(sql) ? { rows: [{ schema: "tenant_a" }] } : {});
   const clock = { at: 1_000_000 };
   await withServer(t, database, clock, async () => {
     const [listener] = database.connections;
@@ -218,7 +215,6 @@ test("a server listens and notifies on its schema's channel", async (t) => {
   await withServer(t, other, { at: 1_000_000 }, async () => {
     assert.notEqual(other.connections[0].sent[0], database.connections[0].sent[0], "another schema listens elsewhere");
   });
-  assert.ok(notified);
 });
 
 // A rolling deploy runs servers before @jskit-ai/realtime 0.2.93 (WAKE_CHANNEL alone, no payload) beside newer ones.

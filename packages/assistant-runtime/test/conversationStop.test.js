@@ -9,10 +9,14 @@ function refusal(status, code, message) {
   return Object.assign(new Error(message), { status, code });
 }
 
-// Waits for a condition, then lets the work it started settle, such as the state a finished read publishes.
+// Waits up to two seconds for a condition, then lets the work it started settle, such as the state a finished read
+// publishes.
 async function until(condition, what) {
-  for (let attempt = 0; attempt < 100 && !condition(); attempt += 1) await delay(1);
-  assert.equal(condition(), true, what);
+  for (const deadline = Date.now() + 2_000; !condition();) {
+    assert.ok(Date.now() < deadline, what);
+    await delay(1);
+  }
+  // jskit-test: fixed-wait - the window in which a wrong error or a repeated Cancel would appear once the read publishes; the tests assert none does
   for (let turn = 0; turn < 5; turn += 1) await delay(0);
 }
 

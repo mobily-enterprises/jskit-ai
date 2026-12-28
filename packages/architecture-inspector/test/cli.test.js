@@ -1,15 +1,20 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { testEnvironment } from "../../../tooling/test-support/testEnvironment.mjs";
 import { inspectVueArchitecture } from "../src/inspectVueArchitecture.js";
 import { project } from "./support/inspection.js";
 
 const CLI = fileURLToPath(new URL("../src/cli.js", import.meta.url));
 
 async function runCli(root, input, args, nodeArgs = [], stdin = JSON.stringify(input)) {
-  const child = spawn(process.execPath, [...nodeArgs, CLI, ...args], { cwd: root, stdio: ["pipe", "pipe", "pipe"] });
+  // A test-only environment: the CLI and the child it launches never see the
+  // environment of the shell that started the tests, and keep the run's network guard.
+  const child = spawn(process.execPath, [...nodeArgs, CLI, ...args], { cwd: root, env: testEnvironment(), stdio: ["pipe", "pipe", "pipe"] });
   // The CLI may refuse its input before reading all of it.
   child.stdin.on("error", () => {});
   const stdout = [];
@@ -56,6 +61,15 @@ test("a caller's own memory bound runs the inspection in place", { timeout: 3000
   const launched = await runCli(root, input, ["--calls"]);
   assert.equal(bounded.code, 0);
   assert.equal(bounded.stdout, launched.stdout);
+});
+
+test("a launched inspection's refusal is the CLI's own message and exit code", async (t) => {
+  const { root, input } = await project(t, SOURCE);
+  await writeFile(path.join(root, "src/notes.js"), "export function changed() {}\n");
+  const refused = await runCli(root, input, ["--calls"]);
+  assert.equal(refused.code, 1);
+  assert.equal(refused.stderr, "Source changed or exceeded inspection bounds: src/notes.js\n");
+  assert.equal(refused.stdout, "");
 });
 
 test("the CLI refuses malformed and duplicate prefix aliases", async (t) => {

@@ -957,6 +957,79 @@ test("malformed tool arguments fail without running the action", async () => {
   assert.equal(executions, 1);
 });
 
+test("tool arguments over the catalogue's byte limit are refused before they are read or run", async () => {
+  let executions = 0;
+  const catalog = createServiceToolCatalog(createActions([action({
+    kind: "command",
+    input: schema({ title: { type: "string" } }),
+    execute: async () => {
+      executions += 1;
+      return { ok: true };
+    }
+  })]), { maxToolArgumentBytes: 16 });
+  const context = { actor: { id: "7" }, surface: "admin" };
+  const toolSet = catalog.resolveToolSet(context);
+  const toolName = toolSet.tools[0].name;
+  const atLimit = JSON.stringify({ title: "é".repeat(2) });
+  assert.equal(Buffer.byteLength(atLimit), 16);
+  assert.deepEqual(await catalog.executeToolCall({ toolName, context, toolSet, argumentsText: atLimit }), { ok: true, result: { ok: true } });
+  const refusal = {
+    ok: false,
+    error: {
+      code: "assistant_tool_arguments_too_large",
+      message: "Tool arguments exceed the assistant size limit. Narrow the request and try again.",
+      status: 413
+    }
+  };
+  assert.deepEqual(await catalog.executeToolCall({ toolName, context, toolSet, argumentsText: JSON.stringify({ title: "é".repeat(3) }) }), refusal);
+  assert.deepEqual(await catalog.executeToolCall({ toolName, context, toolSet, argumentsText: `{"title":"${"x".repeat(20)}"` }), refusal,
+    "the size is checked before the JSON is read");
+  assert.equal(executions, 1);
+});
+
+test("an action search cursor made for another query, or malformed, is refused", async () => {
+  const catalog = createServiceToolCatalog(createActions([
+    action({ id: "demo.books.list" }),
+    action({ id: "demo.books.view" }),
+    action({ id: "demo.authors.list" })
+  ]), { maxDirectTools: 0, discoveryPageSize: 1 });
+  const context = { actor: { id: "7" }, surface: "admin" };
+  const toolSet = catalog.resolveToolSet(context);
+  const search = argumentsText => catalog.executeToolCall({ toolName: "assistant_action_search", argumentsText: JSON.stringify(argumentsText), context, toolSet });
+  const first = await search({ query: "Books" });
+  assert.equal(first.ok, true);
+  const cursor = first.result.nextCursor;
+  assert.equal((await search({ query: " books ", cursor })).ok, true, "the cursor holds for the same query, normalised");
+
+  const refusal = {
+    ok: false,
+    error: { code: "assistant_action_cursor_invalid", message: "Action search cursor is invalid for this query.", status: 400 }
+  };
+  const encoded = value => Buffer.from(JSON.stringify(value), "utf8").toString("base64url");
+  for (const [arguments_, reason] of [
+    [{ query: "authors", cursor }, "another query"],
+    [{ cursor }, "no query"],
+    [{ query: "books", cursor: "not-a-cursor" }, "not base64 JSON"],
+    [{ query: "books", cursor: encoded({ v: 2, offset: 1, query: "books" }) }, "another version"],
+    [{ query: "books", cursor: encoded({ v: 1, offset: -1, query: "books" }) }, "a negative offset"],
+    [{ query: "books", cursor: encoded({ v: 1, offset: 1.5, query: "books" }) }, "a fractional offset"]
+  ]) {
+    assert.deepEqual(await search(arguments_), refusal, reason);
+  }
+});
+
+test("a catalogue needs the action runtime, and a policy that is a function", () => {
+  const actions = createActions([action()]);
+  for (const runtime of [undefined, {}, { listDefinitions() {} }, { execute() {} }]) {
+    assert.throws(() => createServiceToolCatalog(runtime), { name: "TypeError", message: "createServiceToolCatalog requires runtime.actions." });
+  }
+  for (const isActionAvailable of [true, null, "yes", {}]) {
+    assert.throws(() => createServiceToolCatalog(actions, { isActionAvailable }),
+      { name: "TypeError", message: "isActionAvailable must be a synchronous action policy." }, String(isActionAvailable));
+  }
+  assert.doesNotThrow(() => createServiceToolCatalog(actions, { isActionAvailable: () => true }));
+});
+
 test("wildcard and empty surfaces match named surfaces without bypassing permissions", async () => {
   for (const [surfaces, allowed] of [
     [["*"], ["admin", "app", "console", "custom"]],
@@ -975,7 +1048,7 @@ test("wildcard and empty surfaces match named surfaces without bypassing permiss
       if (toolSet.tools.length) {
         const denied = await catalog.executeToolCall({ toolName: toolSet.tools[0].name, toolSet,
           context: { ...context, permissions: [] } });
-        assert.equal(denied.ok, false);
+        assert.deepEqual(denied, { ok: false, error: { code: "assistant_action_unknown", message: "Action is not available.", status: 404 } });
       }
     }
   }
@@ -991,7 +1064,7 @@ test("explicit assistant exclusion wins over otherwise valid contracts", async (
   const toolSet = catalog.resolveToolSet(context);
   assert.equal(toolSet.tools.length, 0);
   const result = await catalog.executeToolCall({ toolName: "demo_books_list", argumentsText: "{}", context, toolSet });
-  assert.equal(result.ok, false);
+  assert.deepEqual(result, { ok: false, error: { code: "assistant_tool_unknown", message: "Unknown tool." } });
   assert.equal(executed, false);
 
   // Discovery neither lists the excluded action nor runs it; a second action keeps the discovery tools offered.
@@ -1002,8 +1075,9 @@ test("explicit assistant exclusion wins over otherwise valid contracts", async (
   const discoverySet = discovering.resolveToolSet(context);
   const discover = (toolName, input) => discovering.executeToolCall({ toolName, argumentsText: JSON.stringify(input), context, toolSet: discoverySet });
   assert.deepEqual((await discover("assistant_action_search", {})).result.items.map(item => item.actionId), ["demo.books.read"]);
-  assert.equal((await discover("assistant_action_contract", { actionId: "demo.books.list" })).ok, false);
-  assert.equal((await discover("assistant_action_execute", { actionId: "demo.books.list", version: 1, input: {} })).ok, false);
+  const unavailable = { ok: false, error: { code: "assistant_action_unknown", message: "Action is not available.", status: 404 } };
+  assert.deepEqual(await discover("assistant_action_contract", { actionId: "demo.books.list" }), unavailable);
+  assert.deepEqual(await discover("assistant_action_execute", { actionId: "demo.books.list", version: 1, input: {} }), unavailable);
   assert.equal(executed, false);
 });
 

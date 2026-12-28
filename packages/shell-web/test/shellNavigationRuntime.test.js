@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { h, nextTick } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { shellScrollBehavior } from "@jskit-ai/kernel/client";
-import { createShellNavigationRuntime } from "../src/client/navigation/shellNavigationRuntime.js";
+import { SHELL_NAVIGATION_RUNTIME_KEY, createShellNavigationRuntime } from "../src/client/navigation/shellNavigationRuntime.js";
+import { useShellNavigation } from "../src/client/navigation/useShellNavigation.js";
+import { SHELL_WEB_PLACEMENT_RUNTIME_KEY } from "../src/client/placement/inject.js";
+import { importSfcs } from "./support/importSfc.js";
+import { mountComposable, mountWithStubs } from "./support/mountComposable.js";
 
 // A window whose history state behaves as the browser's under vue-router: a push starts an entry with fresh state, a
 // replacement keeps the entry's state. Its page is drawn (10,000px tall in an 800px window), so the kernel's scroll
@@ -95,7 +99,7 @@ test("a screen's close outranks a form's close claimed inside it, whatever their
   assert.equal(runtime.pageClose.value, null);
 });
 
-test("a page close claim turns the Up arrow into the page's close until it is released", async () => {
+test("a page close claim turns the Up arrow into the page's close until it is released", () => {
   const runtime = createShellNavigationRuntime({ router: createRouter({ history: createMemoryHistory(), routes }) });
   const closes = [];
   assert.equal(runtime.pageClose.value, null);
@@ -109,10 +113,6 @@ test("a page close claim turns the Up arrow into the page's close until it is re
   assert.equal(runtime.pageClose.value, form, "the form's close comes back");
   release();
   assert.equal(runtime.pageClose.value, null, "with no claim left, the arrow goes Up again");
-
-  const source = await readFile(new URL("../src/client/components/ShellUpButton.vue", import.meta.url), "utf8");
-  assert.match(source, /pageClose\.value \? pageClose\.value\.close\(\) : up\(\)/u);
-  assert.match(source, /:icon="pageClose \? '\$close' : '\$arrowBack'"/u);
 });
 
 test("finish(target) returns to the trail's entry with its query when the target is the page the form came from", async () => {
@@ -349,5 +349,204 @@ test("Up's opener focus retries stop at the next navigation and when focus has m
     runtime.dispose();
     delete globalThis.window;
     delete globalThis.document;
+  }
+});
+
+// A record page Up returned to finds its record gone or forbidden: pageUnavailable() replaces it with the parent of the
+// page Up left, once; any other page shows its own not-found state.
+test("pageUnavailable() replaces the page Up returned to with the left page's parent, once", async () => {
+  const unavailableRoutes = [
+    ...routes,
+    { path: "/home/jobs", component, meta: { jskit: { title: "Jobs" } } },
+    { path: "/home/jobs/:id", component, meta: { jskit: { parent: "/jobs" } } }
+  ];
+  const router = browserLikeRouter(unavailableRoutes);
+  const replace = router.replace;
+  const replaced = [];
+  router.replace = (to) => {
+    const navigation = replace(to);
+    replaced.push(navigation);
+    return navigation;
+  };
+  const runtime = createShellNavigationRuntime({ router });
+  runtime.install();
+  runtime.attachShell();
+  const paths = () => runtime.trail.value.map((step) => step.path);
+  try {
+    await router.push("/home/jobs");
+    assert.equal(runtime.pageUnavailable(), false, "a page not reached by Up has nothing to fall back to");
+    await router.push("/home/jobs/7");
+    await router.push("/home/actions/new");
+    assert.deepEqual(paths(), ["/home/jobs", "/home/jobs/7"]);
+
+    await runtime.up("/home/actions");
+    assert.equal(router.currentRoute.value.fullPath, "/home/jobs/7");
+    assert.deepEqual(paths(), ["/home/jobs"]);
+
+    assert.equal(runtime.pageUnavailable(), true);
+    assert.equal(replaced.length, 1, "the unavailable page's entry is replaced, not pushed over");
+    await replaced[0];
+    assert.equal(router.currentRoute.value.fullPath, "/home/actions");
+    assert.deepEqual(paths(), ["/home/jobs"], "the parent keeps the trail Up left behind it");
+    assert.equal(runtime.pageUnavailable(), false, "a second call has no fallback left");
+    assert.equal(replaced.length, 1);
+  } finally {
+    runtime.dispose();
+    delete globalThis.window;
+  }
+});
+
+const homeSurface = {
+  getContext: () => ({
+    surfaceConfig: { defaultSurfaceId: "home", surfacesById: { home: { id: "home", pagesRoot: "home", routeBase: "/home" } } }
+  }),
+  subscribe: () => () => {}
+};
+const pageRoutes = [
+  ...routes,
+  { path: "/home/jobs", component, meta: { jskit: { title: "Jobs" } } },
+  { path: "/home/jobs/:id", component, meta: { jskit: { parent: "/jobs" } } }
+];
+
+// Records each push and replace the router is asked for, by path.
+function recordNavigations(router) {
+  const navigations = [];
+  for (const method of ["push", "replace"]) {
+    const navigate = router[method];
+    router[method] = (to) => {
+      navigations.push([method, router.resolve(to).fullPath]);
+      return navigate(to);
+    };
+  }
+  return navigations;
+}
+
+test("without the shell's provider, Up pushes the declared parent and finish() replaces the page with its target or parent", async () => {
+  const router = createRouter({ history: createMemoryHistory(), routes: pageRoutes });
+  const navigations = recordNavigations(router);
+  await router.push("/home/actions");
+  const { app, result } = mountComposable(useShellNavigation, {
+    plugins: [router],
+    provide: [[SHELL_WEB_PLACEMENT_RUNTIME_KEY, homeSurface]]
+  });
+  try {
+    assert.equal(result.canGoUp.value, false, "a top-level page has no Up");
+    assert.equal(result.upTarget.value, "");
+    await result.up();
+    await result.finish();
+    assert.deepEqual(navigations, [["push", "/home/actions"]], "nor anything to finish to");
+
+    await router.push("/home/actions/new");
+    assert.equal(result.canGoUp.value, true);
+    assert.equal(result.upTarget.value, "/home/actions");
+    await result.up();
+    assert.equal(router.currentRoute.value.fullPath, "/home/actions");
+
+    await router.push("/home/actions/new");
+    await result.finish();
+    await router.push("/home/actions/new");
+    await result.finish("/home/jobs/7");
+    assert.deepEqual(navigations.slice(1), [
+      ["push", "/home/actions/new"],
+      ["push", "/home/actions"],
+      ["push", "/home/actions/new"],
+      ["replace", "/home/actions"],
+      ["push", "/home/actions/new"],
+      ["replace", "/home/jobs/7"]
+    ]);
+    assert.equal(result.pageUnavailable(), false);
+  } finally {
+    app.unmount();
+  }
+});
+
+test("with the shell, Up's target is the trail's last page, and a parent pane beside the page hides Up", async () => {
+  const router = browserLikeRouter(pageRoutes);
+  const runtime = createShellNavigationRuntime({ router });
+  runtime.install();
+  runtime.attachShell();
+  const { app, result } = mountComposable(useShellNavigation, {
+    plugins: [router],
+    provide: [[SHELL_WEB_PLACEMENT_RUNTIME_KEY, homeSurface], [SHELL_NAVIGATION_RUNTIME_KEY, runtime]]
+  });
+  try {
+    await router.push("/home/jobs");
+    await router.push("/home/jobs/7");
+    await router.push("/home/actions/new");
+    assert.equal(result.upTarget.value, "/home/jobs/7", "the trail's page, not the declared parent");
+    assert.equal(result.canGoUp.value, true);
+
+    const releasePane = runtime.showParentPane();
+    assert.equal(result.canGoUp.value, false, "the parent shows beside the page");
+    releasePane();
+    assert.equal(result.canGoUp.value, true);
+
+    await result.up();
+    assert.equal(router.currentRoute.value.fullPath, "/home/jobs/7");
+    assert.equal(result.upTarget.value, "/home/jobs");
+  } finally {
+    app.unmount();
+    runtime.dispose();
+    delete globalThis.window;
+  }
+});
+
+const [ShellUpButton] = await importSfcs([new URL("../src/client/components/ShellUpButton.vue", import.meta.url).href]);
+
+// Mounts the Up button with Vuetify's components as stubs that keep their props, and finds the first node of a type.
+function mountUpButton(router, runtime) {
+  const { app, all } = mountWithStubs(() => h(ShellUpButton), {
+    stubs: ["VBtn", "VIcon", "VTooltip"],
+    plugins: [router],
+    provide: [[SHELL_WEB_PLACEMENT_RUNTIME_KEY, homeSurface], [SHELL_NAVIGATION_RUNTIME_KEY, runtime]]
+  });
+  const find = (type) => all().find((item) => item.type === type) || null;
+  return { app, find };
+}
+
+test("the Up button goes Up on an inner page, becomes the page's close (X) while one is claimed, and hides on a top-level page", async () => {
+  const router = browserLikeRouter(pageRoutes);
+  const runtime = createShellNavigationRuntime({ router });
+  runtime.install();
+  runtime.attachShell();
+  const navigations = [];
+  const push = router.push;
+  router.push = (to) => {
+    const navigation = push(to);
+    navigations.push(navigation);
+    return navigation;
+  };
+  await router.push("/home/actions");
+  const { app, find } = mountUpButton(router, runtime);
+  try {
+    assert.equal(find("VBtn"), null, "a top-level page has no Up arrow");
+
+    await router.push("/home/actions/new");
+    await nextTick();
+    const up = find("VBtn");
+    assert.deepEqual([up.props["aria-label"], up.props["data-action"], find("VIcon").props.icon], ["Back", "up", "$arrowBack"]);
+    assert.equal(find("VTooltip").props.text, "Back");
+    const before = navigations.length;
+    up.props.onClick();
+    assert.equal(navigations.length, before + 1, "Up navigates");
+    await navigations.at(-1);
+    assert.equal(router.currentRoute.value.fullPath, "/home/actions");
+
+    await router.push("/home/actions/new");
+    const closes = [];
+    const release = runtime.setPageClose({ label: () => "Cancel", close: () => closes.push("cancel") });
+    await nextTick();
+    const close = find("VBtn");
+    assert.deepEqual([close.props["aria-label"], close.props["data-action"], find("VIcon").props.icon], ["Cancel", "close", "$close"]);
+    const navigated = navigations.length;
+    close.props.onClick();
+    assert.deepEqual(closes, ["cancel"]);
+    assert.equal(navigations.length, navigated);
+    assert.equal(router.currentRoute.value.fullPath, "/home/actions/new", "the close, not Up, ran");
+    release();
+  } finally {
+    app.unmount();
+    runtime.dispose();
+    delete globalThis.window;
   }
 });

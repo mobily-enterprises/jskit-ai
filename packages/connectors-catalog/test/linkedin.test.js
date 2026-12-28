@@ -149,9 +149,12 @@ test("LinkedIn refreshes approved grants once under contention and does not expa
 
 test("LinkedIn rejects malformed or insufficient token responses before saving", async (t) => {
   const { service, state, start } = await fixture(t);
-  for (const update of [{ expires_in: 0 }, { expires_in: null }, { scope: ["openid", "profile"] }, { scope: "" }, { token_type: "mac" }, { token_type: null }, { access_token: "" }]) {
+  // LinkedIn's own grant checks refuse a bad lifetime or scope; the shared OAuth client refuses a non-bearer or empty token.
+  const invalid = "connector_response_invalid", failed = "connector_provider_failed";
+  for (const [update, code] of [[{ expires_in: 0 }, invalid], [{ expires_in: null }, invalid], [{ scope: ["openid", "profile"] }, invalid], [{ scope: "" }, invalid],
+    [{ token_type: "mac" }, failed], [{ token_type: null }, failed], [{ access_token: "" }, failed]]) {
     state.tokenOverrides = update;
-    await assert.rejects(service.completeAuthorization({ ...input, callbackUrl: (await start()).callbackUrl }));
+    await assert.rejects(service.completeAuthorization({ ...input, callbackUrl: (await start()).callbackUrl }), { code }, JSON.stringify(update));
     assert.equal((await service.status(input)).status, "disconnected");
   }
   for (const scope of ["openid", "profile", "email"]) {
@@ -198,7 +201,7 @@ test("LinkedIn respects host policy, registration identity and unavailable manag
   const { service, options, configuration, state, start } = await fixture(t);
   await service.completeAuthorization({ ...input, callbackUrl: (await start()).callbackUrl });
   const count = state.calls.length; state.deny = true;
-  await assert.rejects(service.invoke({ ...input, operation: "profile.read" })); assert.equal(state.calls.length, count); state.deny = false;
+  await assert.rejects(service.invoke({ ...input, operation: "profile.read" }), { message: "Host denied" }); assert.equal(state.calls.length, count); state.deny = false;
   const changed = structuredClone(configuration); changed.registrations.linkedin.clientId = "other-client";
   await assert.rejects(createConnectionService({ appEnv: "production", ...options, configuration: changed }).invoke({ ...input, operation: "profile.read" }), { code: "connector_reconnect_required" });
   changed.registrations.linkedin = { source: "managed", serviceUrlRef: "env:GATEWAY", serviceCredentialRef: "env:GATEWAY_KEY", assignmentRef: "shared" };
@@ -230,13 +233,13 @@ test("LinkedIn publishes text as the connected member and respects host policy w
   let count = f.state.calls.length;
   for (const bad of [{ ...post, author: "urn:li:person:foreign" }, { ...post, text: " " }, { ...post, visibility: "PRIVATE" }, { text: "missing audience" }])
     await assert.rejects(call(bad), { code: "connector_input_invalid" });
-  f.state.deny = true; await assert.rejects(call(post)); f.state.deny = false;
+  f.state.deny = true; await assert.rejects(call(post), { message: "Host denied" }); f.state.deny = false;
   assert.equal(f.state.calls.length, count);
   f.state.response = { sub: "bad/person" }; await assert.rejects(call(post), { code: "connector_response_invalid" });
   assert.equal(f.state.calls.length, count + 1); f.state.response = { sub: "member-1" };
-  for (const status of [403, 429, 500]) {
+  for (const [status, code] of [[403, "connector_permission_denied"], [429, "connector_rate_limited"], [500, "connector_provider_failed"]]) {
     f.state.publishStatus = status; count = f.state.calls.length;
-    await assert.rejects(call(post)); assert.equal(f.state.calls.length, count + 2);
+    await assert.rejects(call(post), { code }); assert.equal(f.state.calls.length, count + 2);
   }
   f.state.publishStatus = 201; f.state.postId = "";
   await assert.rejects(call(post), { code: "connector_response_invalid" });

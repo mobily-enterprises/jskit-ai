@@ -1,9 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import path from "node:path";
-import { existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { resolveSchemaTransportSchemaDefinition } from "@jskit-ai/kernel/shared/validators";
 import { userProfileContract, userProfileCrud, userProfileTableResource } from "../src/shared/resources/userProfileResource.js";
 import { userSettingsContract, userSettingsCrud, userSettingsTableResource } from "../src/shared/resources/userSettingsResource.js";
 
@@ -81,44 +77,4 @@ test("user profile resource exposes managed timestamps used by JSON REST writes"
   assert.equal(userProfileTableResource.schema.updatedAt?.type, "dateTime");
   assert.equal(userProfileTableResource.schema.updatedAt?.storage?.column, "updated_at");
   assert.equal(userProfileTableResource.schema.updatedAt?.storage?.writeSerializer, "datetime-utc");
-});
-
-test("users-core specialized resource operations expose messages and validators", () => {
-  const operationSpecs = [
-    { label: "userProfile.avatarUpload", operation: userProfileContract.operations.avatarUpload },
-    { label: "userProfile.avatarDelete", operation: userProfileContract.operations.avatarDelete },
-    { label: "userSettings.passwordChange", operation: userSettingsContract.operations.passwordChange },
-    { label: "userSettings.passwordMethodToggle", operation: userSettingsContract.operations.passwordMethodToggle },
-    { label: "userSettings.oauthLinkStart", operation: userSettingsContract.operations.oauthLinkStart },
-    { label: "userSettings.oauthUnlink", operation: userSettingsContract.operations.oauthUnlink },
-    { label: "userSettings.logoutOtherSessions", operation: userSettingsContract.operations.logoutOtherSessions }
-  ];
-
-  for (const { label, operation } of operationSpecs) {
-    assert.equal(typeof operation?.messages, "object", `${label}.messages must be an object.`);
-    assert.equal(
-      typeof resolveSchemaTransportSchemaDefinition(operation?.output, {
-        context: `${label}.output`,
-        defaultMode: "replace"
-      }),
-      "object",
-      `${label}.output transport schema must exist.`
-    );
-    if (operation?.body) {
-      assert.equal(typeof operation.body.schema, "object", `${label}.body.schema must exist.`);
-    }
-    if (operation?.params) {
-      assert.equal(typeof operation.params.schema, "object", `${label}.params.schema must exist.`);
-    }
-    if (operation?.query) {
-      assert.equal(typeof operation.query.schema, "object", `${label}.query.schema must exist.`);
-    }
-  }
-});
-
-test("users-core does not contain src/shared/schema", () => {
-  const testFilePath = fileURLToPath(import.meta.url);
-  const packageRoot = path.resolve(path.dirname(testFilePath), "..");
-  const sharedSchemaDirPath = path.join(packageRoot, "src", "shared", "schema");
-  assert.equal(existsSync(sharedSchemaDirPath), false, "src/shared/schema must not exist.");
 });

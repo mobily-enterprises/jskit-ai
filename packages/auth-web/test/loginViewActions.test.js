@@ -180,7 +180,16 @@ test("useLoginViewActions preserves the intended destination when starting OAuth
   });
 });
 
-test("a provider sign-in started while the app has no account carries the setup code entered, and keeps it nowhere else", async () => {
+test("a provider sign-in started while the app has no account carries the setup code entered, and keeps it nowhere else", async (t) => {
+  const storage = memorySessionStorage();
+  // Every value the tab's storage is given, so a write the second sign-in replaced is read too.
+  const written = [];
+  const setItem = storage.setItem;
+  storage.setItem = (key, value) => {
+    written.push([key, String(value)]);
+    setItem(key, value);
+  };
+  openPage(t, "https://example.com/auth/login", storage);
   const state = createMinimalLoginViewState("/home");
   state.setupCode.value = "  abcd-efgh  ";
   const opened = [];
@@ -196,7 +205,9 @@ test("a provider sign-in started while the app has no account carries the setup 
   await actions.startOAuthSignIn("google");
   const expectedPath = buildAuthOauthStartPath("google");
   assert.deepEqual(opened, [`${expectedPath}?returnTo=%2Fhome&setupCode=abcd-efgh`, `${expectedPath}?returnTo=%2Fhome`]);
-  assert.ok(!JSON.stringify(globalThis.sessionStorage ? { ...globalThis.sessionStorage } : {}).includes("abcd-efgh"), "not in the tab's storage");
+  // The tab's storage keeps the way back, and never the code.
+  assert.deepEqual(written.map(([key]) => key), ["jskit.auth-web.oauth-start", "jskit.auth-web.oauth-start"]);
+  assert.ok(!written.some(([, value]) => value.includes("abcd-efgh")), "not in the tab's storage");
 });
 
 async function runPasswordLoginWithPostLoginSession(sessionPayload) {
@@ -669,6 +680,56 @@ test("a failed Sign in with Apple leaves no name or email of the person in the a
 
   await actions.initializeOnMounted();
 
-  assert.notEqual(state.errorMessage.value, "");
+  assert.equal(state.errorMessage.value, "Sign-in with Apple failed.");
   assert.equal(globalThis.window.location.href, "https://example.com/auth/login");
+});
+
+test("a launch client with the phone's own sheet signs in there and opens no browser page; a failed sheet says why", async (t) => {
+  const destinations = openPage(t, "https://example.com/auth/login", memorySessionStorage());
+  let signedIn = false;
+  t.mock.method(globalThis, "fetch", async (url) => {
+    assert.equal(url, "/api/session");
+    return createJsonResponse({ authenticated: signedIn, csrfToken: "csrf-a" });
+  });
+  const opened = [];
+  const sheets = [];
+  let sheet = async () => {
+    signedIn = true;
+    return true;
+  };
+  const oauthLaunchClient = {
+    async open({ url }) { opened.push(url); },
+    async signInNatively(provider) {
+      sheets.push(provider);
+      return sheet();
+    }
+  };
+  const state = createMinimalLoginViewState("/w/acme");
+  const actions = useLoginViewActions({
+    state,
+    validation: {},
+    queryClient: { fetchQuery: ({ queryFn }) => queryFn() },
+    errorRuntime: { report() {} },
+    oauthLaunchClient
+  });
+
+  await actions.startOAuthSignIn("apple");
+  assert.deepEqual(sheets, ["apple"]);
+  assert.deepEqual(destinations, ["/w/acme"]);
+  assert.deepEqual(opened, []);
+  assert.equal(state.errorMessage.value, "");
+
+  sheet = async () => {
+    throw new Error("The Apple sheet was closed.");
+  };
+  await actions.startOAuthSignIn("apple");
+  assert.equal(state.errorMessage.value, "The Apple sheet was closed.");
+  assert.deepEqual(destinations, ["/w/acme"]);
+  assert.deepEqual(opened, []);
+
+  // A sheet that does not offer this provider leaves the sign-in to the browser.
+  state.errorMessage.value = "";
+  sheet = async () => false;
+  await actions.startOAuthSignIn("google");
+  assert.deepEqual(opened, [`${buildAuthOauthStartPath("google")}?returnTo=%2Fw%2Facme`]);
 });

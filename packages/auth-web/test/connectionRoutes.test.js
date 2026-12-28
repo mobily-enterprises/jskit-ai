@@ -65,7 +65,7 @@ test("a signed-in browser asks for a stream's ticket and a signed link, and each
   const frame = await app.inject({ method: "GET", url: frameLink });
   assert.equal(frame.statusCode, 303, frame.body);
   assert.equal(frame.headers.location, "/reports/7");
-  assert.ok(frame.cookies.length >= 2);
+  assert.deepEqual(frame.cookies.map(({ name }) => name).sort(), ["jskit_local_access_token", "jskit_local_refresh_token"]);
   for (const cookie of frame.cookies) {
     assert.deepEqual([cookie.sameSite, cookie.secure, cookie.partitioned], ["None", true, true], cookie.name);
   }

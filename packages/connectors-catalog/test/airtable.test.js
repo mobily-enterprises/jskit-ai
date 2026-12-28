@@ -5,6 +5,7 @@ import { createConnectionService } from "../../connectors-core/src/server/index.
 import { createFileConnectionStore, createCredentialProtection } from "../../connectors-core/src/server/fileStorage.js";
 import { airtableProvider } from "../src/server/airtable.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { refusedFor } from "./support/refusals.js";
 
 const context = { applicationId: "records-app", subjectId: "workspace" };
 const baseId = "appFixture";
@@ -79,28 +80,28 @@ test("Airtable discovers schema, changes tables/fields and completes a paged rec
   assert.equal(requests.at(-1).init.method, "DELETE");
   assert.equal(new Headers(requests.at(-1).init.headers).get("authorization"), "Bearer fixture-token");
   const before = requests.length;
-  for (const input of [{ baseId: "../keys", tableId, fields: { Name: "bad" } },
-    { baseId, tableId: "..", fields: { Name: "bad" } }, { baseId, tableId, fields: {} },
-    { baseId, tableId, fields: [] }]) await assert.rejects(invoke("records.create", input));
-  await assert.rejects(invoke("records.list", { baseId, tableId, pageSize: 101 }));
-  await assert.rejects(invoke("bases.create", { name: "Empty", workspaceId: "wspFixture", tables: [] }));
+  for (const [input, fields] of [[{ baseId: "../keys", tableId, fields: { Name: "bad" } }, ["baseId"]],
+    [{ baseId, tableId: "..", fields: { Name: "bad" } }, ["tableId"]], [{ baseId, tableId, fields: {} }, ["fields"]],
+    [{ baseId, tableId, fields: [] }, ["fields"]]]) await assert.rejects(invoke("records.create", input), refusedFor(fields));
+  await assert.rejects(invoke("records.list", { baseId, tableId, pageSize: 101 }), refusedFor(["pageSize"]));
+  await assert.rejects(invoke("bases.create", { name: "Empty", workspaceId: "wspFixture", tables: [] }), refusedFor(["tables"]));
   await assert.rejects(invoke("tables.create", { baseId, name: "Duplicates", fields: [
     { name: "Name", type: "singleLineText" }, { name: "name", type: "singleLineText" }
-  ] }));
+  ] }), refusedFor(["fields"]));
   deny = true;
-  await assert.rejects(invoke("records.delete", { baseId, tableId, recordId }));
+  await assert.rejects(invoke("records.delete", { baseId, tableId, recordId }), { message: "forbidden" });
   deny = false;
   await assert.rejects(service.invoke({ context: { ...context, applicationId: "other" }, integrationId: "data",
-    operation: "records.delete", input: { baseId, tableId, recordId } }));
+    operation: "records.delete", input: { baseId, tableId, recordId } }), { code: "connector_reconnect_required" });
   assert.equal(requests.length, before);
-  for (const errorStatus of [403, 422, 429]) {
+  for (const [errorStatus, code] of [[403, "connector_permission_denied"], [422, "connector_provider_failed"], [429, "connector_rate_limited"]]) {
     status = errorStatus;
-    await assert.rejects(invoke("records.create", { baseId, tableId, fields: { Name: "Task" } }));
+    await assert.rejects(invoke("records.create", { baseId, tableId, fields: { Name: "Task" } }), { code });
   }
   status = 200;
   fail = true;
   const beforeFailure = requests.length;
-  await assert.rejects(invoke("records.create", { baseId, tableId, fields: { Name: "Task" } }));
+  await assert.rejects(invoke("records.create", { baseId, tableId, fields: { Name: "Task" } }), { code: "connector_provider_failed" });
   assert.equal(requests.length, beforeFailure + 1);
   fail = false;
   malformed = true;
@@ -118,7 +119,7 @@ test("Airtable discovers schema, changes tables/fields and completes a paged rec
   await service.disconnect({ context, integrationId: "data" });
   const afterDisconnect = requests.length;
   assert.equal((await service.status({ context, integrationId: "data" })).status, "disconnected");
-  await assert.rejects(invoke("records.list", { baseId, tableId }));
+  await assert.rejects(invoke("records.list", { baseId, tableId }), { code: "connector_reconnect_required" });
   assert.equal(requests.length, afterDisconnect);
   await service.connectApiKey({ context, integrationId: "data" });
   assert.equal((await service.status({ context, integrationId: "data" })).status, "connected");

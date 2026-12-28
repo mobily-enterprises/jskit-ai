@@ -59,7 +59,9 @@ test("an app's vue-i18n translates JSKIT texts and server codes in the active lo
     }
   });
   setJskitI18n(i18n);
-  const { t, errorMessage, fieldErrorMessages, formatNumber } = useJskitText();
+  const { t, errorMessage, fieldErrorMessages, formatNumber, formatDate, formatTime, formatDateTime } = useJskitText();
+  const when = "2026-10-28T15:05:00Z";
+  const utc = { timeZone: "UTC" };
 
   assert.equal(t("jskit.auth.password.tooShort", { min: 8 }), "Usa almeno 8 caratteri.");
   assert.equal(t("jskit.auth.login.title"), "Log in", "missing translations fall back to English, the app's first");
@@ -77,10 +79,20 @@ test("an app's vue-i18n translates JSKIT texts and server codes in the active lo
     fieldErrorCodes: { password: { code: "auth.password.tooShort", params: { min: 8 } } }
   }), { password: "Usa almeno 8 caratteri." });
   assert.equal(formatNumber(12345.5), "12.345,5");
+  assert.equal(formatDate(when, utc), "28/10/2026");
+  assert.equal(formatTime(when, utc), new Date(when).toLocaleTimeString("it", utc));
+  assert.equal(formatDateTime(when, utc), new Date(when).toLocaleString("it", utc));
+  assert.equal(formatDate("not a date"), "");
+  assert.equal(formatTime("not a date"), "");
+  assert.equal(formatDateTime("not a date"), "");
 
   i18n.global.locale.value = "en";
   assert.equal(t("jskit.auth.password.tooShort", { min: 8 }), "Use at least 8 characters.");
   assert.equal(formatNumber(12345.5), "12,345.5");
+  assert.equal(formatDate(when, utc), "10/28/2026");
+  assert.equal(formatTime(when, utc), new Date(when).toLocaleTimeString("en", utc));
+  assert.equal(formatDateTime(when, utc), new Date(when).toLocaleString("en", utc));
+  assert.notEqual(formatTime(when, utc), new Date(when).toLocaleTimeString("it", utc));
 });
 
 test("JSKIT rejects a legacy-mode vue-i18n instance", () => {

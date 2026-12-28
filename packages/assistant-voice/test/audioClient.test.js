@@ -113,108 +113,60 @@ test("PCM playback conversion preserves signed 16-bit amplitude", () => {
   ], [-32_768, 0, 32_767]);
 });
 
-test("microphone capture uses native 16 kHz processing and flushes its final PCM before closing", async () => {
-  const originalAudioWorkletNode = Object.getOwnPropertyDescriptor(globalThis, "AudioWorkletNode");
-  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
-  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
-  let contextOptions = null;
-  let mediaConstraints = null;
+/** Installs the page globals a capture test replaces, restored when the test ends. */
+function installCaptureGlobals(t, values) {
+  const original = Object.keys(values).map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
+  t.after(() => {
+    for (const [name, descriptor] of original) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else delete globalThis[name];
+    }
+  });
+  for (const [name, value] of Object.entries(values)) {
+    Object.defineProperty(globalThis, name, { configurable: true, value });
+  }
+}
+
+test("microphone capture refuses a page without audio processing before asking for the microphone", async t => {
+  let microphoneRequested = false;
+  installCaptureGlobals(t, {
+    window: {},
+    navigator: { mediaDevices: { async getUserMedia() { microphoneRequested = true; return { getTracks: () => [] }; } } }
+  });
+  await assert.rejects(createMicrophoneCapture(), {
+    message: "This browser does not support microphone audio processing.",
+    messageCode: "assistant.voice.errors.microphoneUnsupported"
+  });
+  assert.equal(microphoneRequested, false);
+});
+
+test("microphone capture refuses a context at another sample rate and releases the microphone and context", async t => {
   let trackStopped = false;
   let contextClosed = false;
-  const pcmFrames = [];
-
-  const connectedNode = () => ({
-    connect() {},
-    disconnect() {}
-  });
-  class CapturingAudioContext {
-    constructor(options) {
-      contextOptions = options;
-      this.audioWorklet = { async addModule() {} };
-      this.destination = {};
-      this.sampleRate = options.sampleRate;
+  class OtherRateAudioContext {
+    constructor() {
+      this.sampleRate = 48_000;
       this.state = "suspended";
+    }
+
+    async resume() {
+      this.state = "running";
     }
 
     async close() {
       contextClosed = true;
       this.state = "closed";
     }
-
-    createGain() {
-      return { ...connectedNode(), gain: { value: 1 } };
-    }
-
-    createMediaStreamSource() {
-      return connectedNode();
-    }
-
-    async resume() {
-      this.state = "running";
-    }
   }
-  class CapturingAudioWorkletNode {
-    constructor() {
-      this.port = {
-        onmessage: null,
-        postMessage: () => {
-          globalThis.setTimeout(() => {
-            this.port.onmessage?.({ data: new Float32Array([-1, 1]) });
-            this.port.onmessage?.({ data: { type: "flushed" } });
-          }, 5);
-        }
-      };
-    }
-
-    connect() {}
-    disconnect() {}
-  }
-  Object.defineProperty(globalThis, "AudioWorkletNode", {
-    configurable: true,
-    value: CapturingAudioWorkletNode
+  installCaptureGlobals(t, {
+    window: { AudioContext: OtherRateAudioContext },
+    navigator: { mediaDevices: { async getUserMedia() {
+      return { getTracks: () => [{ stop: () => { trackStopped = true; } }] };
+    } } }
   });
-  Object.defineProperty(globalThis, "navigator", {
-    configurable: true,
-    value: {
-      mediaDevices: {
-        async getUserMedia(constraints) {
-          mediaConstraints = constraints;
-          return {
-            getTracks() {
-              return [{ stop: () => { trackStopped = true; } }];
-            }
-          };
-        }
-      }
-    }
+  await assert.rejects(createMicrophoneCapture(), {
+    message: "This browser could not capture 16000 Hz microphone audio."
   });
-  Object.defineProperty(globalThis, "window", {
-    configurable: true,
-    value: { AudioContext: CapturingAudioContext }
-  });
-
-  try {
-    const capture = await createMicrophoneCapture({ onPcm: (frame) => pcmFrames.push(frame) });
-    const closing = capture.close();
-    assert.equal(trackStopped, false);
-    await closing;
-  } finally {
-    for (const [name, descriptor] of [
-      ["AudioWorkletNode", originalAudioWorkletNode],
-      ["navigator", originalNavigator],
-      ["window", originalWindow]
-    ]) {
-      if (descriptor) {
-        Object.defineProperty(globalThis, name, descriptor);
-      } else {
-        delete globalThis[name];
-      }
-    }
-  }
-  assert.deepEqual(contextOptions, { latencyHint: "interactive", sampleRate: 16_000 });
-  assert.equal(mediaConstraints.audio.sampleRate.ideal, 16_000);
-  assert.equal(new DataView(pcmFrames[0]).getInt16(0, true), -32_768);
-  assert.equal(new DataView(pcmFrames[0]).getInt16(2, true), 32_767);
   assert.equal(trackStopped, true);
   assert.equal(contextClosed, true);
 });
@@ -344,8 +296,12 @@ for (const pause of ["finish", "mute", "resume"]) {
     let Processor;
     let processor;
     let clientPort;
+    let contextOptions = null;
+    let mediaConstraints = null;
+    let contextClosed = false;
     class NativeWorkletContext {
       constructor(options) {
+        contextOptions = options;
         this.sampleRate = options.sampleRate;
         this.destination = {};
         this.audioWorklet = { async addModule(url) {
@@ -360,13 +316,13 @@ for (const pause of ["finish", "mute", "resume"]) {
         } };
       }
       async resume() {}
-      async close() {}
+      async close() { contextClosed = true; }
       createMediaStreamSource() { return node(); }
       createGain() { return { ...node(), gain: { value: 1 } }; }
     }
     Object.defineProperty(globalThis, "window", { configurable: true, value: { AudioContext: NativeWorkletContext } });
     Object.defineProperty(globalThis, "navigator", { configurable: true, value: { mediaDevices: {
-      async getUserMedia() { return { getTracks: () => [track] }; }
+      async getUserMedia(constraints) { mediaConstraints = constraints; return { getTracks: () => [track] }; }
     } } });
     Object.defineProperty(globalThis, "AudioWorkletNode", { configurable: true, value: class {
       constructor() {
@@ -377,6 +333,8 @@ for (const pause of ["finish", "mute", "resume"]) {
       disconnect() {}
     } });
     const capture = await createMicrophoneCapture({ onPcm(frame) { pcm.push([...new Int16Array(frame)]); } });
+    assert.deepEqual(contextOptions, { latencyHint: "interactive", sampleRate: 16_000 });
+    assert.deepEqual(mediaConstraints.audio.sampleRate, { ideal: 16_000 });
     processor.process([[new Float32Array([-1, 1])]]);
     capture.setMuted(true, { preserveBuffered: pause !== "mute" });
     assert.equal(track.enabled, false, "Pause stops new input before waiting for a final flush");
@@ -391,6 +349,7 @@ for (const pause of ["finish", "mute", "resume"]) {
     assert.deepEqual(pcm, pause === "finish" ? [[-32768, 32767]] : pause === "resume" ? [[-32768, 32767, -16384, 16383]] : [],
       "Pause retains its tail through finalization or resume, ordinary Mute drops it, and paused sound is excluded");
     assert.equal(track.stopped, true);
+    assert.equal(contextClosed, true);
     await capture.close();
     assert.equal(pcm.length, pause === "mute" ? 0 : 1, "repeated close cannot repeat the tail");
   });

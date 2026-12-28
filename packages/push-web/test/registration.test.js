@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import test from "node:test";
 import { createNativePushDevice, createWebPushDevice } from "../src/client/native/pushDevice.js";
 import { routeNotificationTaps } from "../src/client/notificationRouting.js";
@@ -182,4 +183,142 @@ test("enable takes the app's own label for the device, and isCurrent tells which
   assert.equal(await registration.isCurrent({ kind: "apns", tokenHash: hash("apns", "apns-token") }), true);
   assert.equal(await registration.isCurrent({ kind: "apns", tokenHash: hash("apns", "another") }), false);
   assert.equal(await registration.isCurrent({ kind: "fcm", tokenHash: hash("fcm", "apns-token") }), false);
+});
+
+test("disable forgets this device on the server, then drops its subscription; with no device it sends nothing", async () => {
+  const plugin = fakePushNotifications({ state: "granted" });
+  const device = createNativePushDevice({ plugin, platform: "ios", settings: SETTINGS, storage: memoryStorage() });
+  const sent = [];
+  const registration = createPushRegistration({
+    device,
+    label: "",
+    request: async (path, options) => {
+      sent.push([options.method, path, options.body, [...plugin.calls]]);
+      return path === "/api/push" ? { publicKey: "" } : { ok: true };
+    }
+  });
+  await registration.enable();
+  sent.length = 0;
+  await registration.disable();
+  assert.deepEqual(sent, [["POST", "/api/push/devices/forget", { kind: "apns", token: "apns-token" }, ["register"]]],
+    "the server forgets it before the device unregisters");
+  assert.equal(plugin.calls.at(-1), "unregister");
+  assert.equal(await device.current(), null);
+
+  await registration.disable();
+  assert.deepEqual(sent.length, 1, "a device with nothing registered sends nothing");
+  assert.equal(plugin.calls.filter((call) => call === "unregister").length, 2, "and still drops whatever the device holds");
+});
+
+test("a tap handler that throws is logged, and the handlers after it still get the tap", async () => {
+  const plugin = fakePushNotifications();
+  const device = createNativePushDevice({ plugin, platform: "android", settings: SETTINGS, storage: memoryStorage() });
+  const warnings = [];
+  const taps = [];
+  const handlers = new Set([() => { throw new Error("The chat screen is gone."); }, (tap) => taps.push(tap.url)]);
+  const stop = routeNotificationTaps({ device, router: { push() {} }, handlers, logger: { warn: (...args) => warnings.push(args) } });
+  await Promise.resolve();
+  plugin.listeners.get("pushNotificationActionPerformed").forEach((listener) => listener({ actionId: "tap", notification: { data: { url: "/chats/7" } } }));
+  assert.deepEqual(taps, ["/chats/7"]);
+  assert.deepEqual(warnings, [[{ error: "The chat screen is gone." }, "A notification tap handler failed."]]);
+  stop();
+});
+
+test("the browser device refuses without the server's key, and when the person denies permission, before registering", async () => {
+  const registered = [];
+  const navigator = { serviceWorker: { register: async (path) => { registered.push(path); }, addEventListener() {}, removeEventListener() {}, startMessages() {} } };
+  globalThis.PushManager ??= class {};
+  let asked = 0;
+  const device = (answer) => createWebPushDevice({ navigator, notification: { permission: "default", requestPermission: async () => { asked += 1; return answer; } }, storage: memoryStorage(), serviceWorker: "/jskit-sw.js" });
+  await assert.rejects(device("granted").subscribe(""), { messageCode: "push.device.unavailable" });
+  assert.equal(asked, 0, "no permission is asked without a key");
+  await assert.rejects(device("denied").subscribe("AQID"), { messageCode: "push.device.permissionDenied" });
+  assert.equal(asked, 1);
+  assert.deepEqual(registered, [], "no worker is registered for a refusal");
+});
+
+test("inside an app, a registration error or no answer in 10 seconds is a registration failure, and the listeners go", async (t) => {
+  const failing = fakePushNotifications({ state: "granted" });
+  failing.register = async () => {
+    failing.calls.push("register");
+    queueMicrotask(() => failing.listeners.get("registrationError")?.forEach((listener) => listener({ error: "APNs refused" })));
+  };
+  const refused = createNativePushDevice({ plugin: failing, platform: "ios", settings: SETTINGS, storage: memoryStorage() });
+  await assert.rejects(refused.subscribe(""), { messageCode: "push.device.registrationFailed" });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual([failing.listeners.get("registration").size, failing.listeners.get("registrationError").size], [0, 0]);
+  assert.equal(await refused.current(), null, "nothing is remembered");
+
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const silent = fakePushNotifications({ state: "granted" });
+  silent.register = async () => { silent.calls.push("register"); };
+  const waiting = createNativePushDevice({ plugin: silent, platform: "android", settings: SETTINGS, storage: memoryStorage() });
+  const subscribing = waiting.subscribe("");
+  while (!silent.calls.includes("register")) await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(9_999);
+  let settled = false;
+  subscribing.catch(() => {}).finally(() => { settled = true; });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled, false, "still waiting just under 10 seconds");
+  t.mock.timers.tick(1);
+  await assert.rejects(subscribing, { messageCode: "push.device.registrationFailed" });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual([silent.listeners.get("registration").size, silent.listeners.get("registrationError").size], [0, 0]);
+});
+
+// PushClientProvider as the app loads it, with the app's HTTP client and sign-out steps as stand-ins: the real ones bring
+// in the whole http-web and auth-web clients, their screens included, which Node cannot load.
+const PROVIDER = new URL("../src/client/PushClientProvider.js", import.meta.url).href;
+const PROVIDER_STUBS = Object.freeze({
+  "@jskit-ai/http-web/client": "export const getHttpWebClient = () => globalThis.__pushClientTest.http;",
+  "@jskit-ai/auth-web/client/runtime/useSignOut": "export const addSignOutStep = () => () => {};"
+});
+async function importPushClientProvider() {
+  const hooks = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (context.parentURL === PROVIDER && Object.hasOwn(PROVIDER_STUBS, specifier)) {
+        return { url: `data:text/javascript,${encodeURIComponent(PROVIDER_STUBS[specifier])}`, shortCircuit: true };
+      }
+      return nextResolve(specifier, context);
+    }
+  });
+  try {
+    return await import(PROVIDER);
+  } finally {
+    hooks.deregister();
+  }
+}
+
+// The site's own service worker only: config.push.serviceWorker naming another site's worker, a protocol-relative
+// address, a query or a fragment is refused, and JSKIT's own is registered instead.
+test("the push client registers the configured service worker only when it is a path on the site itself", async (t) => {
+  const { createPushClient } = await importPushClientProvider();
+  const names = ["navigator", "Notification", "localStorage", "PushManager", "__JSKIT_CLIENT_APP_CONFIG__", "__pushClientTest"];
+  const saved = names.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
+  t.after(() => {
+    for (const [name, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else delete globalThis[name];
+    }
+  });
+  const registered = [];
+  const registration = { pushManager: { getSubscription: async () => null, subscribe: async () => ({ toJSON: () => ({ endpoint: "https://push.example/x", keys: { p256dh: "p", auth: "a" } }) }) } };
+  const set = (name, value) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+  set("navigator", { serviceWorker: { ready: Promise.resolve(registration), register: async (path) => { registered.push(path); return registration; }, addEventListener() {}, removeEventListener() {}, startMessages() {} } });
+  set("Notification", { permission: "granted", requestPermission: async () => "granted" });
+  set("localStorage", memoryStorage());
+  set("PushManager", class {});
+  set("__pushClientTest", { http: { request: async (path) => (path === "/api/push" ? { publicKey: "AQID" } : { ok: true }) } });
+
+  const registers = async (serviceWorker) => {
+    set("__JSKIT_CLIENT_APP_CONFIG__", { push: { serviceWorker } });
+    registered.length = 0;
+    await createPushClient({ mobile: null, router: { push() {} }, logger: { warn() {} } }).enable();
+    return registered[0];
+  };
+  assert.equal(await registers("/app-sw.js"), "/app-sw.js", "the app's own worker");
+  assert.equal(await registers("/workers/app-sw.js"), "/workers/app-sw.js");
+  for (const foreign of ["https://evil.example/sw.js", "//evil.example/sw.js", "/sw.js?from=evil", "/sw.js#x", "sw.js", "/sw.php", undefined]) {
+    assert.equal(await registers(foreign), "/jskit-sw.js", String(foreign));
+  }
 });

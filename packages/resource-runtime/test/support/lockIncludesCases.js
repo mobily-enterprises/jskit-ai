@@ -33,17 +33,19 @@ const slotResource = defineTableResource({
   name: "slots",
   tableName: "slots",
   ownership: "workspace",
+  defaultExclude: ["note"],
   searchSchema: { codes: { type: "array", actualField: "code", filterOperator: "in" } },
   schema: {
     workspaceId: { type: "id", nullable: true, storage: { column: "workspace_id" } },
     batchId: { type: "id", nullable: true, belongsTo: "batches", as: "batch", storage: { column: "batch_id" } },
-    code: { type: "string", required: true }
+    code: { type: "string", required: true },
+    note: { type: "string", nullable: true }
   }
 });
 
 /**
  * Yard North; workspace 1's batches 1 (drying, at North) and 2 (archived, which only background work sees); its slots
- * A (batch 1), B (batch 2), C (batch 1) and D (no batch).
+ * A (batch 1), B (batch 2), C (batch 1) and D (no batch), each with a note reads leave out by default.
  */
 async function slotsAndBatches(knex) {
   await knex.schema.createTable("yards", (table) => {
@@ -63,6 +65,7 @@ async function slotsAndBatches(knex) {
     table.integer("workspace_id").nullable();
     table.integer("batch_id").nullable();
     table.string("code").notNullable();
+    table.string("note").nullable();
     table.index(["workspace_id", "code"]);
   });
   await knex("yards").insert({ name: "North" });
@@ -71,10 +74,10 @@ async function slotsAndBatches(knex) {
     { workspace_id: 1, yard_id: null, stage: "done", archived: true }
   ]);
   await knex("slots").insert([
-    { workspace_id: 1, batch_id: 1, code: "A" },
-    { workspace_id: 1, batch_id: 2, code: "B" },
-    { workspace_id: 1, batch_id: 1, code: "C" },
-    { workspace_id: 1, batch_id: null, code: "D" }
+    { workspace_id: 1, batch_id: 1, code: "A", note: "by the door" },
+    { workspace_id: 1, batch_id: 2, code: "B", note: "by the door" },
+    { workspace_id: 1, batch_id: 1, code: "C", note: "by the door" },
+    { workspace_id: 1, batch_id: null, code: "D", note: "by the door" }
   ]);
   const runtime = await createTestResourceRuntime({ knex });
   const { yards, batches, slots } = await runtime.own("drying.feature", [yardResource, {
@@ -106,6 +109,8 @@ function lockIncludesCases(connect) {
         const read = await slots.queryAll({ filters: { id: ids }, include }, request);
         const { result: locked, queries } = await countQueries(knex, () => slots.withTransaction(request, (tx) => slots.lockMany(ids, { ...tx, include })));
         assert.deepEqual(locked, read, JSON.stringify(include));
+        // The field reads leave out by default stays out of the lock's rows too.
+        assert.equal(locked.some((slot) => Object.hasOwn(slot, "note")), false, JSON.stringify(include));
         // The lock, the links it holds, then the batches it names, locked through their own handle; with the yards
         // included, the batches' links too. The yards are read once: their lock, or the check that each batch's yard is
         // one the caller sees, as any read of a batch's yardId makes.
@@ -142,15 +147,19 @@ function lockIncludesCases(connect) {
       const knex = await connect(t, "da_li_refused");
       const { batches, slots } = await slotsAndBatches(knex);
       const request = { context: WORKSPACE_A };
-      const { count } = await countQueries(knex, () => batches.withTransaction(request, async (tx) => {
-        await assert.rejects(batches.lock("1", { ...tx, include: ["slots"] }),
-          /^TypeError: batches\.lock\(\) includes "slots", which is no belongs-to relationship of batches: a lock includes only the records its rows name/u);
+      const refused = (method) => new RegExp(`^TypeError: batches\\.${method}\\(\\) includes "slots", which is no belongs-to relationship of batches: a lock includes only the records its rows name`, "u");
+      const { queries } = await countQueries(knex, () => batches.withTransaction(request, async (tx) => {
+        await assert.rejects(batches.lock("1", { ...tx, include: ["slots"] }), refused("lock"));
+        await assert.rejects(batches.lockMany(["1"], { ...tx, include: ["slots"] }), refused("lockMany"));
+        await assert.rejects(batches.lockWhere({ id: ["1"] }, { ...tx, include: ["slots"] }), refused("lockWhere"));
+        await assert.rejects(batches.claim({ filters: { id: ["1"] } }, { ...tx, include: ["slots"] }), refused("claim"));
+        await assert.rejects(batches.claim({ filters: { id: ["1"] }, include: ["slots"] }, tx), refused("claim"));
         await assert.rejects(slots.lockMany(["1"], { ...tx, include: ["nothing"] }), /slots\.lockMany\(\) includes "nothing", which is no belongs-to relationship/u);
         await assert.rejects(slots.claim({ filters: { codes: ["A"] }, include: ["batch"] }, { ...tx, include: ["batch"] }),
           /slots\.claim\(\) takes include once: in its params or in its options, not both/u);
       }));
-      // The transaction's own BEGIN and COMMIT, where the database sends them; no read.
-      assert.ok(count <= 2, `statements: ${count}`);
+      // Only the transaction's own BEGIN and COMMIT, where the database sends them: no read.
+      assert.deepEqual(queries.filter((sql) => !/^(?:begin|start transaction|commit|rollback)\b/iu.test(sql.trim())), []);
     }]
   ];
 }

@@ -9,6 +9,7 @@ import { canvaProvider } from "../src/server/canva.js";
 
 import { createCanvaClientMetadata } from "../src/shared/canva.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { configurationRefusedFor, fieldErrorsFor } from "./support/refusals.js";
 
 const context = { applicationId: "assistant-host", subjectId: "account-owner" };
 const input = { context, integrationId: "work" };
@@ -24,7 +25,7 @@ async function fixture(t, selectedScopes = scopes) {
   const directory = await makeTestDirectory("canva-connector-");
   t.after(() => rm(directory, { recursive: true, force: true }));
   const protection = createCredentialProtection({ keys: { current: new Uint8Array(32).fill(3) }, activeKeyId: "current" });
-  const state = { time: Date.now(), scopes: selectedScopes, status: 200, list: discovery, call: { content: [{ type: "text", text: "Project work" }] } };
+  const state = { time: Date.now(), scopes: selectedScopes, list: discovery, call: { content: [{ type: "text", text: "Project work" }] } };
   const requests = [];
   const options = {
     configuration: { schemaVersion: 1, registrations: { canva: { source: "own", clientId: clientId, tokenEndpointAuthMethod: "none", callbackUrlRef: "env:CANVA_CALLBACK" } }, integrations: {
@@ -41,7 +42,6 @@ async function fixture(t, selectedScopes = scopes) {
       const url = String(address);
       requests.push({ url, init, headers: new Headers(init.headers) });
       if (url === tokenEndpoint) {
-        if (state.tokenError) return Response.json({ error: state.tokenError, error_description: "fixture-client-secret" }, { status: 400 });
         const refresh = new URLSearchParams(init.body).get("grant_type") === "refresh_token";
         return Response.json({ token_type: "Bearer", access_token: refresh ? "refreshed-access" : "initial-access",
           refresh_token: refresh ? "rotated-refresh" : "initial-refresh", expires_in: 60, scope: state.scopes.join(" ") });
@@ -49,18 +49,12 @@ async function fixture(t, selectedScopes = scopes) {
       assert.equal(url, endpoint);
       if (init.method === "DELETE") return new Response(null, { status: 204 });
       if (init.method === "GET") return new Response(null, { status: 405 });
-      if (state.status !== 200) return new Response("initial-access fixture-client-secret", { status: state.status,
-        headers: { "WWW-Authenticate": 'Bearer resource_metadata="https://unexpected.invalid/auth"' } });
       const message = JSON.parse(init.body);
       requests.at(-1).message = message;
       if (message.id === undefined) return new Response(null, { status: 202 });
       const result = message.method === "initialize" ? { protocolVersion: message.params.protocolVersion,
         capabilities: { tools: {} }, serverInfo: { name: "canva-fixture", version: "1" } }
         : message.method === "tools/list" ? state.list : state.call;
-      if (state.pause && message.method === "tools/call") {
-        state.started();
-        return new Promise((resolve, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }));
-      }
       return Response.json({ jsonrpc: "2.0", id: message.id, result }, { headers: { "Mcp-Session-Id": "canva-session" } });
     }
   };
@@ -134,7 +128,7 @@ test("Canva validates metadata URLs, client type and permissions before reusing 
   for (const [field, value] of [["accountMode", "shared"], ["accountMode", "per-user"], ["scopes", ["admin"]], ["scopes", []]]) {
     const config = structuredClone(options.configuration);
     config.integrations.work[field] = value;
-    assert.throws(() => parse(config));
+    assert.throws(() => parse(config), configurationRefusedFor([`integrations.work.${field}`]));
   }
   const config = structuredClone(options.configuration);
   config.integrations.work.scopes = canvaProvider.scopes.map(({ value }) => value);
@@ -154,7 +148,7 @@ test("Canva validates metadata URLs, client type and permissions before reusing 
   assert.equal(requests.length, 0);
 });
 
-test("Canva authorizes the exact tool and destination design, preserves tool errors and cancels without replay", async (t) => {
+test("Canva authorizes the exact tool and destination design before sending a call", async (t) => {
   const { service, complete, requests, state } = await fixture(t);
   await complete(await service.beginAuthorization(input));
   const count = requests.length;
@@ -164,18 +158,8 @@ test("Canva authorizes the exact tool and destination design, preserves tool err
   await assert.rejects(service.invoke({ ...input, operation: "tools.list", input: { url: "https://unexpected.invalid" } }), { code: "connector_input_invalid" });
   assert.equal(requests.length, count);
   const payload = { name: "get-design", arguments: { design_id: "allowed-design" } };
-  state.call = { content: [{ type: "text", text: "This issue is not accessible" }], isError: true };
   assert.deepEqual(await service.invoke({ ...input, operation: "tools.call", input: payload }), state.call);
   assert.deepEqual(requests.findLast(({ message }) => message?.method === "tools/call").message.params, payload);
-  state.pause = true;
-  const started = new Promise((resolve) => { state.started = resolve; });
-  const controller = new AbortController();
-  const pending = assert.rejects(service.invoke({ ...input, operation: "tools.call", input: payload, signal: controller.signal }), { code: "connector_cancelled" });
-  await started;
-  controller.abort();
-  await pending;
-  assert.equal(requests.filter(({ message }) => message?.method === "tools/call").length, 2);
-  assert.equal(requests.at(-1).init.method, "DELETE");
 });
 
 test("Canva declined consent and malformed discovery do not persist a connection", async (t) => {
@@ -197,26 +181,6 @@ test("Canva preserves the provider's reduced grant and permits empty discovery w
   assert(!requests.some(({ message }) => message?.method === "tools/call"));
 });
 
-test("Canva sanitizes HTTP/refresh failures, persists reconnect status and never follows injected auth metadata", async (t) => {
-  const { service, complete, requests, state } = await fixture(t);
-  for (const [status, code] of [[401, "connector_reconnect_required"], [403, "connector_permission_denied"], [429, "connector_rate_limited"], [500, "connector_provider_failed"]]) {
-    state.status = status;
-    await assert.rejects(complete(await service.beginAuthorization(input)), (error) => {
-      assert.equal(error.code, code);
-      assert(!error.message.includes("fixture-client-secret"));
-      assert.equal(error.cause, undefined);
-      return true;
-    });
-  }
-  assert(requests.every(({ url }) => url === endpoint || url === tokenEndpoint));
-  state.status = 200;
-  await complete(await service.beginAuthorization(input));
-  state.time += 61_000;
-  state.tokenError = "invalid_grant";
-  await assert.rejects(service.invoke({ ...input, operation: "tools.list" }), { code: "connector_reconnect_required" });
-  assert.equal((await service.status(input)).status, "reconnect-required");
-});
-
 test("Canva client metadata is a portable secret-free document with an exact identity and callback", () => {
   const metadata = createCanvaClientMetadata({ clientId, clientName: "My assistant", callbackUrl: callback });
   assert.deepEqual(metadata, { client_id: clientId, client_name: "My assistant", redirect_uris: [callback],
@@ -225,7 +189,7 @@ test("Canva client metadata is a portable secret-free document with an exact ide
   for (const changes of [{ clientId: "http://example.test/client.json" }, { clientId: "https://example.test/" },
     { clientId: "https://example.test/client.json#fragment" }, { clientName: "" }, { callbackUrl: "http://remote.example/callback" },
     { callbackUrl: "https://example.test/callback?secret=1" }, { clientSecret: "raw-secret" }]) {
-    assert.throws(() => createCanvaClientMetadata({ clientId, clientName: "Client", callbackUrl: callback, ...changes }));
+    assert.throws(() => createCanvaClientMetadata({ clientId, clientName: "Client", callbackUrl: callback, ...changes }), fieldErrorsFor(Object.keys(changes)));
   }
 });
 

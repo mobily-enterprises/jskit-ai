@@ -17,16 +17,6 @@ function contribution(id) {
   return contributions().find((entry) => entry.id === id) || null;
 }
 
-test("account settings load state exposes a local retry action", async () => {
-  const source = await readFile(
-    path.join(PACKAGE_DIR, "src", "client", "components", "AccountSettingsClientElement.vue"),
-    "utf8"
-  );
-
-  assert.match(source, /settingsLoadError/);
-  assert.match(source, /@click="runtime\.refreshSettings"/);
-});
-
 test("users-web home tools widget exposes the semantic home-cog outlet", async () => {
   const source = await readFile(
     path.join(PACKAGE_DIR, "src", "client", "components", "UsersHomeToolsWidget.vue"),
@@ -90,10 +80,8 @@ test("package-owned account settings host is placement-backed rather than scaffo
   );
 
   assert.match(source, /useAccountSettingsSections/);
-  // The app bar carries the title, and Done only where Up can't go back. accountSettings.browser.test.js shows Done for
-  // a returnTo on another origin; no fixture page lacks a parent, so the source guards that half. The list is headed by
-  // the account, with no line of copy above it.
-  assert.match(source, /const showsDone = computed\(\(\) => !canGoUp\.value \|\| !doneTarget\.value\.sameOrigin\);/u);
+  // The app bar carries the title; where Done shows is accountSettingsClientElement.test.js's. The list is headed by the
+  // account, with no line of copy above it.
   assert.match(source, /<AccountSettingsHeader\b/u);
   assert.doesNotMatch(source, /settings-panel__intro/);
   assert.match(source, /useShellPageTitle/);

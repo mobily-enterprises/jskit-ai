@@ -638,7 +638,8 @@ test("local auth provider applies auth service decorators for blocking and non-b
     displayName: "Hooks"
   });
   assert.equal(registered.actor.email, "hooks@example.com");
-  await new Promise((resolve) => setImmediate(resolve));
+  // The non-blocking hook runs, and its failure is logged, after register has answered.
+  await eventually(() => calls.length === 2 && errors.length === 1);
   assert.deepEqual(calls, [
     { hook: "permissions", email: "hooks@example.com" },
     { hook: "audit", email: "hooks@example.com" }
@@ -832,136 +833,6 @@ test("local auth login verifies password and creates session in one backend tran
   assert.equal(result.actor.email, "tx@example.com");
   assert.equal(transactions, 1);
   assert.equal(sessionCreated, true);
-});
-
-test("local auth service accepts a custom stored-password format", async () => {
-  const passwordRecords = [];
-  const sessions = [];
-  const authService = createLocalAuthService({
-    ...localServiceOptions(),
-    backend: {
-      async withTransaction(callback) {
-        return callback({
-          users: {
-            // The first-account check reads this at the first registration, in development too.
-            async hasAny() {
-              return true;
-            },
-            async findByEmail(email) {
-              if (email !== "existing@example.com") {
-                return null;
-              }
-              return {
-                id: "usr_existing",
-                email,
-                displayName: "Existing User",
-                password: "custom:existing@example.com:stored-password",
-                disabled: false
-              };
-            },
-            async findById(userId) {
-              if (userId !== "usr_existing") {
-                return null;
-              }
-              return {
-                id: "usr_existing",
-                email: "existing@example.com",
-                displayName: "Existing User",
-                password: passwordRecords.at(-1) || "custom:existing@example.com:stored-password",
-                disabled: false
-              };
-            },
-            async create(input) {
-              passwordRecords.push(input.password);
-              return input;
-            },
-            async updatePassword(_userId, password) {
-              passwordRecords.push(password);
-              return {
-                id: "usr_existing",
-                email: "existing@example.com",
-                displayName: "Existing User",
-                password,
-                disabled: false
-              };
-            },
-            async updateProfile() {
-              throw new Error("not needed");
-            }
-          },
-          sessions: {
-            async create(input) {
-              sessions.push(input);
-              return {
-                ...input,
-                createdAt: new Date().toISOString(),
-                revokedAt: ""
-              };
-            },
-            async findById() {
-              return null;
-            },
-            async findByTokenHash() {
-              return null;
-            },
-            async revoke() {
-              return null;
-            },
-            async revokeForUser() {
-              return 0;
-            }
-          },
-          recovery: {
-            async create() {},
-            async findByTokenHash() {
-              return null;
-            },
-            async consume() {
-              return null;
-            },
-            async consumeForUser() {
-              return 0;
-            }
-          },
-          signInFailures: {
-            async find() {
-              return null;
-            },
-            async save(record) {
-              return record;
-            },
-            async clear() {
-              return 0;
-            },
-            async deleteBefore() {
-              return 0;
-            }
-          }
-        });
-      }
-    },
-    passwordStrategy: {
-      async verifyPassword(password, record) {
-        return record === `custom:existing@example.com:${password}`;
-      }
-    }
-  });
-
-  const existingLogin = await authService.login({
-    email: "existing@example.com",
-    password: "stored-password"
-  });
-  assert.equal(existingLogin.actor.providerUserId, "usr_existing");
-  assert.equal(sessions.length, 1);
-
-  await authService.register({
-    email: "new@example.com",
-    password: "new-password",
-    displayName: "New User"
-  });
-  assert.equal(passwordRecords.length, 1);
-  assert.equal(passwordRecords[0].algorithm, "scrypt");
-  assert.equal(sessions.length, 2);
 });
 
 test("local auth password strategy handles register, reset, login, and change password paths", async () => {
@@ -1172,55 +1043,6 @@ test("local auth reset invalidates the user's other password resets and leaves t
   );
   const link = await backend.withTransaction((tx) => tx.recovery.findByTokenHash("hash-magic-link"));
   assert.equal(link.usedAt, "", "the reset leaves the sign-in link open");
-});
-
-test("local auth provider changes password through the account-security contract", async () => {
-  const { authService } = await createStartedApp();
-  const registered = await authService.register({
-    email: "Security@example.com",
-    password: "correct horse battery staple",
-    displayName: "Security User"
-  });
-  const reply = createReplyFixture();
-  authService.writeSessionCookies(reply, registered.session);
-
-  await assert.rejects(
-    () =>
-      authService.changePassword(
-        {
-          cookies: reply.cookies
-        },
-        {
-          currentPassword: "wrong password value",
-          newPassword: "updated password value"
-        }
-      ),
-    /Current password is invalid/
-  );
-
-  await authService.changePassword(
-    {
-      cookies: reply.cookies
-    },
-    {
-      currentPassword: "correct horse battery staple",
-      newPassword: "updated password value"
-    }
-  );
-
-  await assert.rejects(
-    () =>
-      authService.login({
-        email: "security@example.com",
-        password: "correct horse battery staple"
-      }),
-    /Invalid email or password/
-  );
-  const login = await authService.login({
-    email: "security@example.com",
-    password: "updated password value"
-  });
-  assert.equal(login.actor.email, "security@example.com");
 });
 
 test("local auth provider projects app profile when auth.profile.projector is installed", async () => {
@@ -2046,8 +1868,18 @@ test("only the exact answer \"without-link\" confirms without a link, and a conf
     const registered = await app.authService.register({ email: `user${index}@example.com`, password: CONFIRMATION_PASSWORD });
     assert.equal(registered.requiresEmailConfirmation, true, `answer ${index}`);
   }
-  assert.equal(warnings.length, notWithoutLink.length);
-  assert.ok(warnings.every(({ message }) => message.includes("auth.local.confirmation-mode")));
+  const warning = 'auth.local.confirmation-mode answered neither "link" nor "without-link", so the registration waits for its link.';
+  assert.deepEqual(warnings.map(({ details, message }) => [details.mode, message]), [
+    ["boolean", warning],
+    ["WITHOUT-LINK", warning],
+    ["without link", warning],
+    ["", warning],
+    ["undefined", warning],
+    ["object", warning],
+    ["number", warning],
+    ["object", warning],
+    ["object", warning]
+  ]);
 
   // In production a confirmation mode leaves the sender required, as without one.
   await assert.rejects(

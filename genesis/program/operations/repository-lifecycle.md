@@ -25,7 +25,12 @@ version heading while `## Unreleased` holds entries (entries a release left
 open). `npm run check:ci` also fails on a test-shaped file under `packages/`,
 `tooling/` or `scripts/` that neither `test:packages`, `test:sqlite`,
 `test:postgres` nor `test:browser` selects, unless the check's list of files left
-unselected on purpose names it with a reason. Releases run through the
+unselected on purpose names it with a reason. `npm run test:packages` runs every
+package's test files as one pool; given files, it runs only those, `--list`
+prints the files it would run, and node's `--test-reporter` and
+`--test-reporter-destination` pairs hand every file's tests to those reporters,
+with the run's counts once (a check reads which tests ran from its JUnit
+report). Releases run through the
 published `@jskit-ai/release` tool, explained in `release.md`; the root
 `package.json` `jskitRelease` field declares JSKIT's regeneration step and
 nested pattern/example manifests for it.

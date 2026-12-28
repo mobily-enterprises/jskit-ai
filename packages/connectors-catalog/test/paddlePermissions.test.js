@@ -82,8 +82,8 @@ test("Paddle product and recurring-price writes validate inputs and do not retry
   const price = { product_id: productId, description: "Monthly subscription", unit_price: { amount: "1200", currency_code: "USD" }, billing_cycle: { interval: "month", frequency: 1 } };
   await runtime.invoke({ ...input, operation: "prices.create", input: price });
   assert.deepEqual(writes, [{ path: "/products", body: product }, { path: "/prices", body: price }]);
-  await assert.rejects(runtime.invoke({ ...input, operation: "prices.create", input: { ...price, unit_price: { amount: "12.50", currency_code: "USD" } } }));
-  await assert.rejects(runtime.invoke({ ...input, operation: "products.create", input: { name: "Missing tax category" } }));
+  await assert.rejects(runtime.invoke({ ...input, operation: "prices.create", input: { ...price, unit_price: { amount: "12.50", currency_code: "USD" } } }), { code: "connector_input_invalid" });
+  await assert.rejects(runtime.invoke({ ...input, operation: "products.create", input: { name: "Missing tax category" } }), { code: "connector_input_invalid" });
   assert.equal(writes.length, 2);
   const webhook = await runtime.invoke({ ...input, operation: "webhooks.update", input: {
     notification_setting_id: webhookId, active: false, subscribed_events: ["transaction.completed"], traffic_source: "simulation"
@@ -95,6 +95,7 @@ test("Paddle product and recurring-price writes validate inputs and do not retry
   assert.equal(webhookWrites.length, 1);
   fail = true;
   await assert.rejects(runtime.invoke({ ...input, operation: "products.create", input: product }), (error) => {
+    assert.equal(error.code, "connector_provider_failed", error.message);
     assert.equal(error.message.includes("private-key"), false); return true;
   });
   assert.equal(writes.length, 3);

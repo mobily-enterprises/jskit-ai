@@ -133,21 +133,24 @@ test("a chat message carries an optional page context up to its limits", async (
 
 test("a page context past a limit, or with a field it does not define, is refused with an error naming the field", async () => {
   const job = { type: "job", id: "42" };
-  for (const [pageContext, field, limit] of [
-    [{ path: `/${"p".repeat(2048)}` }, "path", "2048"],
-    [{ title: "T".repeat(201) }, "title", "200"],
-    [{ records: Array.from({ length: 11 }, () => job) }, "records", "10"],
-    [{ records: [{ ...job, type: "t".repeat(65) }] }, "type", "64"],
-    [{ records: [{ ...job, id: "9".repeat(65) }] }, "id", "64"],
-    [{ records: [{ ...job, label: "L".repeat(201) }] }, "label", "200"],
-    [{ records: [{ id: "42" }] }, "type", ""],
-    [{ path: "/jobs/42", permissions: ["jobs.read"] }, "permissions", ""],
-    [{ records: [{ ...job, grant: "read" }] }, "grant", ""]
+  const tooLong = count => [`Use no more than ${count} characters.`, "kernel.validation.field.maxLength"];
+  for (const [pageContext, field, [message, code]] of [
+    [{ path: `/${"p".repeat(2048)}` }, "path", tooLong(2048)],
+    [{ title: "T".repeat(201) }, "title", tooLong(200)],
+    [{ records: Array.from({ length: 11 }, () => job) }, "records", ["Must have no more than 10 items.", "kernel.validation.field.maxItems"]],
+    [{ records: [{ ...job, type: "t".repeat(65) }] }, "type", tooLong(64)],
+    [{ records: [{ ...job, id: "9".repeat(65) }] }, "id", tooLong(64)],
+    [{ records: [{ ...job, label: "L".repeat(201) }] }, "label", tooLong(200)],
+    [{ records: [{ id: "42" }] }, "type", ["Field is required", "kernel.validation.field.required"]],
+    [{ path: "/jobs/42", permissions: ["jobs.read"] }, "permissions", ["Field not allowed", "kernel.validation.field.notAllowed"]],
+    [{ records: [{ ...job, grant: "read" }] }, "grant", ["Field not allowed", "kernel.validation.field.notAllowed"]]
   ]) {
     const refused = await chatBody({ ...chatMessage, pageContext });
     assert.equal(refused.ok, false, JSON.stringify(pageContext));
-    const [named] = Object.entries(refused.fieldErrors);
-    assert.ok(named[0].startsWith("pageContext") && named[0].endsWith(field), `The error names ${field}: ${named[0]}`);
-    assert.ok(JSON.stringify(named[1]).includes(limit), `The error gives the limit: ${JSON.stringify(named[1])}`);
+    const fields = Object.keys(refused.fieldErrors);
+    assert.equal(fields.length, 1, JSON.stringify(refused.fieldErrors));
+    assert.ok(fields[0].startsWith("pageContext") && fields[0].endsWith(field), `The error names ${field}: ${fields[0]}`);
+    assert.equal(refused.fieldErrors[fields[0]], message, fields[0]);
+    assert.equal(refused.fieldErrorCodes[fields[0]]?.code, code, fields[0]);
   }
 });

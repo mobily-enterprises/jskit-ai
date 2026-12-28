@@ -21,6 +21,10 @@ async function listFilesRecursive(directoryPath) {
   const files = [];
 
   for (const entry of entries) {
+    // Installed dependencies and dot folders hold no package's own route source.
+    if (entry.name === "node_modules" || entry.name.startsWith(".")) {
+      continue;
+    }
     const absolutePath = path.join(directoryPath, entry.name);
     if (entry.isDirectory()) {
       files.push(...(await listFilesRecursive(absolutePath)));

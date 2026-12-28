@@ -10,7 +10,7 @@ const SETTINGS = Object.freeze({ kindsOff: [], showText: true, quietFrom: null, 
 const PHONE = Object.freeze({ id: "7", kind: "apns", label: "Ada's iPhone" });
 
 /** The section over a server answering `routes` ("GET /api/push" and so on), with the calls it got. */
-function section(routes = {}, { current = null, isCurrent = async () => false } = {}) {
+function section(routes = {}, { current = null, isCurrent = async () => false, enable = async () => {} } = {}) {
   const calls = [];
   const reported = [];
   const answers = {
@@ -29,7 +29,7 @@ function section(routes = {}, { current = null, isCurrent = async () => false } 
     current: async () => current,
     isCurrent,
     permission: async () => "granted",
-    enable: async () => {},
+    enable,
     disable: async () => {}
   };
   return { calls, reported, settings: usePushSettings({ push, request, timeZone: "Europe/Rome", report: (message) => reported.push(message) }) };
@@ -102,4 +102,19 @@ test("removing this device from the list turns its switch off", async () => {
   assert.equal(settings.deviceOn.value, true, "this device is listed, so its switch is on");
   await settings.removeDevice("8");
   assert.equal(settings.deviceOn.value, false, "the server no longer has this device, so its switch is off");
+});
+
+test("a section whose settings did not load says so, and a device switch that failed reports why", async () => {
+  const failed = section({ "GET /api/push": () => { throw refusal(); } });
+  await failed.settings.load();
+  assert.deepEqual([failed.settings.status.value, failed.settings.loadError.value], ["error", "Your notification settings didn't load."]);
+
+  const { settings, reported, calls } = section({}, { enable: async () => { throw refusal(); } });
+  await settings.load();
+  settings.form.showText = false;
+  await settings.toggleDevice(true);
+  assert.deepEqual(reported, ["The device's notification service didn't answer. Try again in a moment."]);
+  assert.deepEqual([settings.status.value, settings.deviceOn.value, settings.deviceBusy.value, settings.form.showText], ["ready", false, false, false],
+    "the section stays as it was, the switch off and free again");
+  assert.deepEqual(calls, ["GET /api/push"], "nothing is read again after the failure");
 });

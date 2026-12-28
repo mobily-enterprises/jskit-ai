@@ -2,8 +2,14 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { compileScript, compileTemplate, parse } from "@vue/compiler-sfc";
-import { computed, ref } from "vue";
-import { createShellPageActionsRegistry, resolveFoldedPageActions } from "../src/client/support/pageActions.js";
+import { computed, h, nextTick, ref } from "vue";
+import {
+  SHELL_PAGE_ACTIONS_REGISTRY_KEY,
+  createShellPageActionsRegistry,
+  resolveFoldedPageActions
+} from "../src/client/support/pageActions.js";
+import { importSfcs } from "./support/importSfc.js";
+import { mountWithStubs } from "./support/mountComposable.js";
 
 function action(label, { primary = false, close = false, overflow = false } = {}) {
   return { id: label, state: computed(() => ({ label, primary, close, overflow })), attrs: {}, activate() {}, anchor: null };
@@ -118,15 +124,7 @@ test("a wider bar folds as few of its last actions as leave the rest and the ove
   assert.equal(resolveFoldedPageActions({ ...bar, actions: [] }), 0);
 });
 
-test("ShellPageAction forwards its attributes to the button in each form and registers with the bar", async () => {
-  const filename = new URL("../src/client/components/ShellPageAction.vue", import.meta.url);
-  const source = await readFile(filename, "utf8");
-  assert.match(source, /defineOptions\(\{ inheritAttrs: false \}\)/u);
-  assert.match(source, /v-bind="mergeProps\(attrs, tooltipProps\)"/u);
-  assert.match(source, /v-else\s+v-bind="attrs"/u);
-  for (const prop of ["color", "download", "replace", "overflow"]) {
-    assert.match(source, new RegExp(`\\n  ${prop}: \\{`, "u"), `${prop} is a prop`);
-  }
+test("ShellPageAction, ShellPageActionsTarget and ShellPrimaryAction compile without template errors", async () => {
   for (const file of ["ShellPageAction.vue", "ShellPageActionsTarget.vue", "ShellPrimaryAction.vue"]) {
     const componentPath = new URL(`../src/client/components/${file}`, import.meta.url);
     const { descriptor, errors } = parse(await readFile(componentPath, "utf8"), { filename: componentPath.pathname });
@@ -140,11 +138,127 @@ test("ShellPageAction forwards its attributes to the button in each form and reg
     });
     assert.deepEqual(compiled.errors, [], file);
   }
-  const target = await readFile(new URL("../src/client/components/ShellPageActionsTarget.vue", import.meta.url), "utf8");
-  assert.match(target, /<v-list v-if="!slots\.menu" role="menu"/u);
-  assert.match(target, /v-bind="itemProps\(entry\)"\s+role="menuitem"/u);
-  assert.match(target, /mergeProps\(entry\.attrs, \{/u);
-  const primary = await readFile(new URL("../src/client/components/ShellPrimaryAction.vue", import.meta.url), "utf8");
-  assert.match(primary, /<v-fab\s+v-if="isCompact \|\| isMedium"[\s\S]*\bapp\b[\s\S]*\bextended\b/u);
-  assert.match(primary, /<ShellPageActions v-else>\s*<ShellPageAction[\s\S]*\bprimary\b/u);
+});
+
+// The window size class the components read, set by each test; the fold measures a drawn bar, so it does nothing here.
+const sizeClassStubUrl = `data:text/javascript,${encodeURIComponent(
+  "import { computed, ref } from \"vue\";" +
+  "export const windowSizeClass = ref(\"compact\");" +
+  "export function useShellWindowSizeClass() { return {" +
+  " isCompact: computed(() => windowSizeClass.value === \"compact\")," +
+  " isMedium: computed(() => windowSizeClass.value === \"medium\") }; }"
+)}`;
+const foldStubUrl = `data:text/javascript,${encodeURIComponent("export function useShellPageActionsFold() {}")}`;
+const pendingStubUrl = `data:text/javascript,${encodeURIComponent("export const vPending = {};")}`;
+// ShellPrimaryAction's wide form: the bar's actions and an action, drawn as nodes that keep their props.
+const nestedStubUrl = (name) => `data:text/javascript,${encodeURIComponent(
+  "import { h } from \"vue\";" +
+  `export default { name: "${name}", inheritAttrs: false, setup: (_props, { attrs, slots }) => () => h("${name}", attrs, slots.default?.()) };`
+)}`;
+const componentUrl = (file) => new URL(`../src/client/components/${file}`, import.meta.url).href;
+const [ShellPageAction, ShellPageActionsTarget, ShellPrimaryAction] = await importSfcs(
+  ["ShellPageAction.vue", "ShellPageActionsTarget.vue", "ShellPrimaryAction.vue"].map(componentUrl),
+  (specifier) => ({
+    "../composables/useShellWindowSizeClass.js": sizeClassStubUrl,
+    "../composables/useShellPageActionsFold.js": foldStubUrl,
+    "../directives/vPending.js": pendingStubUrl,
+    "./ShellPageActions.vue": nestedStubUrl("ShellPageActions"),
+    "./ShellPageAction.vue": nestedStubUrl("ShellPageActionStub")
+  })[specifier] || null
+);
+const { windowSizeClass } = await import(sizeClassStubUrl);
+
+// Mounts the components with Vuetify's as stubs that keep their props; an activator slot gets the props Vuetify's
+// tooltip and menu give theirs. Lists every node it draws.
+function mountActions(render, registry) {
+  return mountWithStubs(render, {
+    stubs: ["VBtn", "VTooltip", "VMenu", "VList", "VListItem", "VSheet", "VFab"],
+    activatorProps: {
+      VTooltip: { "aria-describedby": "tooltip-1" },
+      VMenu: { "aria-haspopup": "menu", "aria-expanded": "false" }
+    },
+    provide: registry ? [[SHELL_PAGE_ACTIONS_REGISTRY_KEY, registry]] : []
+  });
+}
+
+const forwarded = { type: "submit", form: "contact-form", "data-testid": "contact-save", "aria-keyshortcuts": "Control+S" };
+function assertForwarded(props, where) {
+  for (const [name, value] of Object.entries(forwarded)) {
+    assert.equal(props[name], value, `${where}: ${name}`);
+  }
+}
+
+test("ShellPageAction puts its attributes on the button, as an icon button with a tooltip or a labelled button", () => {
+  windowSizeClass.value = "compact";
+  const iconOnly = mountActions(() => h(ShellPageAction, { label: "Save", icon: "$save", ...forwarded }));
+  const [iconButton] = iconOnly.ofType("VBtn");
+  assertForwarded(iconButton.props, "compact icon button");
+  assert.equal(iconButton.props["aria-describedby"], "tooltip-1", "the tooltip's activator props reach the button too");
+  assert.equal(iconButton.props["aria-label"], "Save");
+  assert.equal(iconButton.props.icon, "$save");
+  const slot = iconOnly.all().find((item) => item.props.class === "shell-page-action-slot");
+  assert.equal(slot.props["data-testid"], undefined, "the action's place in the bar takes none of them");
+  iconOnly.app.unmount();
+
+  windowSizeClass.value = "expanded";
+  const labelled = mountActions(() => h(ShellPageAction, { label: "Save", icon: "$save", color: "error", ...forwarded }));
+  const [button] = labelled.ofType("VBtn");
+  assertForwarded(button.props, "labelled button");
+  assert.deepEqual([button.props.variant, button.props.color, button.props["prepend-icon"]], ["text", "error", "$save"]);
+  assert.equal(labelled.all().find((item) => item.type === "text" && item.text.trim())?.text.trim(), "Save");
+  assert.equal(labelled.ofType("VTooltip").length, 0);
+  labelled.app.unmount();
+});
+
+test("an action in the bar's overflow menu is a menu item of the target with the action's attributes", async () => {
+  windowSizeClass.value = "compact";
+  const registry = createShellPageActionsRegistry({ isCompact: ref(true) });
+  const { app, ofType } = mountActions(() => [
+    h(ShellPageActionsTarget),
+    h(ShellPageAction, { label: "Share", icon: "$share", ...forwarded })
+  ], registry);
+  // The action registers as it mounts, after the target drew; the target draws its menu on its next render.
+  await nextTick();
+  assert.deepEqual(menuLabels(registry), ["Share"], "the action registers with the bar");
+  assert.equal(ofType("VBtn").filter((item) => item.props["data-testid"] === "contact-save").length, 0,
+    "it draws no button of its own in the bar");
+
+  const [overflow] = ofType("VBtn");
+  assert.deepEqual([overflow.props["aria-label"], overflow.props["aria-haspopup"]], ["More actions", "menu"]);
+  const [list] = ofType("VList");
+  assert.equal(list.props.role, "menu");
+  const [item] = ofType("VListItem");
+  assertForwarded(item.props, "menu item");
+  assert.deepEqual([item.props.role, item.props.title, item.props.prependIcon], ["menuitem", "Share", "$share"]);
+
+  app.unmount();
+  assert.deepEqual(menuLabels(registry), [], "and leaves it when it goes");
+});
+
+test("ShellPrimaryAction is an extended floating action button on compact and medium windows, else the bar's primary action", () => {
+  const props = { label: "New contact", to: "/contacts/new", "data-testid": "contact-new" };
+  for (const sizeClass of ["compact", "medium"]) {
+    windowSizeClass.value = sizeClass;
+    const { app, ofType } = mountActions(() => h(ShellPrimaryAction, props));
+    const [fab] = ofType("VFab");
+    assert.deepEqual(
+      [fab.props["data-testid"], fab.props.app, fab.props.extended, fab.props.text, fab.props.to, fab.props["prepend-icon"]],
+      // A boolean attribute reaches a stub as "", which Vuetify's own boolean props read as true.
+      ["contact-new", "", "", "New contact", "/contacts/new", "$add"],
+      sizeClass
+    );
+    assert.equal(ofType("ShellPageActions").length, 0, sizeClass);
+    app.unmount();
+  }
+
+  windowSizeClass.value = "expanded";
+  const { app, ofType } = mountActions(() => h(ShellPrimaryAction, props));
+  assert.equal(ofType("VFab").length, 0);
+  assert.equal(ofType("ShellPageActions").length, 1);
+  const [action] = ofType("ShellPageActionStub");
+  assert.deepEqual(
+    [action.props["data-testid"], action.props.primary, action.props.label, action.props.to],
+    ["contact-new", "", "New contact", "/contacts/new"]
+  );
+  app.unmount();
 });

@@ -15,10 +15,6 @@ import realtimeDeliveries from "../../../realtime/migrations/realtime_deliveries
 import { AuthLocalDatabaseBackendProvider } from "../../src/server/providers/AuthLocalDatabaseBackendProvider.js";
 import { localAuthRuntimeInputs } from "./localAuthRuntime.js";
 
-// A test that hangs fails naming itself, well before the CI job's own 10-minute limit cuts the whole run off. It is a
-// hang guard, not a speed target: under a full parallel run, copying a MySQL test database alone took about 23 s.
-const TEST_TIMEOUT_MS = 90_000;
-
 // Two servers of one application, each its own runtime with local sign-in on the shared database and realtime over it
 // (no Redis), as copies behind a router without sticky routing run. A login that ends on one server ends its sockets
 // on the other within a moment, not at realtime's next 30-second pass.
@@ -159,7 +155,9 @@ function loginEndedSocketsCases(openDatabase, { skip = false } = {}) {
     return { first, second, signIn, stop };
   }
 
-  test("an account closed in the application's transaction on one server ends its sockets on both servers within two seconds", { skip, timeout: TEST_TIMEOUT_MS }, async (t) => {
+  // Each test runs under the run's own 10 s test bound: it took at most 0.9 s on SQLite and MariaDB (26 Dec 2026, files
+  // two at a time). mysqlLocalAuth.js claims and migrates its database while the file loads, outside the tests.
+  test("an account closed in the application's transaction on one server ends its sockets on both servers within two seconds", { skip }, async (t) => {
     const { first, second, signIn, stop } = await openServers(t);
     try {
     const [adaPhone, adaLaptop, bea] = [await signIn("usr_ada"), await signIn("usr_ada"), await signIn("usr_bea")];
@@ -194,7 +192,7 @@ function loginEndedSocketsCases(openDatabase, { skip = false } = {}) {
     }
   });
 
-  test("signing out everywhere else on one server ends the other sessions' sockets on both servers, and keeps this one's", { skip, timeout: TEST_TIMEOUT_MS }, async (t) => {
+  test("signing out everywhere else on one server ends the other sessions' sockets on both servers, and keeps this one's", { skip }, async (t) => {
     const { first, second, signIn, stop } = await openServers(t);
     try {
     const [phone, laptop] = [await signIn("usr_ada"), await signIn("usr_ada")];

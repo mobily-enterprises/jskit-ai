@@ -88,6 +88,26 @@ test("each PostgreSQL test database is a copy of the snapshot database, rebuilt 
   await restoreTestDatabase(knexConfig, names[1], again.snapshot);
   assert.equal(await matchesSnapshot(knexConfig, names[1], again.snapshot), true);
 
+  // A role that may not create databases (NOCREATEDB, and owner of none) is refused the restore, named, and the copy stays.
+  const role = `jskit_nocreatedb_${randomBytes(4).toString("hex")}`;
+  const rolePassword = randomBytes(12).toString("hex");
+  const roleAdmin = on(TEST_DB_NAME);
+  context.after(async () => {
+    try {
+      await roleAdmin.raw("DROP ROLE IF EXISTS ??", [role]);
+    } finally {
+      await roleAdmin.destroy();
+    }
+  });
+  // Hexadecimal, so safe inline: CREATE ROLE takes no bound parameters.
+  await roleAdmin.raw(`CREATE ROLE ?? LOGIN NOCREATEDB PASSWORD '${rolePassword}'`, [role]);
+  // A role signs in with its password over TCP: a server reached through its socket directory takes it on 127.0.0.1.
+  const roleHost = String(knexConfig.connection.host || "").startsWith("/") ? "127.0.0.1" : knexConfig.connection.host;
+  const roleConfig = { ...knexConfig, connection: { ...knexConfig.connection, host: roleHost, user: role, password: rolePassword } };
+  await assert.rejects(restoreTestDatabase(roleConfig, names[1], again.snapshot),
+    { message: `The database user may not recreate ${names[1]}.` });
+  assert.equal(await matchesSnapshot(knexConfig, names[1], again.snapshot), true, "the copy is left as it was");
+
   await writeFile(path.join(appRoot, "migrations", "20200102000000_shelves.cjs"),
     "exports.up = (knex) => knex.schema.createTable(\"shelves\", (table) => table.increments(\"id\"));\nexports.down = () => {};\n");
   const changed = await prepareTestDatabases({ knexConfig, environment, count: 1, appRoot });

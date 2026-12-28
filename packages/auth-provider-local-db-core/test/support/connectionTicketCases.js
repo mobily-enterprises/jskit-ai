@@ -92,7 +92,7 @@ function connectionTicketCases(open, { database = false, skip = false } = {}) {
     if (database) requireTestDatabase(process.env);
     const { knex } = await open(context, "da_local_ticket_sweep");
     const first = await server(context, knex);
-    const kept = await first.issue();
+    await first.issue();
     await first.issue();
     await first.issue();
     const [live] = await knex(TABLE).pluck("id");
@@ -112,7 +112,6 @@ function connectionTicketCases(open, { database = false, skip = false } = {}) {
     );
     const names = (indexed.rows ?? (Array.isArray(indexed[0]) ? indexed[0] : indexed)).map((index) => index.name);
     assert.ok(names.includes("idx_auth_local_connection_tickets_expires"), names.join());
-    assert.ok(kept);
   });
 }
 

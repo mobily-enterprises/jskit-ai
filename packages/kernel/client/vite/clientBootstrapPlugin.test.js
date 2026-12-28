@@ -583,14 +583,42 @@ test("resolveInstalledViteProxyEntries rejects ambiguous package proxy paths", (
 });
 
 test("resolveInstalledViteProxyEntries rejects malformed package proxy metadata", () => {
+  const cases = [
+    [{ "/socket.io": { ws: "yes" } }, 'Vite proxy path "/socket.io" from @example/realtime requires ws to be boolean.'],
+    [{ "/socket.io": { changeOrigin: 1 } }, 'Vite proxy path "/socket.io" from @example/realtime requires changeOrigin to be boolean.'],
+    [{ "socket.io": {} }, 'Vite proxy path "socket.io" from @example/realtime must start with one "/".'],
+    [{ "//socket.io": {} }, 'Vite proxy path "//socket.io" from @example/realtime must start with one "/".'],
+    [{ "/socket.io": "http://localhost:3000" }, 'Vite proxy path "/socket.io" from @example/realtime must be an object.'],
+    [{ "/socket.io": { rewrite: true } }, 'Vite proxy path "/socket.io" from @example/realtime has unsupported field: rewrite.'],
+    [
+      { "/socket.io": { secure: false, rewrite: true } },
+      'Vite proxy path "/socket.io" from @example/realtime has unsupported fields: rewrite, secure.'
+    ],
+    [{ "/socket.io": { target: 3000 } }, 'Vite proxy path "/socket.io" from @example/realtime requires target to be a string.']
+  ];
+  for (const [proxy, message] of cases) {
+    assert.throws(
+      () => resolveInstalledViteProxyEntries([
+        { packageId: "@example/realtime", packageMetadata: { vite: { proxy } } }
+      ], { proxyTarget: "http://localhost:3000" }),
+      { message },
+      message
+    );
+  }
   assert.throws(
     () => resolveInstalledViteProxyEntries([
-      {
-        packageId: "@example/realtime",
-        packageMetadata: { vite: { proxy: { "/socket.io": { ws: "yes" } } } }
-      }
-    ], { proxyTarget: "http://localhost:3000" }),
-    /requires ws to be boolean/u
+      { packageId: "@example/realtime", packageMetadata: { vite: { proxy: { "/socket.io": { ws: true } } } } }
+    ]),
+    {
+      message: 'Vite proxy path "/socket.io" from @example/realtime requires target or ' +
+        "createJskitClientBootstrapPlugin({ proxyTarget })."
+    }
+  );
+  assert.throws(
+    () => resolveInstalledViteProxyEntries([
+      { packageId: "@example/realtime", packageMetadata: { vite: { proxy: ["/socket.io"] } } }
+    ]),
+    { message: "@example/realtime package.json#jskit.vite.proxy must be an object." }
   );
 });
 
@@ -832,6 +860,19 @@ test("createJskitClientBootstrapPlugin resolves multiple local packages before V
       path.join(tempRoot, "packages", "utility", "browser", "utility-shared.js")
     );
     assert.equal(await resolveId("@example/published/client"), null);
+
+    // A scan entry the app's resolver cannot find stops the dev server, naming it.
+    const unresolvedPlugin = createJskitClientBootstrapPlugin();
+    await unresolvedPlugin.config({}, { command: "serve", mode: "development" });
+    await assert.rejects(
+      unresolvedPlugin.configResolved({
+        optimizeDeps: {},
+        environments: { client: { optimizeDeps: { entries: ["index.html"] } } },
+        build: { rolldownOptions: {} },
+        createResolver: () => async (source) => (source === "@local/feature/client" ? undefined : viteResolvedIds.get(source))
+      }),
+      { message: "Cannot resolve JSKIT client dependency scan entry @local/feature/client." }
+    );
   } finally {
     process.chdir(previousCwd);
   }

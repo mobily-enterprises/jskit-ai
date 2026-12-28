@@ -111,7 +111,7 @@ test("a failed disconnect or a failed seal keeps the connection and its attempts
   assert.deepEqual(await knex("connector_connections").count({ rows: "*" }), [{ rows }]);
 });
 
-test("first uses of new connections at once each create their row once and run their work once", { timeout: 20_000 }, async (context) => {
+test("first uses of new connections at once each create their row once and run their work once", async (context) => {
   requireTestDatabase(process.env);
   const knex = await ownDatabase(context);
   const store = createKnexConnectionStore({ knex, protection });
@@ -194,7 +194,7 @@ test("pruning removes every connection's attempts that expired by `before`, incl
   assert.equal((await store.withConnection(scope, ({ latestAttempt }) => latestAttempt({ after: 0 }))).state, "future");
 });
 
-test("durable connector storage on the test's own database", { timeout: 30_000 }, async (t) => {
+test("durable connector storage on the test's own database", async (t) => {
   requireTestDatabase(process.env);
   const knex = await ownDatabase(t);
   const connectionSettings = knex.client.config.connection;
@@ -269,16 +269,22 @@ test("durable connector storage on the test's own database", { timeout: 30_000 }
     assert.equal((await store.withConnection(scope, async ({ consumeAttempt }) => consumeAttempt("live"))).state, "live");
   });
 
-  await t.test("the actual CLI source connects, survives restart, reads data and disconnects", { timeout: 20_000 }, async () => {
+  await t.test("the actual CLI source connects, survives restart, reads data and disconnects", async () => {
     const example = new URL("../../connector-google-calendar/patterns/calendar-cli/example/", import.meta.url);
     const directory = await mkdtemp(join(tmpdir(), "connector-cli-"));
     // The port the CLI's callback server listens on.
     const port = await freePort();
     // The CLI requires DATABASE_URL, and its knexfile reads DB_* before it: both name this test's own database.
     const server = connectionSettings;
-    const env = { ...process.env,
+    // A test-only environment, never the shell's, which may hold a developer's real keys: PATH, the test run's guards
+    // (NODE_OPTIONS's network guard preload and the JSKIT_TEST_* variables, so the CLI reaches only this machine and the
+    // test databases), the database's TLS settings when the run names them, and the CLI's own variables below.
+    const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
+      ["PATH", "NODE_OPTIONS", "DB_SSLMODE", "DB_SSLROOTCERT"].includes(name) || name.startsWith("JSKIT_TEST_")));
+    const env = { ...inherited, APP_ENV: "test",
       DATABASE_URL: `mysql://${encodeURIComponent(server.user)}:${encodeURIComponent(server.password ?? "")}@${server.host}:${server.port}/${server.database}`,
-      DB_CLIENT: "mysql2", DB_NAME: server.database,
+      DB_CLIENT: "mysql2", DB_HOST: server.host, DB_PORT: String(server.port), DB_USER: server.user, DB_PASSWORD: server.password ?? "",
+      DB_NAME: server.database,
       GOOGLE_CLIENT_SECRET: "test-only-client-secret",
       GOOGLE_CALLBACK_URL: `http://127.0.0.1:${port}/connections/google/callback`,
       CONNECTOR_STORAGE_KEY: randomBytes(32).toString("base64"),

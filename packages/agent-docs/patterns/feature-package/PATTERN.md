@@ -187,7 +187,8 @@ illustrative status query with narrow product language before shipping.
 - Test each repository path against a second workspace's rows
   (`expectScoped`) and at two sizes (`expectFlatQueries`), from
   `@jskit-ai/resource-runtime/test`.
-- Rebuild any schema from immutable migrations in a disposable database.
+- Replay the immutable migrations from empty once, with `jskit migration-history`;
+  tests run on the databases `jskit test --databases` restores from the snapshot.
 - Run the app's package, server, and integration verification.
 
 ## Avoid

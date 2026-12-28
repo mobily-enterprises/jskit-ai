@@ -23,7 +23,6 @@ const { createExampleServer } = await import("../examples/conversation/server.js
 
 const origin = "http://127.0.0.1:5176";
 const ids = ["planning", "notes", "research", "writing", "review"];
-const options = { timeout: 20_000 };
 const base = id => `/api/assistant/home/conversations/${encodeURIComponent(id)}`;
 
 async function fixture(t, { env = {} } = {}) {
@@ -91,6 +90,11 @@ async function openVoice(url, id, suppliedOrigin) {
   return { socket, messages, closed: once(socket, "close", { signal: AbortSignal.timeout(5_000) }).then(([code]) => code) };
 }
 
+/** Each stored conversation's turn count, by its scope. */
+async function storedTurnCounts(f) {
+  return Object.fromEntries((await f.stored()).map(record => [record.scope, record.turns.length]));
+}
+
 function command(socket, event, input) {
   return new Promise((resolve, reject) => socket.timeout(5_000).emit(event, input,
     (error, response) => error ? reject(error) : resolve(response)));
@@ -103,7 +107,7 @@ function subscribe(socket, id, extra = {}) {
 
 // Existing supplied-integration cases are retained in assistant-runtime. This
 // consumer proof exercises the real example rather than copying their fixtures.
-test("voice example serves its five file-backed identities without database or provider inference", options, async t => {
+test("voice example serves its five file-backed identities without database or provider inference", async t => {
   const f = await fixture(t);
   const bootstrap = await f.app.inject({ method: "GET", url: "/api/bootstrap" });
   assert.equal(bootstrap.statusCode, 200);
@@ -123,12 +127,10 @@ test("voice example serves its five file-backed identities without database or p
       headers: { origin, "x-jskit-surface": "home" }, payload: { messageId: "browser-attempt", text: "Never dispatch." } });
     assert.equal(send.statusCode, 403, send.body);
   }
-  const records = await f.stored();
-  assert.deepEqual(records.map(record => record.scope).sort(), [...ids].sort());
-  assert.ok(records.every(record => record.turns.length === 0));
+  assert.deepEqual(await storedTurnCounts(f), Object.fromEntries(ids.map(id => [id, 0])));
 });
 
-test("voice example's speech route refuses a missing or foreign Origin and other conversations before reaching the speech service", options, async t => {
+test("voice example's speech route refuses a missing or foreign Origin and other conversations before reaching the speech service", async t => {
   const speech = await speechService(t);
   const f = await fixture(t, { env: speech.env });
   for (const [id, suppliedOrigin] of [["planning", null], ["planning", "https://foreign.invalid"], ["headless", origin], ["unknown", origin]]) {
@@ -145,7 +147,7 @@ test("voice example's speech route refuses a missing or foreign Origin and other
   assert.equal(await allowed.closed, 1000);
 });
 
-test("voice example applies its explicit Origin boundary to real HTTP and reconstructed socket requests", options, async t => {
+test("voice example applies its explicit Origin boundary to real HTTP and reconstructed socket requests", async t => {
   const f = await fixture(t);
   for (const url of ["/api/bootstrap", base("planning")]) {
     const response = await f.app.inject({ method: "GET", url, headers: { origin: "https://foreign.invalid", "x-jskit-surface": "home" } });
@@ -181,10 +183,10 @@ test("voice example applies its explicit Origin boundary to real HTTP and recons
   const wrongSurface = await subscribe(socket, "notes", { hostSurfaceId: "admin" });
   assert.equal(wrongSurface.ok, false);
   assert.equal(wrongSurface.status, 403);
-  assert.ok((await f.stored()).every(record => record.turns.length === 0));
+  assert.deepEqual(Object.entries(await storedTurnCounts(f)).filter(([, turns]) => turns), [], "no conversation stored a turn");
 });
 
-test("voice example shares one socket across five subscriptions and keeps it usable after an unsubscribe", options, async t => {
+test("voice example shares one socket across five subscriptions and keeps it usable after an unsubscribe", async t => {
   const f = await fixture(t);
   const socket = await f.connect();
   const socketId = socket.id;
@@ -192,8 +194,7 @@ test("voice example shares one socket across five subscriptions and keeps it usa
   for (const id of ids) subscriptions.push(await subscribe(socket, id));
   assert.equal(f.connections(), 1);
   assert.equal(socket.id, socketId);
-  assert.ok(subscriptions.every(response => response.ok === true));
-  assert.deepEqual(subscriptions.map(response => response.state.id), ids);
+  assert.deepEqual(subscriptions.map(response => [response.ok, response.state.id]), ids.map(id => [true, id]));
   assert.equal(new Set(subscriptions.map(response => response.subscriptionId)).size, 5);
   assert.equal(new Set(subscriptions.map(response => response.streamEpoch)).size, 5);
   assert.deepEqual(await command(socket, "assistant.conversation.unsubscribe", { subscriptionId: "view-planning" }), { ok: true });
@@ -209,5 +210,5 @@ test("voice example shares one socket across five subscriptions and keeps it usa
   assert.equal(f.connections(), 1, "HTTP injection and five subscriptions do not create another realtime connection");
   for (const id of ids.slice(1)) assert.deepEqual(await command(socket, "assistant.conversation.unsubscribe", { subscriptionId: `view-${id}` }), { ok: true });
   assert.equal(socket.connected, true);
-  assert.ok((await f.stored()).every(record => record.turns.length === 0));
+  assert.deepEqual(Object.entries(await storedTurnCounts(f)).filter(([, turns]) => turns), [], "no conversation stored a turn");
 });

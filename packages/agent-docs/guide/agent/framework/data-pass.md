@@ -118,7 +118,9 @@ anything; the report compares them.
   ([Tests](/guide/framework/data-access#tests)).
 - A capped read keeps a test that seeds past its cap and finds the row it
   needs.
-- Run `npm run lint`, `npx jskit check` and `npm run verify`.
+- Run the focused tests of the changed paths. `npm run verify`, the whole run,
+  which runs the JSKIT check first and lint as one of its parts, runs once, at
+  the end, only with the person's OK.
 
 ## PostgreSQL
 

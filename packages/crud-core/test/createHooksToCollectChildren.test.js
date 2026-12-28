@@ -294,3 +294,96 @@ test("createHooksToCollectChildren names the in-filter a child table must declar
   });
   await assert.rejects(() => passing.afterQuery([{ id: 9 }], { state: {}, callOptions: {} }), (failure) => failure === other);
 });
+
+test("createHooksToCollectChildren passes childForeignKey to a named childListMethod and refuses listByForeignIds without it", async () => {
+  const calls = [];
+  const childRepository = {
+    async listByForeignIds(ids, foreignKey, options, hookContext) {
+      calls.push({ ids, foreignKey, options, hookContext });
+      return [{ id: 31, ownerId: 4 }];
+    }
+  };
+  const hooks = createHooksToCollectChildren({
+    childKey: "pets",
+    childRepository,
+    childListMethod: "listByForeignIds",
+    childForeignKey: "ownerId"
+  });
+
+  const context = { callOptions: { trx: { id: "trx-5" } }, state: {} };
+  await hooks.afterQuery([{ id: 4 }], context);
+
+  assert.deepEqual(calls, [{ ids: [4], foreignKey: "ownerId", options: context.callOptions, hookContext: context }]);
+  assert.deepEqual(hooks.transformReturnedRecord({ id: 4 }, context).lookups, { pets: [{ id: 31, ownerId: 4 }] });
+
+  assert.throws(
+    () =>
+      createHooksToCollectChildren({
+        childKey: "pets",
+        childOwnerIdKey: "ownerId",
+        childRepository,
+        childListMethod: "listByForeignIds"
+      }),
+    {
+      name: "TypeError",
+      message: "createHooksToCollectChildren requires childForeignKey when using childRepository.listByForeignIds."
+    }
+  );
+  assert.throws(
+    () =>
+      createHooksToCollectChildren({
+        childKey: "pets",
+        childForeignKey: "ownerId",
+        childRepository,
+        childListMethod: "listByOwners"
+      }),
+    { name: "TypeError", message: "createHooksToCollectChildren requires childRepository.listByOwners to be a function." }
+  );
+});
+
+test("createHooksToCollectChildren attaches children on the record itself when attachToLookupContainer is false", async () => {
+  const hooks = createHooksToCollectChildren({
+    childKey: "pets",
+    childOwnerIdKey: "contactId",
+    attachToLookupContainer: false,
+    listChildren: async () => [{ id: 1, contactId: 5 }]
+  });
+  const context = { callOptions: {}, state: {} };
+  await hooks.afterQuery([{ id: 5 }], context);
+
+  assert.deepEqual(hooks.transformReturnedRecord({ id: 5, name: "Tony" }, context), {
+    id: 5,
+    name: "Tony",
+    pets: [{ id: 1, contactId: 5 }]
+  });
+});
+
+test("createHooksToCollectChildren reads the container key from lookupContainerKey, then runtime.lookup.containerKey", async () => {
+  const listChildren = async () => [{ id: 1, contactId: 5 }];
+  const child = { id: 1, contactId: 5 };
+
+  const explicit = createHooksToCollectChildren({
+    childKey: "pets",
+    childOwnerIdKey: "contactId",
+    lookupContainerKey: "related",
+    listChildren
+  });
+  const explicitContext = { callOptions: {}, state: {}, runtime: { lookup: { containerKey: "fromRuntime" } } };
+  await explicit.afterQuery([{ id: 5 }], explicitContext);
+  assert.deepEqual(explicit.transformReturnedRecord({ id: 5, related: { owner: { id: 2 } } }, explicitContext), {
+    id: 5,
+    related: { owner: { id: 2 }, pets: [child] }
+  });
+
+  const fromRuntime = createHooksToCollectChildren({
+    childKey: "pets",
+    childOwnerIdKey: "contactId",
+    listChildren
+  });
+  const runtimeContext = { callOptions: {}, state: {}, runtime: { lookup: { containerKey: "fromRuntime" } } };
+  await fromRuntime.afterQuery([{ id: 5 }], runtimeContext);
+  assert.deepEqual(fromRuntime.transformReturnedRecord({ id: 5 }, runtimeContext), {
+    id: 5,
+    fromRuntime: { pets: [child] }
+  });
+});

@@ -189,7 +189,7 @@ for (const failure of LOAD_FAILURES) {
     const mounted = await mountFailingLoad(t, failure.status, (client) => useList(listOptions(client)));
 
     const retryAction = assertRetryOffer(mounted, failure);
-    assert.ok(mounted.runtime.loadError, "The message stays.");
+    assert.equal(mounted.runtime.loadError, `Contacts refused the read (${label}).`, "The server's message stays.");
     assert.equal(mounted.runtime.errorStatus, failure.status ?? 0);
     await assertRetryLoadsAgain(mounted, retryAction);
   });
@@ -199,7 +199,7 @@ test("useCrudList offers no Retry after a refused load, and exposes its status",
   const mounted = await mountFailingLoad(t, 403, (client) => useCrudList(listOptions(client)));
 
   assertRetryOffer(mounted, { status: 403, retry: false });
-  assert.ok(mounted.runtime.loadError);
+  assert.equal(mounted.runtime.loadError, "Contacts refused the read (403).");
   assert.equal(mounted.runtime.errorStatus, 403);
 });
 
@@ -307,7 +307,7 @@ for (const [name, useRuntime] of Object.entries(SCREEN_READS)) {
 
     assert.deepEqual(mounted.reports.map((event) => event.intent), ["resource-load"]);
     assertRetryOffer(mounted, { status: undefined, retry: true });
-    assert.ok(mounted.runtime.loadError);
+    assert.equal(mounted.runtime.loadError, NETWORK_FAILURE);
   });
 }
 

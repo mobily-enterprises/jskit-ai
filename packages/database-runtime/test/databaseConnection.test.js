@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { normalizeDatabaseClient, toKnexClientId } from "../src/shared/databaseClient.js";
 import {
   parseDatabaseUrl,
   resolveDatabaseClientFromEnvironment,
@@ -24,6 +25,38 @@ test("resolveDatabaseClientFromEnvironment infers client from DATABASE_URL when 
     DATABASE_URL: "postgres://user:pass@db.local:5432/appdb"
   });
   assert.equal(client, "pg");
+});
+
+test("normalizeDatabaseClient accepts mysql2 and pg, and refuses an empty or unsupported DB_CLIENT by name", () => {
+  for (const [value, client] of [["pg", "pg"], [" PG ", "pg"], ["mysql2", "mysql2"], ["MySQL2", "mysql2"]]) {
+    assert.equal(normalizeDatabaseClient(value), client);
+    assert.equal(toKnexClientId(value), client);
+  }
+  for (const empty of ["", "  ", null, undefined]) {
+    assert.throws(() => normalizeDatabaseClient(empty), { message: "DB_CLIENT is required. Use mysql2 or pg." });
+    assert.throws(() => toKnexClientId(empty), { message: "DB_CLIENT is required. Use mysql2 or pg." });
+    assert.equal(normalizeDatabaseClient(empty, { allowEmpty: true }), "");
+  }
+  for (const unsupported of ["mysql", "Postgres", "sqlite3"]) {
+    const message = `Unsupported DB_CLIENT "${unsupported.toLowerCase()}". Use one of: mysql2, pg.`;
+    assert.throws(() => normalizeDatabaseClient(unsupported), { message });
+    assert.throws(() => normalizeDatabaseClient(unsupported, { allowEmpty: true }), { message });
+    assert.throws(() => toKnexClientId(unsupported), { message });
+  }
+});
+
+test("resolveDatabaseClientFromEnvironment refuses an unknown DATABASE_URL protocol and an environment naming neither", () => {
+  assert.throws(() => resolveDatabaseClientFromEnvironment({ DATABASE_URL: "sqlite://user:pass@db.local/appdb" }), {
+    message: 'Unsupported DATABASE_URL protocol "sqlite:". Use one of: mysql, mysql2, mariadb, postgres, postgresql, pg.'
+  });
+  for (const env of [{}, { DB_CLIENT: "  ", DATABASE_URL: "" }, undefined]) {
+    assert.throws(() => resolveDatabaseClientFromEnvironment(env), {
+      message: "DB_CLIENT is required. Set DB_CLIENT or DATABASE_URL."
+    });
+  }
+  assert.equal(resolveDatabaseClientFromEnvironment({ DATABASE_URL: "sqlite://user:pass@db.local/appdb" }, { allowEmpty: true }), "");
+  assert.equal(resolveDatabaseClientFromEnvironment({}, { allowEmpty: true }), "");
+  assert.equal(resolveDatabaseClientFromEnvironment({ DB_CLIENT: "mysql2", DATABASE_URL: "postgres://u:p@h/d" }), "mysql2");
 });
 
 test("resolveDatabaseConnectionFromEnvironment falls back to DATABASE_URL values", () => {

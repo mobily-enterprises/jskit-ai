@@ -6,6 +6,9 @@ on:
 
 jobs:
   verify:
+    # No timeout-minutes yet: after the first green CI runs, set it to about
+    # twice this job's measured time, so a hang fails instead of running to
+    # GitHub's 360-minute default.
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -27,6 +30,7 @@ jobs:
       DB_NAME: app_test
       DB_USER: app_test
       DB_PASSWORD: app_test_password
+      TEST_DB_NAME: app_test_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

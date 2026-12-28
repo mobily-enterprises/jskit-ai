@@ -185,3 +185,27 @@ test("usePaths().page() fills a declared parent's params from the current route"
   assert.equal(paths.page("/shared/:bookId", { scope: "global" }), "/shared/7");
   assert.throws(() => paths.page("/shared/:authorId", { scope: "global" }), /Missing required route params/u);
 });
+
+test("usePaths().api() scopes an API path by the surface's route base and the route's params", () => {
+  const context = createPlacementContext();
+  const app = createApp({ render: () => null });
+  app.provide(SHELL_WEB_PLACEMENT_RUNTIME_KEY, { getContext: () => context, subscribe: () => () => {} });
+  const paths = app.runWithContext(() => usePaths({
+    routeContext: {
+      route: { params: { workspaceSlug: "acme" } },
+      placementContext: ref(context),
+      currentSurfaceId: ref("app")
+    }
+  }));
+
+  assert.equal(paths.api("/contacts"), "/api/w/acme/contacts");
+  assert.equal(paths.api("contacts/7"), "/api/w/acme/contacts/7");
+  assert.equal(paths.api("/contacts", { params: { workspaceSlug: "globex" } }), "/api/w/globex/contacts");
+  assert.equal(paths.api("/contacts", { surface: "console" }), "/api/contacts", "a surface with no route params adds none");
+  for (const empty of ["", "  "]) {
+    assert.throws(() => paths.api(empty), {
+      name: "TypeError",
+      message: "usePaths().api(relativePath) requires a non-empty relativePath."
+    });
+  }
+});

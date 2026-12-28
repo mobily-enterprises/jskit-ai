@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { codexAppServerNotificationError } from "../src/server/conversation/codexEvents.js";
+import { codexAppServerContextRefreshReason, codexContextUsageFromNotification } from "@jskit-ai/assistant-core/server/codex-events";
 import { codexAppServerProviderThreadAssistantSegments } from "../src/server/conversation/codexThreadSnapshot.js";
 import { codexAppServerProviderTurnError } from "../src/server/conversation/codexThreadSnapshot.js";
 
@@ -60,5 +61,51 @@ test("a Codex turn whose OpenAI sign-in is gone asks the person to sign in again
   for (const message of ["unexpected status 401 Unauthorized: invalid key, url: https://api.deepseek.com/v1/responses",
     "stream disconnected before completion: stream closed before response.completed"]) {
     assert.equal(codexAppServerNotificationError({ method: "error", params: { error: { message } } }), message);
+  }
+});
+
+test("a Codex token usage notification gives the turn's context use only when every count is whole and consistent", () => {
+  const usage = (tokenUsage, params = {}) => ({ method: "thread/tokenUsage/updated",
+    params: { threadId: "thread-1", turnId: "turn-1", tokenUsage: { modelContextWindow: 200000,
+      last: { totalTokens: 50000, inputTokens: 40000 }, total: { totalTokens: 90000 }, ...tokenUsage }, ...params } });
+  const read = codexContextUsageFromNotification(usage({}));
+  assert.deepEqual(read, { cumulativeTokens: 90000, inputTokens: 40000, threadId: "thread-1", turnId: "turn-1", usedTokens: 50000, windowTokens: 200000 });
+  assert.equal(Object.isFrozen(read), true);
+  assert.deepEqual(codexContextUsageFromNotification(usage({ modelContextWindow: "200000", last: { totalTokens: "50000", inputTokens: 0 },
+    total: { totalTokens: 50000 } })), { cumulativeTokens: 50000, inputTokens: 0, threadId: "thread-1", turnId: "turn-1", usedTokens: 50000,
+    windowTokens: 200000 }, "whole counts sent as text and a context as full as the turn's own use are read");
+  for (const [label, notification] of [
+    ["another method", { ...usage({}), method: "thread/tokenUsage" }],
+    ["no thread", usage({}, { threadId: " " })],
+    ["no turn", usage({}, { turnId: undefined })],
+    ["more used than the window holds", usage({ last: { totalTokens: 200001, inputTokens: 10 } })],
+    ["more input than used", usage({ last: { totalTokens: 50000, inputTokens: 50001 } })],
+    ["less in total than this turn used", usage({ total: { totalTokens: 49999 } })],
+    ["no window", usage({ modelContextWindow: 0 })],
+    ["a negative count", usage({ last: { totalTokens: -1, inputTokens: 0 } })],
+    ["a fractional count", usage({ last: { totalTokens: 50000.5, inputTokens: 1 } })],
+    ["a missing count", usage({ last: { totalTokens: 50000 } })],
+    ["an empty count", usage({ total: { totalTokens: "" } })],
+    ["no usage at all", { method: "thread/tokenUsage/updated" }],
+    ["nothing", undefined]
+  ]) {
+    assert.equal(codexContextUsageFromNotification(notification), null, label);
+  }
+});
+
+test("a Codex compaction or refresh signal, in any of its shapes, names why the context must be read again", () => {
+  for (const [notification, reason] of [
+    [{ method: "item/completed", params: { item: { type: "contextCompaction", id: "compact-1" } } }, "context_compacted"],
+    [{ method: "thread/compacted", params: {} }, "context_compacted"],
+    [{ method: "codex/event", params: { msg: { type: "context-compacted" } } }, "context_compacted"],
+    [{ method: "codex/event", params: { msg: { type: "notice", payload: { type: "conversation_truncated" } } } }, "context_compacted"],
+    [{ method: "codex/event", params: { event: { type: "notice", reason: "Truncated-Thread" } } }, "context_compacted"],
+    [{ method: "codex/event", params: { msg: { type: "context/refresh/required" } } }, "context_refresh_required"],
+    [{ method: "codex/event", params: { msg: { type: "notice", payload: { status: "context_refresh_pending" } } } }, "context_refresh_required"],
+    [{ method: "item/completed", params: { item: { type: "agentMessage", text: "The context was compacted." } } }, ""],
+    [{ method: "turn/completed", params: { turn: { id: "turn-1", status: "completed" } } }, ""],
+    [{}, ""]
+  ]) {
+    assert.equal(codexAppServerContextRefreshReason(notification), reason, JSON.stringify(notification));
   }
 });

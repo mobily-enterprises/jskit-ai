@@ -5,12 +5,8 @@ import { createConnectionService } from "../../connectors-core/src/server/index.
 import { createFileConnectionStore, createCredentialProtection } from "../../connectors-core/src/server/fileStorage.js";
 import { attentionProvider } from "../src/server/attention.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { refusedFor } from "./support/refusals.js";
 
-// A refusal of the input naming exactly these fields, so each invalid case proves its own rule.
-const refusedFor = (fields, message) => error => {
-  assert.equal(error.code, "connector_input_invalid"); assert.deepEqual(Object.keys(error.fieldErrors), fields);
-  if (message) assert.equal(error.fieldErrors[fields[0]], message); return true;
-};
 
 test("Attention preserves full call content and supports explicit coaching and organization workflows", async t => {
   const directory = await makeTestDirectory("attention-repair-");
@@ -64,22 +60,22 @@ test("Attention preserves full call content and supports explicit coaching and o
     assert.equal(new Headers(request.init.headers).get("authorization"), "Bearer attention-fixture-key"); assert.equal(request.init.redirect, "error");
   }
   const before = requests.length;
-  for (const [operation, input] of [
-    ["conversations.get", { id: "../../other" }], ["conversations.update", { id: "call-1" }],
-    ["conversations.import", { mediaURL: "http://localhost/file", userID: "user-1" }],
-    ["snippets.create", { user_uuid: "user-1", conversation_id: "call-1", internal: true, notify_views: false, video: { start_time: 20, end_time: 10 } }],
-    ["scorecardResults.create", { ...scoring, items: [{ description: "Missing criterion" }] }],
-    ["teams.update", { id: "team-1" }]
-  ]) await assert.rejects(invoke(operation, input));
+  for (const [operation, input, fields] of [
+    ["conversations.get", { id: "../../other" }, ["id"]], ["conversations.update", { id: "call-1" }, []],
+    ["conversations.import", { mediaURL: "http://localhost/file", userID: "user-1" }, ["mediaURL"]],
+    ["snippets.create", { user_uuid: "user-1", conversation_id: "call-1", internal: true, notify_views: false, video: { start_time: 20, end_time: 10 } }, ["video"]],
+    ["scorecardResults.create", { ...scoring, items: [{ description: "Missing criterion" }] }, ["items.0.scorecard_item_uuid"]],
+    ["teams.update", { id: "team-1" }, []]
+  ]) await assert.rejects(invoke(operation, input), refusedFor(fields));
   await assert.rejects(invoke("users.create", { email: "sam@example.test", first_name: "Sam", last_name: "Test", roleUUID: "role-1", seat_type: "listener", teams: [] }),
     refusedFor(["teams"], "Supply 1–100 teams."));
-  state.deny = true; await assert.rejects(invoke("users.delete", { id: "user-1" })); state.deny = false;
+  state.deny = true; await assert.rejects(invoke("users.delete", { id: "user-1" }), { message: "forbidden" }); state.deny = false;
   assert.equal(requests.length, before);
   state.response = { wrong: true }; await assert.rejects(invoke("conversations.get", { id: "call-1" }), { code: "connector_response_invalid" });
   state.response = { success: false }; await assert.rejects(invoke("scorecardResults.create", scoring), { code: "connector_response_invalid" });
   state.response = [{ conversation_id: "call-1", output: "", error: "Transcript pending" }];
   assert.equal((await invoke("analysis.ask", { conversations_ids: ["call-1"], deal_id: "", prompt: "Summarize" }))[0].error, "Transcript pending");
-  for (const status of [403, 429]) { state.status = status; await assert.rejects(invoke("teams.list")); }
+  for (const [status, code] of [[403, "connector_permission_denied"], [429, "connector_rate_limited"]]) { state.status = status; await assert.rejects(invoke("teams.list"), { code }); }
   state.status = 200; state.fail = true; const uncertain = requests.length;
-  await assert.rejects(invoke("scorecardResults.create", scoring)); assert.equal(requests.length, uncertain + 1);
+  await assert.rejects(invoke("scorecardResults.create", scoring), { code: "connector_provider_failed" }); assert.equal(requests.length, uncertain + 1);
 });

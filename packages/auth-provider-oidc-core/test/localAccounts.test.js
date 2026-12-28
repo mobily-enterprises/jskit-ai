@@ -7,6 +7,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import createKnex from "knex";
 import { hashPassword, verifyPassword } from "@jskit-ai/auth-provider-local-core/server/lib/index";
+import { testEnvironment } from "../../../tooling/test-support/testEnvironment.mjs";
 import { adoptOidcAccounts, exportLocalAccounts } from "../src/server/lib/localAccounts.js";
 
 const execFileAsync = promisify(execFile);
@@ -135,9 +136,20 @@ test("the command reads the app's knexfile and prints only counts", async (t) =>
   await knex.destroy();
 
   const bin = path.resolve(import.meta.dirname, "../bin/jskit-oidc-sign-in.js");
-  const run = (...args) => execFileAsync(process.execPath, [bin, ...args], { cwd: dir, env: { PATH: process.env.PATH } });
+  const runWith = (env, ...args) => execFileAsync(process.execPath, [bin, ...args], { cwd: dir, env: testEnvironment(env) });
+  const run = (...args) => runWith({}, ...args);
   const exported = await run("export-local-accounts", "--out", "accounts.jsonl");
   assert.match(exported.stdout, /^Exported 1 accounts to accounts\.jsonl\./u);
+  // An --issuer other than the app's AUTH_OIDC_ISSUER is refused before anything is read; a trailing slash is the same address.
+  const adopt = ["adopt-oidc", "--issuer", "https://accounts.example.test", "--in", "accounts.jsonl"];
+  await assert.rejects(runWith({ AUTH_OIDC_ISSUER: "https://other.example.test" }, ...adopt), (error) => {
+    assert.equal(error.code, 1);
+    assert.equal(error.stderr, "--issuer does not match AUTH_OIDC_ISSUER (https://other.example.test).\n");
+    assert.equal(error.stdout, "");
+    return true;
+  });
+  assert.equal((await runWith({ AUTH_OIDC_ISSUER: "https://accounts.example.test/" }, ...adopt)).stdout,
+    "Would adopt 1 accounts, 0 already adopted, 0 not found, 0 conflicts.\n");
   const dryRun = await run("adopt-oidc", "--issuer", "https://accounts.example.test", "--in", "accounts.jsonl");
   assert.equal(dryRun.stdout, "Would adopt 1 accounts, 0 already adopted, 0 not found, 0 conflicts.\n");
   const applied = await run("adopt-oidc", "--issuer", "https://accounts.example.test", "--in", "accounts.jsonl", "--apply");

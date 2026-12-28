@@ -8,6 +8,7 @@ import { createLocalConversationExecution } from "../../src/server/conversation/
 import { createActionCatalogue } from "@jskit-ai/kernel/server/actions";
 import { createSchema } from "json-rest-schema";
 import { createAiConnectionResolver } from "../../../connectors-catalog/src/server/ai.js";
+import { testEnvironment } from "../../../../tooling/test-support/testEnvironment.mjs";
 
 // The Codex conversation session tests' shared fixture: each test's own fake Codex app-server (its directory,
 // trace, history and account) and the helpers both session test files use. It keeps no state between tests.
@@ -204,7 +205,7 @@ export async function fixture(t, options = {}) {
         }
       }
       if (method === "thread/start") {
-        thread = { id: randomUUID(), historyMode: "paginated", modelProvider: params.modelProvider,
+        thread = { id: randomUUID(), ...${JSON.stringify(options.historyMode === null ? {} : { historyMode: options.historyMode || "paginated" })}, modelProvider: params.modelProvider,
           environment: params.config.shell_environment_policy.set,
           goalsEnabled: params.config.features.goals, turns: [] };
         state.thread = thread; state.loaded = true; threads.set(thread.id, state); save();
@@ -448,8 +449,9 @@ export async function fixture(t, options = {}) {
       await rm(directory, { recursive: true, force: true });
     }
   });
-  const env = { ...process.env, CODEX_HOME: path.join(directory, "codex"), TEST_TRACE: trace, TEST_ACCOUNT: account,
-    TEST_HISTORY: path.join(directory, "history.json"), ...options.environment };
+  // A test-only environment: the stand-in Codex never sees the shell's keys.
+  const env = testEnvironment({ HOME: directory, CODEX_HOME: path.join(directory, "codex"), TEST_TRACE: trace, TEST_ACCOUNT: account,
+    TEST_HISTORY: path.join(directory, "history.json"), ...options.environment });
   function runtime({ nativeTools = options.nativeTools } = {}) {
     const value = createConversationRuntime({ engine: "codex", storage, authorize: options.authorize || (() => true),
       onDeliveryTiming: options.onDeliveryTiming, messageAuthor: options.messageAuthor,

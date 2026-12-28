@@ -53,6 +53,7 @@ function createVueApp() {
 function createRouter() {
   const errorHandlers = [];
   return {
+    errorHandlers,
     currentRoute: { value: { path: "/" } },
     onError(handler) {
       errorHandlers.push(handler);
@@ -97,7 +98,8 @@ function createSurfaceRuntimeFixture() {
 async function startShell({
   bootstrapPayload = {},
   bootstrapResponse = null,
-  queryClient = createQueryClient()
+  queryClient = createQueryClient(),
+  fetchImplementation = async () => bootstrapResponse || response(bootstrapPayload)
 } = {}) {
   let shell = null;
   const Probe = defineProvider({
@@ -113,7 +115,6 @@ async function startShell({
   const components = createClientComponentRegistry();
   const surfaceRuntime = createSurfaceRuntimeFixture();
   const logger = { debug() {}, info() {}, warn() {}, error() {} };
-  const fetchImplementation = async () => bootstrapResponse || response(bootstrapPayload);
 
   return withGlobal("fetch", fetchImplementation, async () =>
     withGlobal(CLIENT_APP_CONFIG_GLOBAL_KEY, Object.freeze({}), async () => {
@@ -249,5 +250,92 @@ test("a component whose lazily loaded code fails to download offers the Reload b
 
   fixture.vueApp.config.errorHandler(new Error("Cannot read properties of undefined"), null, "render function");
   assert.equal(dialogs(), 1, "an error of the screen's own is still blocking");
+  await fixture.runtime.shutdown();
+});
+
+// What the error runtime was asked to present, by source and message, deduplicated reports included.
+function recordReports(errorRuntime) {
+  const reports = [];
+  errorRuntime.subscribe(({ type, result }) => reports.push([type, result.event.source, result.event.message]));
+  return reports;
+}
+
+test("a refresh whose bootstrap read request recovery already showed adds no refresh-failed banner of its own", async () => {
+  const fixture = await startShell({
+    fetchImplementation: async () => {
+      throw new TypeError("Failed to fetch");
+    }
+  });
+  const reports = recordReports(fixture.shell.error);
+
+  const result = await withGlobal("fetch", fixture.fetchImplementation, () =>
+    fixture.shell.refresh.refresh("pull-to-refresh"));
+
+  assert.equal(result.bootstrapRefreshed, false);
+  assert.deepEqual(reports, [[
+    "reported",
+    "shell-web.bootstrap",
+    "App data could not reach the server or network. Check the connection and try again."
+  ]]);
+  const banners = fixture.shell.errorPresentationStore.getState().channels.banner;
+  assert.deepEqual(banners.map((banner) => [banner.message, banner.action?.label]), [[
+    "App data could not reach the server or network. Check the connection and try again.",
+    "Retry"
+  ]]);
+  await fixture.runtime.shutdown();
+});
+
+test("a pull-to-refresh refetches the active queries that refresh on pull, and not those that opt out", async () => {
+  const refetched = [];
+  const fixture = await startShell({
+    queryClient: {
+      ...createQueryClient(),
+      async refetchQueries(filters, options) {
+        refetched.push({ filters, options });
+      }
+    }
+  });
+  await withGlobal("fetch", fixture.fetchImplementation, () => fixture.shell.refresh.refresh("pull-to-refresh"));
+
+  assert.equal(refetched.length, 1);
+  const [{ filters, options }] = refetched;
+  assert.equal(filters.type, "active");
+  assert.deepEqual(options, { throwOnError: false });
+  const refreshes = (meta) => filters.predicate({ meta });
+  assert.equal(refreshes(undefined), true, "a query that says nothing refreshes");
+  assert.equal(refreshes({ jskit: {} }), true);
+  assert.equal(refreshes({ jskitRefresh: "pull" }), true);
+  assert.equal(refreshes({ jskitRefresh: "pull", jskit: { refreshOnPull: false } }), true, "jskitRefresh: \"pull\" wins");
+  assert.equal(refreshes({ jskitRefresh: false }), false);
+  assert.equal(refreshes({ jskit: { refreshOnPull: false } }), false);
+  await fixture.runtime.shutdown();
+});
+
+test("a router error is an app-recoverable banner shown once in its two seconds; a page that fails to download is the Reload banner's", async () => {
+  const fixture = await startShell();
+  const reports = recordReports(fixture.shell.error);
+  const routerError = (error) => {
+    for (const handler of fixture.router.errorHandlers) {
+      handler(error, { fullPath: "/app/settings" });
+    }
+  };
+  const banners = () => fixture.shell.errorPresentationStore.getState().channels.banner;
+
+  routerError(new Error("Navigation guard failed."));
+  routerError(new Error("Navigation guard failed."));
+  assert.deepEqual(reports, [
+    ["reported", "shell-web.router.on-error", "Navigation guard failed."],
+    ["reported.deduped", "shell-web.router.on-error", "Navigation guard failed."]
+  ]);
+  assert.deepEqual(banners().map((banner) => [banner.message, banner.severity]), [["Navigation guard failed.", "error"]]);
+
+  reports.length = 0;
+  routerError(new TypeError("Failed to fetch dynamically imported module: https://app.example/assets/Settings-1a2b.js"));
+  assert.deepEqual(reports, [[
+    "reported",
+    "shell-web.async-module-recovery",
+    "Page did not download. The app may have been updated, or the network request failed."
+  ]], "the router's own bridge leaves it to async module recovery");
+  assert.deepEqual(banners().map((banner) => banner.action?.label), ["Reload"]);
   await fixture.runtime.shutdown();
 });

@@ -6,6 +6,7 @@
 - **Breaking for apps without `APP_PUBLIC_URL`:** in staging and production an app with `AUTH_OIDC_REGISTRATION_TOKEN` signs in only at `APP_PUBLIC_URL`; without it, sign-in refuses with `auth.oidc.request.publicUrlRequired` ("Set APP_PUBLIC_URL ...") instead of registering a new issuer client for every Host header a request names. Set `APP_PUBLIC_URL`. A static client (`AUTH_OIDC_CLIENT_ID`) is unchanged.
 - Each new app session deletes the expired and revoked rows of `auth_oidc_sessions`; revoking a session now also sets its `expires_at` to the revocation time.
 - `adopt-oidc` reads and moves accounts 500 ids per query instead of one query per id, and counts an id the export lists twice once.
+- A back-channel logout from an issuer whose discovery document names no `jwks_uri` is refused with "The issuer publishes no signing keys." as its `error_description` (and in the warning logged), instead of "logout_token is not valid.".
 
 ## 0.2.147 - 2026-12-23
 

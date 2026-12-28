@@ -174,7 +174,8 @@ function createLiveUpdateRuntime({
         updateFailed.value = true;
       } else {
         updating.value = false;
-        onNativeUpdateRequired();
+        // The server's "updateRequired" answer has already asked for it (askServer).
+        if (status !== "updateRequired") onNativeUpdateRequired();
       }
     } catch (error) {
       logger.warn("The live update could not start the current bundle.", error);

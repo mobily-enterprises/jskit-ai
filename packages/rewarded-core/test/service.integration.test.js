@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import knexLib from "knex";
+import { createPackageTestKnex } from "@jskit-ai/database-runtime/server/testDatabases";
 import { createTestResourceRuntime } from "@jskit-ai/resource-runtime/test";
 import providerConfigsMigration from "../migrations/rewarded_provider_configs_initial.cjs";
 import rulesMigration from "../migrations/rewarded_rules_initial.cjs";
@@ -11,7 +11,6 @@ import { rewardedRuleTableResource as rulesResource } from "../src/shared/reward
 import { rewardedWatchSessionTableResource as watchSessionsResource } from "../src/shared/rewardedWatchSessionResource.js";
 import { rewardedUnlockReceiptTableResource as unlockReceiptsResource } from "../src/shared/rewardedUnlockReceiptResource.js";
 import { createService } from "../src/server/service.js";
-import { openOwnDatabase } from "./support/mysqlDatabase.js";
 
 const RESOURCES = [
   ["rewardedProviderConfigs", providerConfigsResource, providerConfigsMigration],
@@ -19,18 +18,6 @@ const RESOURCES = [
   ["rewardedWatchSessions", watchSessionsResource, watchSessionsMigration],
   ["rewardedUnlockReceipts", unlockReceiptsResource, unlockReceiptsMigration]
 ];
-const databaseUrl = process.env.REWARDED_TEST_DATABASE_URL;
-
-async function openDatabase() {
-  if (databaseUrl) return openOwnDatabase(databaseUrl, "service", { timezone: "Z" });
-  const knex = knexLib({
-    client: "better-sqlite3",
-    connection: { filename: ":memory:" },
-    useNullAsDefault: true,
-    pool: { min: 1, max: 1 }
-  });
-  return { knex, dropDatabase: async () => {} };
-}
 
 function actorContext(workspaceId = "1", userId = "7", testCase = "") {
   return {
@@ -40,28 +27,11 @@ function actorContext(workspaceId = "1", userId = "7", testCase = "") {
   };
 }
 
-test(`rewarded grants use real resources and atomic transactions (${databaseUrl ? "MySQL shipped migrations" : "SQLite resource schema"})`, async (t) => {
-  const { knex, dropDatabase } = await openDatabase();
-  let ownsTables = false;
-  t.after(async () => {
-    try {
-      if (ownsTables) {
-        for (const [, , migration] of [...RESOURCES].reverse()) {
-          await migration.down(knex);
-        }
-        await knex.schema.dropTableIfExists("users");
-        await knex.schema.dropTableIfExists("workspaces");
-      }
-    } finally {
-      await knex.destroy();
-      await dropDatabase();
-    }
-  });
-  const tables = [...RESOURCES.map(([, resource]) => resource.tableName), "users", "workspaces"];
-  for (const table of tables) {
-    assert.equal(await knex.schema.hasTable(table), false, `Refuse to reuse existing ${table}.`);
-  }
-  ownsTables = true;
+// On the run's database (DB_CLIENT): a lettered copy of TEST_DB_NAME on MySQL and MariaDB, built by the shipped
+// migrations; a schema of the test's own on PostgreSQL and SQLite in memory otherwise, built from the resources.
+test("rewarded grants use real resources and atomic transactions", async (t) => {
+  const knex = await createPackageTestKnex(t, { environment: process.env });
+  const mysql = String(knex.client.config.client) === "mysql2";
   for (const table of ["users", "workspaces"]) {
     await knex.schema.createTable(table, (builder) => {
       builder.bigInteger("id").unsigned().primary();
@@ -70,7 +40,7 @@ test(`rewarded grants use real resources and atomic transactions (${databaseUrl 
   await knex("users").insert([{ id: 7 }, { id: 8 }]);
   await knex("workspaces").insert([{ id: 1 }, { id: 2 }]);
 
-  if (databaseUrl) {
+  if (mysql) {
     for (const [, , migration] of RESOURCES) {
       await migration.up(knex);
     }
@@ -98,7 +68,7 @@ test(`rewarded grants use real resources and atomic transactions (${databaseUrl 
     }
   }));
   // The shipped ON UPDATE defaults are MySQL-specific; SQLite builds the tables from the resource schemas.
-  const runtime = await createTestResourceRuntime({ knex, createTables: !databaseUrl });
+  const runtime = await createTestResourceRuntime({ knex, createTables: !mysql });
   const repositories = await runtime.own("rewarded.test", owns);
 
   const context = actorContext();
@@ -385,5 +355,71 @@ test(`rewarded grants use real resources and atomic transactions (${databaseUrl 
     const replay = await service.grantReward({ workspaceSlug: "alpha", gateKey: "closing", sessionId: session.id }, { context });
     assert.equal(replay.unlocked, true);
     assert.equal(String(replay.unlock.id), String(receipt.id));
+  });
+  await t.test("a gate whose workspace has a rule but no enabled provider is off, and starts no watch", async () => {
+    const otherWorkspace = actorContext("2", "7");
+    await repositories.rewardedRules.create({
+      gateKey: "unprovided", surface: "app", enabled: true,
+      unlockMinutes: 30, cooldownMinutes: 0, dailyLimit: null,
+      title: "Unprovided", description: "No provider test"
+    }, { context: otherWorkspace });
+    await repositories.rewardedProviderConfigs.create({
+      surface: "app", enabled: false, placement: "/test/off", provider: "google-publisher-tag"
+    }, { context: otherWorkspace });
+    const unprovidedGate = { workspaceSlug: "beta", gateKey: "unprovided" };
+    const state = await service.getCurrentState(unprovidedGate, { context: otherWorkspace });
+    assert.deepEqual([state.reason, state.enabled, state.available, state.blocked, state.providerConfig, state.rule.gateKey],
+      ["provider-not-configured", false, false, false, null, "unprovided"]);
+    const sessionsBefore = (await knex("rewarded_watch_sessions").select("id")).length;
+    const started = await service.startGate(unprovidedGate, { context: otherWorkspace });
+    assert.deepEqual([started.reason, started.session], ["provider-not-configured", null]);
+    assert.equal((await knex("rewarded_watch_sessions").select("id")).length, sessionsBefore);
+  });
+
+  await t.test("a watch whose rule was disabled after it started is refused, and no receipt is written", async () => {
+    const rule = await repositories.rewardedRules.create({
+      gateKey: "withdrawn", surface: "app", enabled: true,
+      unlockMinutes: 30, cooldownMinutes: 0, dailyLimit: null,
+      title: "Withdrawn", description: "Rule disabled test"
+    }, { context });
+    const withdrawnGate = { workspaceSlug: "alpha", gateKey: "withdrawn" };
+    const { session } = await service.startGate(withdrawnGate, { context });
+    await repositories.rewardedRules.patch(rule.id, { enabled: false }, { context });
+    await assert.rejects(service.grantReward({ ...withdrawnGate, sessionId: session.id }, { context }), {
+      statusCode: 409, code: "rewarded.session.ruleMissing", message: "No rewarded rule is configured for this session."
+    });
+    assert.equal((await knex("rewarded_unlock_receipts").where({ gate_key: "withdrawn" }).select("id")).length, 0);
+    assert.equal((await knex("rewarded_watch_sessions").where({ id: session.id }).first()).status, "started");
+  });
+
+  await t.test("reading a gate's state takes the same queries at a few receipts and at many", async () => {
+    await repositories.rewardedRules.create({
+      gateKey: "counted", surface: "app", enabled: true,
+      unlockMinutes: 30, cooldownMinutes: 0, dailyLimit: 500,
+      title: "Counted", description: "Query count test"
+    }, { context });
+    const countedGate = { workspaceSlug: "alpha", gateKey: "counted" };
+    const dayStart = new Date(new Date().setUTCHours(0, 0, 0, 0));
+    // Expired receipts granted today: each counts against the daily limit and unlocks nothing.
+    const receipts = (count) => Array.from({ length: count }, () => ({
+      gateKey: "counted", grantedAt: dayStart.toISOString(), unlockedUntil: dayStart.toISOString()
+    }));
+    async function readCounted() {
+      const statements = [];
+      const record = ({ sql }) => statements.push(sql);
+      knex.on("query", record);
+      try {
+        return { state: await service.getCurrentState(countedGate, { context }), statements };
+      } finally {
+        knex.off("query", record);
+      }
+    }
+    await repositories.rewardedUnlockReceipts.createMany(receipts(3), { context });
+    const few = await readCounted();
+    await repositories.rewardedUnlockReceipts.createMany(receipts(300), { context });
+    const many = await readCounted();
+    assert.deepEqual([few.state.reason, few.state.dailyLimitRemaining], ["reward-required", 497]);
+    assert.deepEqual([many.state.reason, many.state.dailyLimitRemaining], ["reward-required", 197]);
+    assert.equal(many.statements.length, few.statements.length, many.statements.join("\n"));
   });
 });

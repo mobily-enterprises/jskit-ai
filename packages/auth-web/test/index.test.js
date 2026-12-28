@@ -7,10 +7,11 @@ import { AuthController } from "../src/server/controllers/AuthController.js";
 import { buildRoutes } from "../src/server/routes/authRoutes.js";
 import { authLoginPasswordCommand } from "@jskit-ai/auth-core/shared/commands/authLoginPasswordCommand";
 
-test("auth fastify adapter exports controller/routes backed by shared command validators", () => {
-  assert.equal(typeof AuthController, "function");
-  assert.equal(typeof buildRoutes, "function");
-  assert.ok(authLoginPasswordCommand.operation.body.schema);
+test("the login route validates its body with the shared password login command", () => {
+  const routes = buildRoutes(new AuthController({ service: {} }));
+  const loginRoute = routes.find((route) => route.method === "POST" && route.path === "/api/login");
+
+  assert.equal(loginRoute.body, authLoginPasswordCommand.operation.body);
 });
 
 test("auth reset route remains public and lets provider validate recovery scope", () => {

@@ -344,10 +344,14 @@ test("fixed envelopes preserve decoded reply, progress, name and string-argument
   assert.throws(() => readAssistantResponseEnvelope(envelopeTool("x".repeat(281))), /progress text/u);
   const value = { kind: "tool", text: "", toolName: "x".repeat(256), arguments: "x".repeat(262144) };
   assert.equal(readAssistantResponseEnvelope(JSON.stringify(value)).arguments.length, 262144);
-  for (const invalid of [{ ...value, toolName: "x".repeat(257) }, { ...value, arguments: "x".repeat(262145) },
-    { ...value, arguments: {} }, { ...value, extra: true }, [], { kind: "reply", text: "" },
-    { kind: "reply", text: "hello", toolName: "hidden" }]) {
-    assert.throws(() => readAssistantResponseEnvelope(JSON.stringify(invalid)));
+  const invalidEnvelope = { name: "Error", message: "Invalid assistant response envelope." };
+  const replyNeedsText = { name: "Error", message: "A reply needs text and no tool call." };
+  for (const [invalid, refusal] of [[{ ...value, toolName: "x".repeat(257) }, invalidEnvelope],
+    [{ ...value, arguments: "x".repeat(262145) }, invalidEnvelope], [{ ...value, arguments: {} }, invalidEnvelope],
+    [{ ...value, extra: true }, invalidEnvelope], [[], invalidEnvelope], [null, invalidEnvelope], ["reply", invalidEnvelope],
+    [{ kind: "reply", text: "" }, replyNeedsText],
+    [{ kind: "reply", text: "hello", toolName: "hidden" }, replyNeedsText]]) {
+    assert.throws(() => readAssistantResponseEnvelope(JSON.stringify(invalid)), refusal, JSON.stringify(invalid).slice(0, 80));
   }
 });
 
@@ -631,4 +635,67 @@ test("recovered completed response reuses its restored durable call id without r
   await assert.rejects(envelopeLoop({ async complete() { return { text: changed, tools: changedTools, toolCallId }; } }),
     /already belongs to different arguments/u);
   assert.equal(effects, 1);
+});
+
+test("array, boolean and null fields are bounded at their longest, and each schema outside the bounded subset is refused", () => {
+  const field = (name, schema) => ({ type: "object", additionalProperties: false, required: [name], properties: { [name]: schema } });
+  const schema = { type: "object", additionalProperties: false, required: ["tags", "done", "none"], properties: {
+    tags: { type: "array", minItems: 1, maxItems: 3, items: { type: "string", maxLength: 2 } },
+    done: { type: "boolean" },
+    none: { type: "null" }
+  } };
+  // Every string written at its longest, every item there, and a boolean or null counted at five characters (false).
+  const longest = `{"${escaped("tags")}":[${Array(3).fill(`"${escaped("ab")}"`).join(",")}],"${escaped("done")}":false,"${escaped("none")}":false}`;
+  assert.doesNotThrow(() => validateConversationOutputSchema(schema, { maxOutputCharacters: longest.length }));
+  assert.throws(() => validateConversationOutputSchema(schema, { maxOutputCharacters: longest.length - 1 }), (error) => {
+    assert.equal(error.message, "Helper output schema can exceed the resolved output limit.");
+    assert.deepEqual(error.details, { maximumCharacters: longest.length, maxOutputCharacters: longest.length - 1 });
+    return true;
+  });
+  assert.deepEqual(parseConversationOutput('{"tags":["a","bc"],"done":true,"none":null}', schema), { tags: ["a", "bc"], done: true, none: null });
+  for (const value of [
+    { tags: [], done: true, none: null },
+    { tags: ["a", "b", "c", "d"], done: true, none: null },
+    { tags: ["abc"], done: true, none: null },
+    { tags: "a", done: true, none: null },
+    { tags: ["a"], done: "true", none: null },
+    { tags: ["a"], done: true, none: false }
+  ]) assert.throws(() => parseConversationOutput(JSON.stringify(value), schema), /invalid structured response/u, JSON.stringify(value));
+
+  const refusals = [
+    [field("tags", { type: "array", items: { type: "boolean" } }), "Helper array schema $.tags must have a finite maxItems value."],
+    [field("tags", { type: "array", maxItems: -1, items: { type: "boolean" } }), "Helper array schema $.tags must have a finite maxItems value."],
+    [field("tags", { type: "array", maxItems: 2, minItems: 3, items: { type: "boolean" } }), "Helper array schema $.tags has an invalid minItems value."],
+    [field("tags", { type: "array", maxItems: 2, minItems: -1, items: { type: "boolean" } }), "Helper array schema $.tags has an invalid minItems value."],
+    [field("tags", { type: "array", maxItems: 2, items: "string" }), "Helper output schema $.tags[] must be an object."],
+    [field("tags", { type: "array", maxItems: Number.MAX_SAFE_INTEGER, items: { type: "boolean" } }), "Helper output schema exceeds its finite bound."],
+    [{ ...schema, required: ["tags", "done"] }, "Helper object schema $ must require every declared property."],
+    [{ ...schema, required: ["tags", "done", "done"] }, "Helper object schema $ must require every declared property."],
+    [{ ...schema, properties: {}, required: [] }, "Helper object schema $ must require every declared property."],
+    [field("done", { type: "boolean", default: false }), "Helper output schema $.done contains an unsupported keyword."],
+    [{ ...schema, pattern: "x" }, "Helper output schema $ contains an unsupported keyword."],
+    [field("done", {}), "Helper output schema $.done must declare one type."],
+    [field("done", { type: ["boolean", "null"] }), "Helper output schema $.done must declare one type."],
+    [field("count", { type: "integer" }), "Helper output schema $.count uses an unsupported type."],
+    [field("kind", { type: "string", enum: ["a", 1] }), "Helper string schema $.kind has an invalid enum."],
+    [field("kind", { type: "string", enum: Array.from({ length: 65 }, (_, index) => `k${index}`) }), "Helper string schema $.kind has an invalid enum."],
+    [field("name", { type: "string" }), "Helper string schema $.name must have a finite positive maxLength."],
+    [field("name", { type: "string", maxLength: 4, minLength: 5 }), "Helper string schema $.name has an invalid minLength value."],
+    [field("name", { type: "string", maxLength: 4, minLength: 1.5 }), "Helper string schema $.name has an invalid minLength value."],
+    [field("name", { type: "string", maxLength: Number.MAX_SAFE_INTEGER }), "Helper output schema exceeds its finite bound."],
+    [field("name", { type: "string", maxLength: 4, description: "x".repeat(64 * 1024) }), "Helper output schema exceeds its request limit."],
+    [field("count", { type: "string", maxLength: 1n }), "Helper output schema is not serializable."]
+  ];
+  for (const [refused, message] of refusals) {
+    assert.throws(() => validateConversationOutputSchema(refused, { maxOutputCharacters: Number.MAX_SAFE_INTEGER }), (error) => {
+      assert.equal(error.name, "TypeError");
+      assert.equal(error.message, message);
+      assert.deepEqual(error.details, { field: "outputSchema" });
+      return true;
+    }, message);
+  }
+  for (const maxOutputCharacters of [0, 1.5, "1000", undefined]) {
+    assert.throws(() => validateConversationOutputSchema(schema, { maxOutputCharacters }),
+      { name: "TypeError", message: "Structured output requires a finite positive output limit." }, String(maxOutputCharacters));
+  }
 });

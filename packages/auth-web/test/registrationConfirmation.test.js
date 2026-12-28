@@ -395,6 +395,72 @@ test("a link opened in another tab of the browser that registered confirms there
   assert.deepEqual(linkTab.server.destinations, ["/home"]);
 });
 
+test("the link's tab asks for the password again when the waiting tab could not confirm, or its session never came", async (t) => {
+  const routes = {};
+  const linkTab = openSignInPage(t, { path: LINK_PATH, routes });
+  Object.assign(routes, linkRoutes(linkTab, { status: "pending", email: "sam@example.com" }));
+  await linkTab.actions.initializeOnMounted();
+  const { id } = linkTab.server.posted[0];
+  // A message for another tab's question changes nothing.
+  await linkTab.actions.handleConfirmationMessage({ type: "confirm-accepted", id: "someone-else" });
+  assert.equal(linkTab.state.confirmationStep.value, "password");
+  await linkTab.actions.handleConfirmationMessage({ type: "confirm-accepted", id });
+  assert.equal(linkTab.state.confirmationStep.value, "checking");
+  await linkTab.actions.handleConfirmationMessage({ type: "confirm-failed", id });
+  assert.deepEqual(screen(linkTab.state), {
+    title: "Confirm your email",
+    sentence: "For your security, enter the password you just chose.",
+    step: "password"
+  });
+  assert.equal(linkTab.state.errorMessage.value, "");
+
+  // The waiting tab said done, but this tab has no session: it says so, and asks for the password.
+  const doneRoutes = {};
+  const unsigned = openSignInPage(t, { path: LINK_PATH, routes: doneRoutes });
+  Object.assign(doneRoutes, linkRoutes(unsigned, { status: "pending", email: "sam@example.com" }));
+  await unsigned.actions.initializeOnMounted();
+  const asked = unsigned.server.posted[0].id;
+  await unsigned.actions.handleConfirmationMessage({ type: "confirm-accepted", id: asked });
+  await unsigned.actions.handleConfirmationMessage({ type: "confirm-done", id: asked });
+  assert.equal(unsigned.state.confirmationStep.value, "password");
+  assert.equal(unsigned.state.errorMessage.value, "Login succeeded but the session is not active yet. Please retry.");
+  assert.deepEqual(unsigned.server.destinations, []);
+  // The question is answered: a second done for it changes nothing.
+  unsigned.state.errorMessage.value = "";
+  await unsigned.actions.handleConfirmationMessage({ type: "confirm-done", id: asked });
+  assert.equal(unsigned.state.errorMessage.value, "");
+});
+
+test("a confirmation refused as already confirmed moves on as confirmed elsewhere; one refused as used says the link was used", async (t) => {
+  const storage = memorySessionStorage({ [PENDING_KEY]: JSON.stringify({ email: "sam@example.com", pendingRegistration: "handle-1" }) });
+  const reloaded = openSignInPage(t, {
+    storage,
+    routes: {
+      "POST /api/register/confirm": () =>
+        refusal(409, "auth.local.register.alreadyConfirmed", "This email is already confirmed.")
+    }
+  });
+  await reloaded.actions.initializeOnMounted();
+  reloaded.state.confirmationCode.value = "7KQ2M9XD";
+  await reloaded.actions.confirmRegistration();
+  // This tab holds no password after its reload: the screen says the email is confirmed, with Continue to sign in.
+  assert.deepEqual(screen(reloaded.state), { title: "Confirm your email", sentence: "Your email is confirmed.", step: "confirmed" });
+  assert.equal(storage.getItem(PENDING_KEY), null);
+  assert.equal(reloaded.state.errorMessage.value, "");
+
+  const routes = {};
+  const linkTab = openSignInPage(t, { path: LINK_PATH, routes });
+  Object.assign(routes, linkRoutes(linkTab, { status: "pending", email: "sam@example.com" }), {
+    "POST /api/register/confirm": () => refusal(409, "auth.local.register.confirmationUsed", "This confirmation link was already used.")
+  });
+  await linkTab.actions.initializeOnMounted();
+  linkTab.state.password.value = "Correct-horse-1";
+  await linkTab.actions.confirmRegistration();
+  assert.deepEqual(screen(linkTab.state), { title: "Confirm your email", sentence: "This link has already been used.", step: "link-used" });
+  assert.equal(linkTab.state.confirmationFieldError.value, "");
+  assert.deepEqual(linkTab.server.destinations, []);
+});
+
 test("a used or expired link says so in one sentence with one way on, never Register again", async (t) => {
   const usedRoutes = {};
   const used = openSignInPage(t, { path: LINK_PATH, routes: usedRoutes });
@@ -424,13 +490,22 @@ test("a used or expired link says so in one sentence with one way on, never Regi
   assert.equal(unknown.state.isRegister.value, true);
 });
 
-test("on staging the waiting screen says the email is a test copy in the test inbox", async (t) => {
+test("on staging the waiting screen says the email is a test copy in the test inbox, and still does after a new code", async (t) => {
   const page = openSignInPage(t, {
     features: { emailDelivery: "staging-redirect" },
-    routes: { "POST /api/register": registerRoute() }
+    routes: {
+      "POST /api/register": registerRoute(),
+      "POST /api/register/confirmation/resend": () => ({
+        json: { ok: true, message: "If a registration is waiting for that email, a new confirmation link has been sent." }
+      })
+    }
   });
+  const testCopy = "This is a test copy: the email went to the test inbox, not to sam@example.com.";
   await register(page);
-  assert.equal(page.state.authSubtitle.value, "This is a test copy: the email went to the test inbox, not to sam@example.com.");
+  assert.equal(page.state.authSubtitle.value, testCopy);
+  await page.actions.resendRegisterConfirmationEmail();
+  assert.deepEqual(page.server.requests.at(-1), { key: "POST /api/register/confirmation/resend", body: { email: "sam@example.com" } });
+  assert.equal(page.state.authSubtitle.value, testCopy);
 });
 
 test("Use a different email forgets the waiting registration and opens a fresh sign-up", async (t) => {

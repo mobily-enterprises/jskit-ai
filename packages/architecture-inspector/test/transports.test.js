@@ -61,7 +61,7 @@ function uses(result) {
 }
 
 test("client transports become operation uses from their calling function, with exact and probable keys", async (t) => {
-  const { result } = await inspectCallsOf(t, NOTES, { discovery: ROUTER, httpScope: "demo", apiPrefixAliases: ALIAS });
+  const { root, input, result } = await inspectCallsOf(t, NOTES, { discovery: ROUTER, httpScope: "demo", apiPrefixAliases: ALIAS });
   const page = result.pages.find((entry) => entry.file === "src/views/Notes.vue").id;
   assert.deepEqual(uses(result).sort((left, right) => left.id.localeCompare(right.id)), [
     { id: "operation-use:src/composables/useNotes.js#10:10:GET:1", parentId: undefined, fromFunctionId: "fn:src/composables/useNotes.js#9:8", resolution: "resolved", key: "GET /api/app/:slug/notes/archive/:itemId", keyCertainty: "probable" },
@@ -76,32 +76,75 @@ test("client transports become operation uses from their calling function, with 
     assert.equal(use.evidence[0].path, use.id.slice("operation-use:".length).split("#")[0]);
   }
   assert.equal(result.capabilities.operationUses, "partial");
+  // The well-formed alias above is accepted; a relative prefix or a trailing slash is refused.
+  const refusal = { name: "TypeError", message: /without a trailing slash/u };
+  await assert.rejects(inspectVueArchitecture({ projectRoot: root, input, httpScope: "demo", calls: true, apiPrefixAliases: [{ client: "api/notes", route: "/api" }] }), refusal);
+  await assert.rejects(inspectVueArchitecture({ projectRoot: root, input, httpScope: "demo", calls: true, apiPrefixAliases: [{ client: "/api/notes/", route: "/api" }] }), refusal);
 });
 
 test("without the prefix alias the client paths do not reach the scoped routes", async (t) => {
   const { result } = await inspectCallsOf(t, NOTES, { discovery: ROUTER, httpScope: "demo" });
-  assert.ok(result.operationUses.every((use) => use.resolution === "unresolved"));
-});
-
-test("prefix aliases must be absolute prefixes without a trailing slash", async (t) => {
-  const { root, input } = await project(t, NOTES, { discovery: ROUTER });
-  const refusal = { name: "TypeError", message: /without a trailing slash/u };
-  await assert.rejects(inspectVueArchitecture({ projectRoot: root, input, httpScope: "demo", calls: true, apiPrefixAliases: [{ client: "api/notes", route: "/api" }] }), refusal);
-  await assert.rejects(inspectVueArchitecture({ projectRoot: root, input, httpScope: "demo", calls: true, apiPrefixAliases: [{ client: "/api/notes/", route: "/api" }] }), refusal);
-  // The same call with a well-formed alias resolves.
-  const accepted = await inspectVueArchitecture({ projectRoot: root, input, httpScope: "demo", calls: true, apiPrefixAliases: [{ client: "/api/notes", route: "/api" }] });
-  assert.ok(Array.isArray(accepted.operationUses));
+  const page = result.pages.find((entry) => entry.file === "src/views/Notes.vue").id;
+  assert.deepEqual(uses(result).map(({ id, parentId, resolution, key }) => [id, parentId, resolution, key]).sort(), [
+    ["operation-use:src/composables/useNotes.js#10:10", undefined, "unresolved", undefined],
+    ["operation-use:src/composables/useNotes.js#13:10", undefined, "unresolved", undefined],
+    ["operation-use:src/composables/useNotes.js#4:10", undefined, "unresolved", undefined],
+    ["operation-use:src/composables/useNotes.js#7:10", undefined, "unresolved", undefined],
+    ["operation-use:src/views/Notes.vue#4:17", page, "unresolved", undefined],
+    ["operation-use:src/views/Notes.vue#5:33", page, "unresolved", undefined]
+  ]);
 });
 
 test("without --calls operation uses keep their page and component form", async (t) => {
   const { root, input } = await project(t, NOTES, { discovery: ROUTER });
   const result = await inspectVueArchitecture({ projectRoot: root, input, httpScope: "demo", apiPrefixAliases: ALIAS });
-  assert.ok(result.operationUses.length > 0);
+  // Only the page's own fetch, from its event handler, is a use in this form.
+  assert.deepEqual(result.operationUses.map(({ id, parentId, resolution, key }) => ({ id, parentId, resolution, key })), [{
+    id: "operation-use:page:app:src/views/Notes.vue:243",
+    parentId: "page:app:src/views/Notes.vue",
+    resolution: "resolved",
+    key: { protocol: "http", scope: "demo", method: "POST", operation: "/api/notes/items" }
+  }]);
   for (const use of result.operationUses) {
-    assert.ok(use.parentId);
     assert.equal("fromFunctionId" in use, false);
     assert.equal("keyCertainty" in use, false);
   }
+});
+
+// usePaths().api(suffix), whether called on the result or destructured, and
+// the string methods a client path is built with, are evaluated.
+const BUILT = {
+  "packages/notes/src/server/routes.js": NOTES["packages/notes/src/server/routes.js"],
+  "src/composables/build.js": [
+    CLIENT,
+    "import { usePaths } from \"@jskit-ai/shell-web/client/navigation/usePaths\";",
+    "const KIND = \"Items\";",
+    "export function viaPaths() {",
+    "  const paths = usePaths();",
+    "  return getHttpWebClient().request(paths.api(\"/notes/items\"));",
+    "}",
+    "export function viaApi() {",
+    "  const { api } = usePaths();",
+    "  return getHttpWebClient().request(api(\"notes/items\"));",
+    "}",
+    "export function viaLowerCase() {",
+    "  return getHttpWebClient().request(`/api/notes/${KIND.toLowerCase()}`);",
+    "}",
+    "export function viaReplace() {",
+    "  return getHttpWebClient().request(\"/api/notes/drafts\".replace(/drafts$/u, \"items\"));",
+    "}",
+    ""
+  ].join("\n")
+};
+
+test("usePaths().api, toLowerCase and a regular-expression replace build client paths that match their routes", async (t) => {
+  const { result } = await inspectCallsOf(t, BUILT, { httpScope: "demo", apiPrefixAliases: ALIAS });
+  assert.deepEqual(uses(result).map(({ fromFunctionId, resolution, key, keyCertainty }) => [fromFunctionId, resolution, key, keyCertainty]), [
+    ["fn:src/composables/build.js#4:8", "resolved", "GET /api/app/:slug/notes/items", "exact"],
+    ["fn:src/composables/build.js#8:8", "resolved", "GET /api/app/:slug/notes/items", "exact"],
+    ["fn:src/composables/build.js#12:8", "resolved", "GET /api/app/:slug/notes/items", "exact"],
+    ["fn:src/composables/build.js#15:8", "resolved", "GET /api/app/:slug/notes/items", "exact"]
+  ]);
 });
 
 const COMMANDS = {

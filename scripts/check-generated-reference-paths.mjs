@@ -269,5 +269,6 @@ if (path.resolve(process.argv[1] || "") === SCRIPT_PATH) {
 }
 
 export {
+  collectRelativePathReferences,
   validateGeneratedReferencePaths
 };

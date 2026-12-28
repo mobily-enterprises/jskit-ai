@@ -496,7 +496,8 @@ process.exit(17);
   });
 });
 
-test("dependency replacement stays excluded from a running Vite watcher", { timeout: 15000 }, async (t) => {
+// 1.2 s on a 2-CPU test machine (26 Dec 2026), within jskit test's 10 s test timeout.
+test("dependency replacement stays excluded from a running Vite watcher", async (t) => {
   await withProject(async (projectRoot) => {
     await writeStaleInstalledProject(projectRoot);
     const server = await createServer({
@@ -521,7 +522,7 @@ test("dependency replacement stays excluded from a running Vite watcher", { time
         }
       });
       const fakeNpm = `#!/usr/bin/env node
-// Keep the backup present while the already-running watcher processes the rename.
+// jskit-test: fixed-wait - the window in which the running watcher would report the backed-up dependencies if it watched them; the test proves it reports none
 setTimeout(() => process.exit(17), 1000);
 `;
       await withFakeNpm(projectRoot, fakeNpm, async () => {
@@ -543,8 +544,12 @@ setTimeout(() => process.exit(17), 1000);
   });
 });
 
+// The restore fails because the backup's folder is made read-only (0o500): root writes through that mode and Windows
+// has none, so there the restore succeeds and the test is skipped. CI's verify job runs it, on Linux as a user.
 test("failed dependency restoration retains and identifies the recovery backup", {
-  skip: process.platform === "win32" || process.getuid() === 0
+  skip: process.platform === "win32" ? "Windows has no read-only folder mode to make the restore fail; CI's verify job (Linux, not root) runs it"
+    : process.getuid() === 0 ? "root writes through the read-only folder that makes the restore fail; CI's verify job (Linux, not root) runs it"
+      : false
 }, async (t) => {
   for (const installExitCode of [17, 0]) {
     await t.test(installExitCode ? "failed install" : "failed graph validation", async () => {

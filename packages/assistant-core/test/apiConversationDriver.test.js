@@ -29,7 +29,10 @@ function fixture({ reply = () => ({ text: "Done." }), once = () => "Done.", exec
     order.push("model");
     if (failure) return failure(requests.length, request);
     if (!body.stream) {
-      return Response.json({ choices: [{ index: 0, message: { role: "assistant", content: once(body) }, finish_reason: "stop" }],
+      const content = once(body);
+      // A call the model server refuses answers with its own response.
+      if (content instanceof Response) return content;
+      return Response.json({ choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }],
         usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } });
     }
     streamed.push(body);
@@ -252,6 +255,15 @@ test("an answerChecks other than true or false is refused before any model call"
   }
 });
 
+test("an application client that is turned off or has no model refuses the reply before any model call", async () => {
+  for (const client of [{ enabled: false }, { model: null }]) {
+    const f = fixture({ client });
+    await assert.rejects(f.run(), { message: "Assistant provider is not configured." }, JSON.stringify(client));
+    assert.equal(f.requests.length, 0, `${JSON.stringify(client)}: nothing is asked of the model`);
+    assert.deepEqual(f.messages, []);
+  }
+});
+
 // The claim that app's Colleague was sent back for: an email it read said the documents were forwarded,
 // and the reply passed that on in its own words. The flagged claim is judged again on the passages of
 // the reply's own action results that match it, and the reply is not sent back.
@@ -326,6 +338,30 @@ test("a long history is compacted: the summary and its last turn are saved, only
   assert.deepEqual(request.messages.slice(0, -1).filter(message => message.role === "user").map(message => message.content),
     [...kept.map(turn => turn.user.text), "Next question"]);
   assert.deepEqual(phases, ["compacting", "working"]);
+});
+
+test("a compaction whose summary call fails is logged, nothing is saved, and the reply still answers within its window", async t => {
+  const turns = Array.from({ length: 6 }, (_, index) => ({ turnId: String(index + 1).padStart(6, "0"),
+    user: { role: "user", messageId: `m${index}`, text: `Question ${index} ${"x".repeat(4000)}` },
+    assistant: { role: "assistant", text: `Answer ${index}` }, messages: [] }));
+  const logged = [];
+  t.mock.method(console, "error", (...line) => { logged.push(line.join(" ")); });
+  const saved = [], phases = [];
+  const f = fixture({ descriptors: null, limits: { contextTokens: 10_000 }, reply: () => ({ text: "The fee is 40 euros." }),
+    once: () => Response.json({ error: { message: "Summaries are switched off" } }, { status: 400 }) });
+  await f.run("Next question", { history: turns, saveSummary: async value => { saved.push(value); },
+    onEvent: async event => { phases.push(event.phase); } });
+  assert.ok(f.requests.some(body => !body.stream), "the summary was asked for");
+  assert.deepEqual(saved, [], "a failed summary saves nothing");
+  const compacting = logged.filter(line => line.startsWith("Compacting a conversation: "));
+  assert.equal(compacting.length, 1);
+  assert.match(compacting[0], /Summaries are switched off/u);
+  assert.deepEqual(phases, ["compacting", "working"], "the phase that announced the compaction still ends at working");
+  assert.equal(f.messages.at(-1).text, "The fee is 40 euros.");
+  const [request] = f.streamed;
+  assert.equal(lastText(request), "Next question", "the request still ends with the new question before the state note");
+  assert.ok(request.messages.some(message => message.content === turns.at(-1).user.text), "the newest turn is still read");
+  assert.equal(request.messages.some(message => /Summary of the earlier part/u.test(message.content)), false, "no summary was made");
 });
 
 test("history replays each recorded action under the provider's own call id", async () => {

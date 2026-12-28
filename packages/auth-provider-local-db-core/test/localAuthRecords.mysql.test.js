@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
+import { isDuplicateEntryError } from "@jskit-ai/database-runtime/shared/duplicateEntry";
 import { checkForeignKeys } from "@jskit-ai/resource-runtime/server";
 import { expectEveryTableOwned } from "@jskit-ai/resource-runtime/test";
 import { LOCAL_AUTH_RESOURCES } from "../src/server/lib/localAuthResources.js";
@@ -22,6 +23,9 @@ const ACCOUNT_KEYS = ["id", "email", "displayName", "password", "createdAt", "up
 const SESSION_KEYS = ["id", "userId", "tokenHash", "previousTokenHash", "purpose", "createdAt", "expiresAt", "revokedAt", "secondFactorAt", "ip", "userAgent", "lastSeenAt",
   "signInIp", "signInUserAgent"];
 const RECOVERY_KEYS = ["id", "userId", "tokenHash", "createdAt", "expiresAt", "usedAt"];
+
+/** True for MariaDB's duplicate-entry refusal (ER_DUP_ENTRY), however the backend wraps it; never another error. */
+const isMysqlDuplicate = (error) => isDuplicateEntryError(error, { dialect: "mysql" });
 
 /** The current second, as the second-precision timestamps keep it. */
 const thisSecond = () => Math.floor(Date.now() / 1000) * 1000;
@@ -189,7 +193,11 @@ test("sessions: create, reads, revoke once, revoke a user's live sessions but on
     assert.equal(await tx.sessions.findByTokenHash("hash-missing"), null);
     assert.equal(await tx.sessions.findByTokenHash(""), null);
   });
-  await assert.rejects(backend.withTransaction((tx) => tx.sessions.create(session("ses_dup", "usr_ada", "2026-12-01T00:00:00.000Z", { tokenHash: "hash-ses_one" }))));
+  await assert.rejects(
+    backend.withTransaction((tx) => tx.sessions.create(session("ses_dup", "usr_ada", "2026-12-01T00:00:00.000Z", { tokenHash: "hash-ses_one" }))),
+    isMysqlDuplicate,
+    "a second session with the same token hash is refused as a duplicate entry"
+  );
 
   const before = thisSecond();
   const revoked = await backend.withTransaction((tx) => tx.sessions.revoke("ses_one"));
@@ -210,7 +218,8 @@ test("sessions: create, reads, revoke once, revoke a user's live sessions but on
     "ses_three expires exactly then and ses_bob before");
   assert.equal(await backend.withTransaction((tx) => tx.sessions.findById("ses_three")), null);
   assert.equal(await backend.withTransaction((tx) => tx.sessions.deleteExpired(new Date("2026-11-08T00:00:00.000Z"))), 0);
-  assert.ok(await backend.withTransaction((tx) => tx.sessions.findById("ses_one")));
+  assert.deepEqual(await backend.withTransaction((tx) => tx.sessions.findById("ses_one")), revoked,
+    "a revoked session that has not expired is kept as it was");
 });
 
 test("recovery: create, find by token hash, consume once, and consume a user's open tokens", async (context) => {
@@ -265,7 +274,8 @@ test("identities and provider sign-in attempts: links by provider subject, and a
     userId: "usr_ada", provider: "google", providerSubject: "sub-1", email: "ada@example.com", createdAt: CREATED
   });
   await backend.withTransaction((tx) => tx.identities.create(link("github", "sub-1")));
-  await assert.rejects(backend.withTransaction((tx) => tx.identities.create(link("google", "sub-1"))));
+  await assert.rejects(backend.withTransaction((tx) => tx.identities.create(link("google", "sub-1"))), isMysqlDuplicate,
+    "a second link of one provider subject is refused as a duplicate entry");
   await backend.withTransaction(async (tx) => {
     assert.equal((await tx.identities.findByProviderSubject("github", "sub-1")).provider, "github");
     assert.equal(await tx.identities.findByProviderSubject("microsoft", "sub-1"), null);

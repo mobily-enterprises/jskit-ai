@@ -10,8 +10,10 @@ export function attachmentSizeLabel(size) {
   if (bytes < 1024) {
     return `${bytes} B`;
   }
-  if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1)} KB`;
+  // The unit is chosen after rounding, so 1,048,575 bytes reads "1.0 MB", never "1024.0 KB".
+  const kilobytes = (bytes / 1024).toFixed(1);
+  if (Number(kilobytes) < 1024) {
+    return `${kilobytes} KB`;
   }
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }

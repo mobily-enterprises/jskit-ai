@@ -10,10 +10,15 @@ import { importComponent } from "../../../tooling/test-support/vueComponent.mjs"
 // stand-ins that show the props the section gives them, as attributes.
 const VIEW = new URL("../src/client/account-settings/DeleteAccountSection.vue", import.meta.url);
 const STUBS = Object.freeze({
-  "@jskit-ai/auth-web/client": "export const useAuthOAuthLaunchClient = () => ({});",
+  // The launch client, the HTTP client and the shell's snackbar record what the section sends them.
+  "@jskit-ai/auth-web/client":
+    "export const useAuthOAuthLaunchClient = () => ({ reauthorizeNatively: async (provider) => { globalThis.__deleteAccountTest.reauthorized.push(provider); return 'apple-code'; } });",
   "@jskit-ai/auth-web/client/views/SecondFactorDialog": "export default globalThis.__deleteAccountTest.SecondFactorDialog;",
-  "@jskit-ai/http-runtime/client": "export const signOutAppCredentials = async () => {};",
-  "@jskit-ai/http-web/client": "export const getHttpWebClient = () => ({});",
+  "@jskit-ai/http-runtime/client": "export const signOutAppCredentials = globalThis.__deleteAccountTest.signOutAppCredentials;",
+  "@jskit-ai/http-web/client":
+    "export const getHttpWebClient = () => ({ request: async (path, options) => { globalThis.__deleteAccountTest.requests.push({ path, options }); return {}; } });",
+  "@jskit-ai/shell-web/client/error":
+    "export const useShellWebErrorRuntime = () => ({ report: (entry) => globalThis.__deleteAccountTest.reports.push(entry) });",
   "@jskit-ai/shell-web/client/directives/vPending": "export const vPending = { getSSRProps: ({ value }) => ({ 'data-pending': String(value) }) };",
   "@jskit-ai/shell-web/client/ui": "export const useShellUi = () => globalThis.__deleteAccountTest.ui;",
   "../composables/useDeleteAccount.js":
@@ -35,6 +40,10 @@ const stand = (tag, props = []) => defineComponent({
 globalThis.__deleteAccountTest = {
   state: null,
   options: null,
+  requests: [],
+  reports: [],
+  reauthorized: [],
+  signOutAppCredentials: async () => {},
   // The app's kit: a Button that shows the emphasis and tone it is given.
   ui: { Button: stand("button", ["emphasis", "tone", "type"]) },
   SecondFactorDialog: defineComponent({ props: { open: Boolean }, setup: (props) => () => h("aside", { "data-second-factor": String(props.open) }) })
@@ -104,4 +113,36 @@ test("a refusal is emitted to the page as refused, so the page placing the secti
   const refusal = { status: 409, code: "workspaces.owner.deletionRefused", message: "You own a workspace.", field: "", error: null };
   globalThis.__deleteAccountTest.options.refused(refusal);
   assert.deepEqual(heard, [refusal]);
+});
+
+test("the section DELETEs /api/account, asks the phone's sheet for a provider's code, forgets an app's tokens, leaves for / and reports a refusal in the snackbar", async (t) => {
+  await render(deletion(), VUETIFY);
+  const { options } = globalThis.__deleteAccountTest;
+  globalThis.__deleteAccountTest.requests = [];
+  globalThis.__deleteAccountTest.reports = [];
+  globalThis.__deleteAccountTest.reauthorized = [];
+
+  await options.request({ password: "secret" });
+  assert.deepEqual(globalThis.__deleteAccountTest.requests, [{ path: "/api/account", options: { method: "DELETE", body: { password: "secret" } } }]);
+
+  assert.equal(await options.reauthorizeNatively("apple"), "apple-code");
+  assert.deepEqual(globalThis.__deleteAccountTest.reauthorized, ["apple"]);
+  assert.equal(options.forgetAppCredentials, globalThis.__deleteAccountTest.signOutAppCredentials);
+
+  const assigned = [];
+  Object.defineProperty(globalThis, "location", { value: { assign: (url) => assigned.push(url) }, configurable: true });
+  t.after(() => delete globalThis.location);
+  options.leave();
+  assert.deepEqual(assigned, ["/"]);
+
+  options.report("You own a workspace.");
+  assert.deepEqual(globalThis.__deleteAccountTest.reports, [{
+    source: "users-web.delete-account",
+    message: "You own a workspace.",
+    intent: "action-feedback",
+    severity: "error",
+    channel: "snackbar",
+    dedupeKey: "users-web.delete-account:You own a workspace.",
+    dedupeWindowMs: 3000
+  }]);
 });

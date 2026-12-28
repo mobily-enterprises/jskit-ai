@@ -2,82 +2,48 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createService } from "../src/server/consoleSettings/consoleSettingsService.js";
 
+// What the settings answer, refusals included, is proved on the real repository in
+// consoleSettingsRepository.mysql.test.js. Here: the owner check runs before the read or the write, and a refusal
+// reaches neither.
 function createFixture({ deny = false } = {}) {
-  const calls = {
-    requireConsoleOwner: [],
-    updateSingleton: []
-  };
-
+  const calls = [];
+  const refusal = Object.assign(new Error("Forbidden."), { status: 403 });
   const service = createService({
     consoleService: {
       async requireConsoleOwner(context) {
-        calls.requireConsoleOwner.push(context || null);
-        if (deny) {
-          const error = new Error("Forbidden.");
-          error.status = 403;
-          throw error;
-        }
+        calls.push(["requireConsoleOwner", context]);
+        if (deny) throw refusal;
       }
     },
     consoleSettingsRepository: {
       async getSingleton() {
-        return {};
+        calls.push(["getSingleton"]);
+        return { settings: {} };
       },
       async updateSingleton() {
-        calls.updateSingleton.push("touched");
-        return {};
+        calls.push(["updateSingleton"]);
+        return { settings: {} };
       }
     }
   });
-
-  return { service, calls };
+  return { service, calls, refusal };
 }
 
-test("consoleSettingsService.getSettings requires owner access and returns normalized payload", async () => {
-  const { service, calls } = createFixture();
-  const context = {
-    actor: {
-      id: 7
-    }
-  };
-
-  const response = (await service.getSettings({ context })).value;
-
-  assert.deepEqual(calls.requireConsoleOwner, [context]);
-  assert.deepEqual(response, {
-    settings: {}
-  });
+test("consoleSettingsService checks the console owner before it reads or writes", async () => {
+  const context = { actor: { id: 7 } };
+  const reading = createFixture();
+  await reading.service.getSettings({ context });
+  assert.deepEqual(reading.calls, [["requireConsoleOwner", context], ["getSingleton"]]);
+  const writing = createFixture();
+  await writing.service.updateSettings({ context });
+  assert.deepEqual(writing.calls, [["requireConsoleOwner", context], ["updateSingleton"]]);
 });
 
-test("consoleSettingsService.updateSettings requires owner access before writing", async () => {
-  const { service, calls } = createFixture();
-  const context = {
-    actor: {
-      id: 7
-    }
-  };
-
-  const response = (await service.updateSettings({ context })).value;
-
-  assert.deepEqual(calls.requireConsoleOwner, [context]);
-  assert.deepEqual(calls.updateSingleton, ["touched"]);
-  assert.deepEqual(response, {
-    settings: {}
-  });
-});
-
-test("consoleSettingsService denies access when owner validation fails", async () => {
-  const { service } = createFixture({ deny: true });
-
-  await assert.rejects(
-    () =>
-      service.getSettings({
-        context: {
-          actor: {
-            id: 9
-          }
-        }
-      }),
-    (error) => error?.status === 403
-  );
+test("consoleSettingsService refused by the owner check neither reads nor writes", async () => {
+  const context = { actor: { id: 9 } };
+  for (const operation of ["getSettings", "updateSettings"]) {
+    const { service, calls, refusal } = createFixture({ deny: true });
+    await assert.rejects(service[operation]({ context }), (error) => error === refusal, operation);
+    assert.deepEqual(calls, [["requireConsoleOwner", context]], `${operation} stops at the refusal`);
+  }
 });

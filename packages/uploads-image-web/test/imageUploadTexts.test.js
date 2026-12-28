@@ -67,11 +67,10 @@ test("the upload dashboard note keeps its English", () => {
 test("managed image feedback keeps its English and accepts message keys", async () => {
   const feedbackEvents = [];
   createManagedRuntime(feedbackEvents).openEditor();
-  createManagedRuntime(feedbackEvents, {
+  await createManagedRuntime(feedbackEvents, {
     uploadEndpoint: "/api/photo",
     deleteRequest: async () => ({ body: null, response: { ok: false } })
   }).deleteAsset();
-  await new Promise((resolve) => setImmediate(resolve));
   createManagedRuntime(feedbackEvents, { messages: { endpointUnavailable: "jskit.uploads.imageAsset.deleteUnavailable" } }).openEditor();
 
   assert.deepEqual(feedbackEvents, [

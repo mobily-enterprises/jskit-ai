@@ -62,8 +62,7 @@ Independent capacity requires separate instances or appropriate usage limits.
 
 `test/mcp.test.js` uses the real SDK, JSON/SSE response fixtures and encrypted
 file storage to exercise discovery, tool calls, input policy, restart, rotation,
-changed destinations, isolation, failure handling and cancellation. The editor
-test checks the same URL/reference fields and reload. `test/n8nOAuth.test.js`
+changed destinations, isolation, failure handling and cancellation. `test/n8nOAuth.test.js`
 exercises OAuth with controlled discovery, registration and token responses.
 Automatic assistant attachment, stdio, resources/prompts, live n8n and generated
 apps are not tested.

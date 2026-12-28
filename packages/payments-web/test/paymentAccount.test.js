@@ -52,11 +52,18 @@ test('billing component preserves read state and guards checkout while leaving a
     assert.match(text(), /23/);
     choose().props.onClick();
     assert.deepEqual(events, [['checkout', 'pro']]);
+    const region = () => all().find((item) => item.type === 'section' && item.props['aria-label'] === 'Subscription and billing');
+    const labelled = (label) => all().find((item) => item.type === 'button' && all(item).some((child) => child.text === label));
+    assert.equal(region().props['aria-busy'], false);
+    labelled('Manage billing').props.onClick();
+    assert.deepEqual(events.at(-1), ['portal']);
     props.pending = true;
     await nextTick();
+    assert.equal(region().props['aria-busy'], true, 'a pending action marks the region busy');
     assert.equal(choose().props.disabled, true);
+    assert.equal(labelled('Manage billing').props.disabled, true);
     choose().props.onClick();
-    assert.equal(events.length, 1);
+    assert.equal(events.length, 2);
     props.pending = false;
     props.account.subscriptions = [{ id: 'sub_a', planId: 'pro', status: 'past_due', periodEnd: 0 }];
     await nextTick();
@@ -65,12 +72,14 @@ test('billing component preserves read state and guards checkout while leaving a
     props.account.subscriptions = [];
     props.canManage = false;
     await nextTick();
+    assert.match(text(), /A billing administrator can manage this account\./);
     choose().props.onClick();
-    assert.equal(events.length, 1);
+    assert.equal(events.length, 2);
     props.loadError = 'Billing could not load';
     await nextTick();
     assert.equal(choose(), undefined);
-    assert.match(text(), /Billing could not load/);
+    const alert = all().find((item) => item.props.role === 'alert');
+    assert.match(all(alert).map((item) => item.text).join(' '), /Billing could not load/, 'the load error is announced as an alert');
     all().find((item) => item.type === 'button').props.onClick();
     assert.deepEqual(events.at(-1), ['refresh']);
     props.loadError = '';
@@ -78,7 +87,8 @@ test('billing component preserves read state and guards checkout while leaving a
     props.loading = true;
     await nextTick();
     assert.match(text(), /Loading billing/);
-    assert.equal(choose(), undefined);
+    assert.equal(region().props['aria-busy'], true);
+    assert.deepEqual(all().filter((item) => item.type === 'button'), [], 'nothing to press while the account loads');
     props.loading = false;
     props.account = { balance: 0, features: [], subscriptions: [], hasCustomer: true };
     await nextTick();
@@ -114,5 +124,6 @@ test('billing component preserves read state and guards checkout while leaving a
     props.canReadHistory = false;
     await nextTick();
     assert.doesNotMatch(text(), /No billing records found/);
+    assert.equal(all().some((item) => item.type === 'section' && item.props['aria-label'] === 'Billing history'), false);
   } finally { app?.unmount(); await rm(directory, { recursive: true, force: true }); }
 });

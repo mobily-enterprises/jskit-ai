@@ -9,6 +9,7 @@ import { createSchema } from "json-rest-schema";
 import { createActionCatalogue } from "@jskit-ai/kernel/server/actions";
 import { createConversationRuntime, createConversationTranscript, createFileConversationStorage } from "@jskit-ai/assistant-core/server/conversation";
 import { createRouter } from "../../kernel/server/http/lib/router.js";
+import { testEnvironment } from "../../../tooling/test-support/testEnvironment.mjs";
 import { actionIds } from "../src/server/actionIds.js";
 import { createAssistantActions } from "../src/server/actions.js";
 import { registerRoutes } from "../src/server/registerRoutes.js";
@@ -480,7 +481,9 @@ test("the supplied runtime route/action path imports without SQL or the old chat
     const routes = [];
     registerRoutes({ register(...args) { routes.push(args); } }, options);
     assert.equal(routes.length, 7);
-  `], { encoding: "utf8" });
+  `], { encoding: "utf8", timeout: 8_000,
+    env: testEnvironment() });
+  assert.equal(result.error, undefined, "the child ends within its time limit");
   assert.equal(result.status, 0, result.stderr);
 });
 

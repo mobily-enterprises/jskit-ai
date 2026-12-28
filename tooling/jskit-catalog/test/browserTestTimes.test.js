@@ -9,6 +9,7 @@ import { after, before, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import SlowestTests, { recordBrowserBounds } from "../scripts/browser-test-times.mjs";
 import { browserTestConfig } from "../scripts/browser-tests.mjs";
+import { testEnvironment } from "./support/environment.js";
 
 const JSKIT = fileURLToPath(new URL("../scripts/jskit.mjs", import.meta.url));
 const PLAYWRIGHT = path.dirname(createRequire(import.meta.url).resolve("@playwright/test/package.json"));
@@ -89,11 +90,7 @@ let first;
 
 /** `node <args>` in the project (or `cwd`), as a person runs it, outside this run's own test context: its exit code and output. */
 async function run(args, { cwd = root, more = {} } = {}) {
-  const env = { ...process.env, PLAYWRIGHT_BASE_URL: MANAGED, ...more };
-  for (const name of ["NODE_TEST_CONTEXT", "JSKIT_TEST_FILE_STOPS", "PLAYWRIGHT_WORKERS", "PLAYWRIGHT_PORT", "PLAYWRIGHT_WORKER_TARGETS",
-    "PLAYWRIGHT_STORAGE_STATE", "TEST_PARALLEL_INDEX"]) {
-    delete env[name];
-  }
+  const env = testEnvironment({ PLAYWRIGHT_BASE_URL: MANAGED, ...more });
   const child = spawn(process.execPath, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
   let output = "";
   for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => { output += chunk; });

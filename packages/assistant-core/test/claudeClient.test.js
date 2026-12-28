@@ -386,7 +386,8 @@ test("unregistered headless controls are denied and repeated active control IDs 
   const stream = fakeStream(frame => response.resolve(frame));
   const client = createClaudeJsonClient({ stream });
   stream.push('{"type":"control_request","request_id":"permission","request":{"subtype":"can_use_tool"}}\n');
-  assert.equal((await response.promise).response.subtype, "error");
+  assert.deepEqual(await response.promise, { type: "control_response", response: { subtype: "error", request_id: "permission",
+    error: "This control request requires the native Claude Code terminal." } }, "a client with no control handler answers with the reason");
   client.close();
   await client.completion;
 
@@ -430,7 +431,8 @@ test("Claude never sends an unsupported Send now that an older CLI would interpr
   const stream = fakeStream(frame => writes.push(frame));
   const client = createClaudeJsonClient({ stream });
   try {
-    await assert.rejects(client.send("Keep workers", { sendNow: true }), /does not support.*Send now/);
+    await assert.rejects(client.send("Keep workers", { sendNow: true }), { message: "This Claude version does not support targeted Send now.",
+      messageCode: "assistant.claude.sendNowUnsupported", delivery: "not-sent" });
     assert.equal(writes.length, 0, "Capability failure precedes both input and control writes");
   } finally { client.close(); }
 });

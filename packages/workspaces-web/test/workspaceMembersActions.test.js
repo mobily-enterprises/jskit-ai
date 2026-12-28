@@ -5,7 +5,8 @@ import test from "node:test";
 // The commands and feedback stand in for http-web's, so the test sees which reads each action makes afterwards and
 // which notice each one shows. `commandResult.value` is what every command answers; `notices` records each notice.
 // Like http-web's, a command sends nothing and answers null while it runs; `commandControl.hold` keeps the next run
-// open until `commandControl.release()`, and `commandControl.fail` is the error the next run is refused with.
+// open until `commandControl.release()`, and `commandControl.fail` is the error the next run is refused with. Like
+// http-web's, an error notice shows the error's own message, and the caller's fallback for an error without one.
 const commandUrl = import.meta.resolve("@jskit-ai/http-web/client/composables/useCommand");
 const feedbackUrl = import.meta.resolve("@jskit-ai/http-web/client/composables/useUiFeedback");
 const hooks = registerHooks({
@@ -46,7 +47,7 @@ const hooks = registerHooks({
           "  clear() {},",
           "  success(message) { notices.push({ style: 'success', message }); },",
           "  warning(message) { notices.push({ style: 'warning', message }); },",
-          "  error(error) { notices.push({ style: 'error', message: error.message }); }",
+          "  error(error, fallback = '') { notices.push({ style: 'error', message: error?.message || fallback }); }",
           "});"
         ].join("\n")
       };
@@ -199,4 +200,56 @@ test("an invite answered without a delivery claims no email either", async () =>
   await actions.submitInvite();
 
   assert.deepEqual(notices, [{ style: "success", message: "Invite created. Copy the invite link to share it." }]);
+});
+
+// The page's clipboard for one test: `clipboard` stands in for navigator.clipboard, and null is a browser that offers
+// none, as on an insecure origin.
+function withClipboard(t, clipboard) {
+  Object.defineProperty(globalThis.navigator, "clipboard", { value: clipboard, configurable: true });
+  t.after(() => {
+    delete globalThis.navigator.clipboard;
+  });
+}
+
+async function createdInvite() {
+  commandResult.value = { inviteUrl: INVITE_URL, inviteDelivery: { status: "simulated" } };
+  const membersActionsState = membersActions();
+  await membersActionsState.actions.submitInvite();
+  notices.length = 0;
+  return membersActionsState;
+}
+
+test("Copy link writes the created invite link to the clipboard and says it was copied", async (t) => {
+  const written = [];
+  withClipboard(t, { async writeText(text) { written.push(text); } });
+  const { actions, isCopyingInviteLink } = await createdInvite();
+
+  await actions.copyCreatedInviteLink();
+
+  assert.deepEqual(written, [INVITE_URL]);
+  assert.deepEqual(notices, [{ style: "success", message: "Invite link copied." }]);
+  assert.equal(isCopyingInviteLink.value, false);
+});
+
+test("Copy link where the browser offers no clipboard says the link is ready to copy", async (t) => {
+  withClipboard(t, null);
+  const { actions } = await createdInvite();
+
+  await actions.copyCreatedInviteLink();
+
+  assert.deepEqual(notices, [{ style: "success", message: "Invite link ready to copy." }]);
+});
+
+test("Copy link the clipboard refuses says the link could not be copied", async (t) => {
+  withClipboard(t, {
+    async writeText() {
+      throw new DOMException("", "NotAllowedError");
+    }
+  });
+  const { actions, isCopyingInviteLink } = await createdInvite();
+
+  await actions.copyCreatedInviteLink();
+
+  assert.deepEqual(notices, [{ style: "error", message: "Unable to copy invite link." }]);
+  assert.equal(isCopyingInviteLink.value, false);
 });

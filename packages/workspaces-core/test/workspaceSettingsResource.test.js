@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { validateOperationSection } from "@jskit-ai/http-runtime/shared/validators/operationValidation";
-import { resolveSchemaTransportSchemaDefinition } from "@jskit-ai/kernel/shared/validators";
+import { validateSchemaPayload } from "@jskit-ai/kernel/shared/validators";
 import { resolveWorkspaceThemePalettes } from "@jskit-ai/workspaces-core/shared/settings";
 import {
   WORKSPACE_SETTINGS_FIELD_KEYS,
@@ -83,7 +83,7 @@ test("workspace settings patch body rejects unknown fields", async () => {
   });
 
   assert.equal(parsed.ok, false);
-  assert.equal(typeof parsed.fieldErrors.avatarUrl, "string");
+  assert.deepEqual(parsed.fieldErrors, { avatarUrl: "Field not allowed" });
 });
 
 test("workspace settings create body requires full-write fields", async () => {
@@ -101,13 +101,9 @@ test("workspace settings create body requires full-write fields", async () => {
   assert.equal(parsed.fieldErrors.invitesEnabled, "invitesEnabled is required.");
 });
 
-test("workspace settings output schema accepts already-shaped service payloads", () => {
-  const outputSchema = resolveSchemaTransportSchemaDefinition(workspaceSettingsCrud.operations.view.output, {
-    context: "workspaceSettings.view.output",
-    defaultMode: "replace"
-  });
-  const settingsRef = outputSchema.properties.settings.allOf[0].$ref.replace(/^#\/definitions\//, "");
-  const settingsSchema = outputSchema.definitions[settingsRef];
+test("workspace settings output schema accepts already-shaped service payloads and refuses an unknown property", () => {
+  const output = workspaceSettingsCrud.operations.view.output;
+  const validate = (payload) => validateSchemaPayload(output, payload, { phase: "output", context: "workspaceSettings.view.output" });
   const expectedTheme = resolveWorkspaceThemePalettes({
     lightPrimaryColor: "#0F6B54"
   });
@@ -127,19 +123,19 @@ test("workspace settings output schema accepts already-shaped service payloads",
       darkSurfaceColor: expectedTheme.dark.surfaceColor,
       darkSurfaceVariantColor: expectedTheme.dark.surfaceVariantColor,
       invitesEnabled: false,
+      invitesRequireSameEmail: false,
       invitesAvailable: true,
+      invitesAnyAccountAvailable: false,
       invitesEffective: false
     },
     roleCatalog: createRoleCatalog()
   };
 
-  assert.equal(outputSchema.type, "object");
-  assert.equal(outputSchema.additionalProperties, false);
-  assert.equal(outputSchema.properties.workspace["x-json-rest-schema"]?.castType, "object");
-  assert.equal(outputSchema.properties.settings["x-json-rest-schema"]?.castType, "object");
-  assert.equal(outputSchema.properties.roleCatalog["x-json-rest-schema"]?.castType, "object");
-  assert.equal(settingsSchema.properties.lightPrimaryColor.type, "string");
-  assert.equal(payload.settings.lightPrimaryColor, "#0F6B54");
+  assert.deepEqual(validate(payload), JSON.parse(JSON.stringify(payload)));
+  assert.throws(() => validate({ ...payload, extra: true }), (error) => {
+    assert.deepEqual(error.fieldErrors, { extra: "Field not allowed" });
+    return true;
+  });
 });
 
 async function importWithIdentity(url, identity) {

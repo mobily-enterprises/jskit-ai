@@ -125,17 +125,13 @@ configuration updates; redirects do not migrate authenticated requests.
 
 ## Focused proof and limits
 
-The WordPress-family suite uses simulated HTTP and actual encrypted JSON files.
-It covers Basic headers, restart, rotation, ownership, disconnect, changed
-destinations, subdirectories, validation, pagination and failure responses.
-Editor checks cover required fields, invalid URLs/identifiers, raw-secret
-rejection, setup links and save/reload. Live signup, consent, store operations
-and sample-app generation are excluded. Controlled operation tests cover native
-write bodies, validation, identity mismatches, uncertain writes and webhook
-signatures. Custom order statuses and the automatic key-consent flow are not
-implemented. Expanded/compact configuration and lifecycle checks passed; the
-latest compact pass also checks refund and reporting guidance. The isolated
-installed-package suite passed 26/26 with controlled HTTP and file storage.
+The WordPress-family suite, `test/wordpress.test.js`, uses simulated HTTP and
+actual encrypted JSON files. It covers Basic headers, restart, rotation,
+ownership, disconnect, changed destinations, subdirectories, validation,
+pagination and failure responses, and WooCommerce's native write bodies,
+validation, identity mismatches, uncertain writes and webhook signatures. Live
+signup, consent, store operations and sample-app generation are excluded. Custom
+order statuses and the automatic key-consent flow are not implemented.
 
 
 ## Store record discovery

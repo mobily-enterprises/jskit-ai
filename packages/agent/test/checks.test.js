@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MockLanguageModelV4 } from "ai/test";
-import { LEAKED_MARKUP, stoppedShort, toolRecord, unsupportedClaims, withoutClosingWords, withoutMarkup } from "../src/server/index.js";
+import { LEAKED_MARKUP, checkTexts, reportsActions, stoppedShort, toolRecord, unsupportedClaims, withoutClosingWords, withoutMarkup } from "../src/server/index.js";
 
 // Raw model markup that leaked into replies in evaluations: it's spotted, and people only ever see
 // the reply without it.
@@ -198,4 +198,36 @@ test("a reply's closing words, with the reasoning before them, are dropped; its 
   assert.deepEqual(withoutClosingWords([...steps, closing]), steps);
   assert.deepEqual(withoutClosingWords([...steps, { role: "assistant", content: "I forwarded it." }]), steps);
   assert.deepEqual(withoutClosingWords(steps), steps, "a reply ending on a step keeps it");
+});
+
+// Only a reply that says something was done in it goes to the claims check: plans, offers and
+// questions don't.
+test("a reply that claims an action is sent to the claims check; plans, offers and questions are not", () => {
+  for (const text of [
+    "I've saved the draft to your files.",
+    "Done, the meeting is booked for 3pm.",
+    "Both documents were forwarded to the vessel.",
+    "I have updated the CRM record and sent the email."
+  ]) assert.equal(reportsActions(text), true, text);
+  for (const text of [
+    "I'll save the draft once you confirm.",
+    "Shall I book the meeting for 3pm?",
+    "Here is the plan: first read the file, then summarise it.",
+    "Would you like me to send the email?",
+    "",
+    null
+  ]) assert.equal(reportsActions(text), false, String(text));
+});
+
+// The notes that send a reply back are signed by the app and say what to do.
+test("the notes that send a reply back are signed by the app, and the claims note quotes each claim", () => {
+  const texts = checkTexts("Acme");
+  assert.match(texts.stoppedShort, /^\(Check from Acme: your reply ended by saying what you'd do next/u);
+  assert.match(texts.markup, /^\(Check from Acme: your last message contained raw markup/u);
+  assert.equal(
+    texts.unsupported(["I saved the file", "the email is sent"]),
+    "(Check from Acme: your reply says \"I saved the file\", \"the email is sent\", but no tool in this reply did that, so it hasn't happened. Do it now with the right tool, or answer again without saying it's done.)"
+  );
+  assert.match(texts.resumed, /^\(This reply was interrupted part-way, when the server running it stopped\./u);
+  assert.ok(!texts.resumed.includes("Acme"), "the resumed note is the engine's own, unsigned");
 });

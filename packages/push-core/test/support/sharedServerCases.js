@@ -1,6 +1,7 @@
 // Two servers of one application on one database, as behind a router that sends each call to either with no sticky
 // routing: what one learns from Apple or Google about the devices and the senders, the other acts on.
 import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
 import { answer, testCredentials } from "./credentials.js";
 import { as, startPushServers } from "./pushHarness.js";
 
@@ -131,8 +132,12 @@ async function proveConcurrentFirstSettingsSavesBothAnswer(t) {
     first.updateSettings({ kindsOff: ["mention"], showText: true }, as(1)),
     second.updateSettings({ kindsOff: ["digest"], showText: false }, as(1))
   ]);
-  assert.equal(saved.length, 2);
+  const mention = { kindsOff: ["mention"], showText: true, quietFrom: null, quietTo: null, timeZone: null };
+  const digest = { kindsOff: ["digest"], showText: false, quietFrom: null, quietTo: null, timeZone: null };
+  assert.deepEqual(saved, [mention, digest], "each save answers the settings it saved");
   assert.equal(Number((await knex("push_settings").count({ count: "*" }))[0].count), 1, "one row a person");
+  const kept = (await first.readOverview(as(1))).settings;
+  assert.ok(isDeepStrictEqual(kept, mention) || isDeepStrictEqual(kept, digest), `the row holds one save's settings whole: ${JSON.stringify(kept)}`);
 }
 
 export {

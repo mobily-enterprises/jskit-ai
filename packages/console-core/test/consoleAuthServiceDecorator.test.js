@@ -116,3 +116,35 @@ test("console auth service decorator safely shadows authenticateRequest on a fro
     writable: false
   });
 });
+
+// Fastify gives the route's own path in routeOptions.url and the request's in url, with its query string: the session
+// read is told by its path whichever the request carries, without a query or fragment.
+test("console auth service decorator tells the session read by its path, whatever query, fragment or route form it carries", async () => {
+  const seededBy = async (request) => {
+    const ownerSeeds = [];
+    const decorator = createConsoleAuthServiceDecorator({
+      consoleService: {
+        async ensureInitialConsoleMember(userId) {
+          ownerSeeds.push(String(userId));
+          return String(userId);
+        }
+      }
+    });
+    const authService = decorator.decorateAuthService({
+      async authenticateRequest() {
+        return { authenticated: true, actor: { id: "5" } };
+      }
+    });
+    await authService.authenticateRequest(request);
+    return ownerSeeds;
+  };
+
+  assert.deepEqual(await seededBy({ url: "/api/session?x=1" }), ["5"], "a query string");
+  assert.deepEqual(await seededBy({ url: "/api/session#top" }), ["5"], "a fragment");
+  assert.deepEqual(await seededBy({ routeOptions: { url: "/api/session" } }), ["5"], "only the route's path");
+  assert.deepEqual(await seededBy({ routeOptions: { url: "/api/session" }, url: "/api/session?fresh=1" }), ["5"]);
+  assert.deepEqual(await seededBy({ routerPath: "/api/session" }), ["5"], "an older Fastify's routerPath");
+  assert.deepEqual(await seededBy({ raw: { url: "/api/session?x=1" } }), ["5"], "only the raw request's url");
+  assert.deepEqual(await seededBy({ routeOptions: { url: "/api/bootstrap" }, url: "/api/session" }), [], "the route's own path decides");
+  assert.deepEqual(await seededBy({ url: "/api/sessions" }), [], "another path");
+});

@@ -334,3 +334,31 @@ test("grant policy sees stored session and server context and rejects before wri
   assert.equal(calls, 3);
   assert.equal(watch.calls.patches.length, 0);
 });
+
+test("each workflow refuses a request without a signed-in actor, a workspace slug or a session id before reading anything", async () => {
+  const unread = { async query() { throw new Error("read before the request was checked"); } };
+  const sessions = createWatchSessionRepository();
+  const service = createService({
+    grantPolicy: { authorizeGrant: async () => true },
+    rewardedRulesRepository: unread,
+    rewardedProviderConfigsRepository: unread,
+    rewardedWatchSessionsRepository: sessions,
+    rewardedUnlockReceiptsRepository: unread
+  });
+  const authRequired = { status: 401, code: "rewarded.auth.required", message: "Authentication required." };
+  const slugRequired = { status: 400, code: "rewarded.request.workspaceSlugRequired", message: "workspaceSlug is required." };
+  const sessionRequired = { status: 400, code: "rewarded.request.sessionIdRequired", message: "sessionId is required." };
+  const gate = { workspaceSlug: "alpha", gateKey: "progress-logging" };
+  for (const context of [{}, { requestMeta: { request: { user: { id: "  " } } } }]) {
+    await assert.rejects(service.getCurrentState(gate, { context }), authRequired);
+    await assert.rejects(service.startGate(gate, { context }), authRequired);
+    await assert.rejects(service.grantReward({ ...gate, sessionId: "41" }, { context }), authRequired);
+    await assert.rejects(service.closeSession({ ...gate, sessionId: "41" }, { context }), authRequired);
+  }
+  await assert.rejects(service.getCurrentState({ gateKey: "progress-logging", workspaceSlug: "  " }, { context: REQUEST_CONTEXT }), slugRequired);
+  await assert.rejects(service.grantReward({ sessionId: "41" }, { context: REQUEST_CONTEXT }), slugRequired);
+  for (const sessionId of [undefined, null, "", "   "]) {
+    await assert.rejects(service.grantReward({ workspaceSlug: "alpha", sessionId }, { context: REQUEST_CONTEXT }), sessionRequired);
+  }
+  assert.deepEqual(sessions.calls.patches, []);
+});

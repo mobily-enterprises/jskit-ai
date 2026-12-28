@@ -83,7 +83,7 @@ test("OpenCode deletes an exact message without reverting project files", async 
   assert.equal(await client.deleteMessage("ses_test", "msg_test"), true);
   assert.equal(calls[0].method, "DELETE");
   assert.equal(new URL(calls[0].url).pathname, "/session/ses_test/message/msg_test");
-  assert.ok(calls[0].headers.Authorization || calls[0].headers.authorization);
+  assert.equal(calls[0].headers.authorization, `Basic ${Buffer.from("opencode:test-password").toString("base64")}`);
   await assert.rejects(client.deleteMessage("ses_test", ""), /requires a message id/);
   assert.equal(calls.length, 1);
 });

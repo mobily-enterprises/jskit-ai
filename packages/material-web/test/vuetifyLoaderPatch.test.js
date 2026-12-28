@@ -7,6 +7,7 @@ import process from "node:process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { testEnvironment } from "../../../tooling/test-support/testEnvironment.mjs";
 import { PATCH, TARGETS, main, patchSource, patchVuetify } from "../scripts/patch-vuetify-loaders.mjs";
 
 const execFileAsync = promisify(execFile);
@@ -32,15 +33,17 @@ async function installedVuetify() {
   }
 }
 
-// The installed Vuetify's files as Vuetify publishes them: the install may have patched them already.
+// The installed Vuetify's files as Vuetify publishes them (the install may have patched them already), read once with
+// the file: every test only reads them, and writes its own copy.
 async function publishedVuetify() {
   const vuetify = await installedVuetify();
   const files = {};
   for (const file of ["package.json", ...Object.keys(TARGETS), ...UNTOUCHED]) {
     files[file] = (await readFile(path.join(vuetify, file), "utf8")).replaceAll(PATCH, "");
   }
-  return files;
+  return Object.freeze(files);
 }
+const published = await publishedVuetify();
 
 async function writeVuetify(directory, files) {
   for (const [file, text] of Object.entries(files)) {
@@ -68,7 +71,6 @@ async function runPatch(project) {
 const count = (text, part) => text.split(part).length - 1;
 
 test("the patch passes { immediate: false } to the three loaders' calls in lib and every bundle, and to no other call", async (t) => {
-  const published = await publishedVuetify();
   const vuetify = path.join(await temporaryDirectory(t), "node_modules", "vuetify");
   await writeVuetify(vuetify, published);
 
@@ -91,16 +93,15 @@ test("the patch passes { immediate: false } to the three loaders' calls in lib a
 
 test("Vuetify 4.3.3's loader modules, as published, take the same patch", async () => {
   for (const [file, loaders] of Object.entries(TARGETS).filter(([file]) => file.startsWith("lib/"))) {
-    const published = await readFile(path.join(FIXTURE_4_3_3, file), "utf8");
-    const result = patchSource(published, loaders);
+    const fixture = await readFile(path.join(FIXTURE_4_3_3, file), "utf8");
+    const result = patchSource(fixture, loaders);
     assert.equal(result.patched, 1, file);
     assert.equal(count(result.source, `useElementIntersection(root${PATCH})`), 1, file);
-    assert.equal(result.source.replaceAll(PATCH, ""), published, file);
+    assert.equal(result.source.replaceAll(PATCH, ""), fixture, file);
   }
 });
 
 test("a second run changes nothing, and a reinstalled Vuetify is patched again", async (t) => {
-  const published = await publishedVuetify();
   const project = await temporaryDirectory(t);
   const vuetify = path.join(project, "node_modules", "vuetify");
   await writeVuetify(vuetify, published);
@@ -123,7 +124,6 @@ test("a second run changes nothing, and a reinstalled Vuetify is patched again",
 });
 
 test("a Vuetify whose loaders are fixed or rewritten is left exactly as it is, with one line naming #23393", async (t) => {
-  const published = await publishedVuetify();
   const lib = "lib/components/VProgressLinear/VProgressLinear.js";
   const labs = "dist/vuetify-labs.esm.js";
   const variants = {
@@ -135,25 +135,32 @@ test("a Vuetify whose loaders are fixed or rewritten is left exactly as it is, w
       `${labs}: 0 definitions of VLoadingIndicator`],
     "a bundle gone": ["dist/vuetify.cjs", () => null, "dist/vuetify.cjs: missing"]
   };
+  // One published copy, written once: each variant changes only its own file in it, and puts it back once the patch
+  // has left every file as the variant wrote it.
+  const project = await temporaryDirectory(t);
+  const vuetify = path.join(project, "node_modules", "vuetify");
+  await writeVuetify(vuetify, published);
+  const version = JSON.parse(published["package.json"]).version;
   for (const [variant, [file, change, reason]] of Object.entries(variants)) {
-    const project = await temporaryDirectory(t);
-    const vuetify = path.join(project, "node_modules", "vuetify");
     const files = { ...published, [file]: change(published[file]) };
     assert.notEqual(files[file], published[file], variant);
-    if (files[file] === null) delete files[file];
-    await writeVuetify(vuetify, files);
+    if (files[file] === null) {
+      delete files[file];
+      await rm(path.join(vuetify, file));
+    } else {
+      await writeVuetify(vuetify, { [file]: files[file] });
+    }
 
-    const version = JSON.parse(published["package.json"]).version;
     assert.deepEqual(await runPatch(project), [
       `${LINE} Vuetify ${version} (node_modules/vuetify) does not have the idle-loader code patched for vuetifyjs/vuetify#23393 ` +
       `(${reason}); left it unchanged.`
     ], variant);
     assert.deepEqual(await readVuetify(vuetify, Object.keys(files)), files, `${variant}: no file changed`);
+    await writeVuetify(vuetify, { [file]: published[file] });
   }
 });
 
 test("Vuetify's copies nested under other packages are patched with the one INIT_CWD resolves to, and no other", async (t) => {
-  const published = await publishedVuetify();
   const root = await temporaryDirectory(t);
   const project = path.join(root, "app");
   const copies = ["node_modules/vuetify", "node_modules/@scope/widgets/node_modules/vuetify", "node_modules/table/node_modules/vuetify"];
@@ -176,7 +183,9 @@ test("the postinstall never fails an install: no Vuetify, an unreadable file or 
   const install = async (project) => {
     const { stdout, stderr } = await execFileAsync(process.execPath, ["./scripts/patch-vuetify-loaders.mjs"], {
       cwd: PACKAGE_ROOT,
-      env: { ...process.env, INIT_CWD: project, npm_config_local_prefix: project }
+      // A test-only environment, never the shell's whole one, with the two variables npm gives a postinstall that the
+      // script reads.
+      env: testEnvironment({ INIT_CWD: project, npm_config_local_prefix: project })
     });
     return { lines: stdout.split("\n").filter(Boolean), stderr };
   };
@@ -185,7 +194,6 @@ test("the postinstall never fails an install: no Vuetify, an unreadable file or 
   assert.deepEqual(await install(empty), { lines: [], stderr: "" });
   assert.deepEqual(await readdir(empty), []);
 
-  const published = await publishedVuetify();
   const unreadable = await temporaryDirectory(t);
   const { "dist/vuetify.cjs": cjs, ...rest } = published;
   assert.ok(cjs);

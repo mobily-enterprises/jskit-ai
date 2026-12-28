@@ -15,6 +15,7 @@ import { googleSearchConsoleProvider } from "../src/server/google-search-console
 
 import { bigqueryProvider } from "../src/server/bigquery.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { configurationRefusedFor, fieldErrorsFor, refusedFor } from "./support/refusals.js";
 
 const owner = { applicationId: "application", subjectId: "user-one" };
 const callback = "https://application.example/connections/callback";
@@ -167,7 +168,7 @@ test("BigQuery preserves paging and valid empty Google responses", () => {
     assert.equal(url.searchParams.get(field), "2");
     assert.equal(url.searchParams.get("pageToken"), "opaque & next");
     assert.equal(new URL(request.request({}).url).searchParams.get(field), "50");
-    for (const value of [0, maximum + 1]) assert.throws(() => request.request({ [field]: value }));
+    for (const value of [0, maximum + 1]) assert.throws(() => request.request({ [field]: value }), fieldErrorsFor([field]));
     assert.equal(request.validateResult({ error: { code: 403 } }), false);
   }
   assert.equal(bigqueryProvider.operations["projects.list"].validateResult({ totalItems: 0 }), true);
@@ -213,11 +214,12 @@ test("Analytics accepts public tracking configuration and rejects the old OAuth 
   }
   const missing = structuredClone(input);
   delete missing.integrations.analytics.settings;
-  assert.throws(() => validate(missing));
-  for (const authentication of [{ method: "api-key", secretRef: "env:KEY" }, { method: "oauth2", registrationRef: "google" }]) {
+  assert.throws(() => validate(missing), configurationRefusedFor(["integrations.analytics.settings.measurementId"]));
+  for (const [authentication, fields] of [[{ method: "api-key", secretRef: "env:KEY" }, ["method"]],
+    [{ method: "oauth2", registrationRef: "google" }, ["registrationRef", "method"]]]) {
     const invalid = structuredClone(input);
     invalid.integrations.analytics.authentication = authentication;
-    assert.throws(() => validate(invalid));
+    assert.throws(() => validate(invalid), configurationRefusedFor(fields.map((field) => `integrations.analytics.authentication.${field}`)));
   }
   assert.equal(googleAnalyticsDefinition.configurationOnly, true);
 });
@@ -247,7 +249,7 @@ test("Gmail captured defaults permit a read-only configuration but require its r
   options.configuration.integrations.provider.scopes = [scope("gmail.readonly")];
   assert.doesNotThrow(() => validateIntegrationConfiguration(options.configuration, { providers: [gmailProvider] }));
   options.configuration.integrations.provider.scopes = [scope("gmail.send")];
-  assert.throws(() => validateIntegrationConfiguration(options.configuration, { providers: [gmailProvider] }));
+  assert.throws(() => validateIntegrationConfiguration(options.configuration, { providers: [gmailProvider] }), configurationRefusedFor(["integrations.provider.scopes"]));
 });
 
 
@@ -258,11 +260,11 @@ test("BigQuery preserves its query project and rejects missing or malformed proj
   for (const projectId of ["", "123456789", "https://example.com", "UPPERCASE", "invalid-"]) {
     const invalid = structuredClone(options.configuration);
     invalid.integrations.provider.settings.projectId = projectId;
-    assert.throws(() => validate(invalid));
+    assert.throws(() => validate(invalid), configurationRefusedFor(["integrations.provider.settings.projectId"]));
   }
   const invalid = structuredClone(options.configuration);
   delete invalid.integrations.provider.settings;
-  assert.throws(() => validate(invalid));
+  assert.throws(() => validate(invalid), configurationRefusedFor(["integrations.provider.settings.projectId"]));
 });
 
 
@@ -347,7 +349,7 @@ test("BigQuery discovers datasets and table schemas and inspects/cancels jobs wi
     await assert.rejects(service.invoke({ ...input, operation, input: { ...values, projectId: "other" } }), { code: "connector_input_invalid" });
     await assert.rejects(service.invoke({ ...input, context: { ...owner, subjectId: "other" }, operation, input: values }), { code: "connector_reconnect_required" });
     const denied = createConnectionService({ appEnv: "production", ...options, authorize: async () => null });
-    await assert.rejects(denied.invoke({ ...input, operation, input: values }));
+    await assert.rejects(denied.invoke({ ...input, operation, input: values }), { code: "connector_access_denied" });
     assert.equal(requests.length, count);
     state.response = { datasets: "bad", tables: "bad", jobReference: {}, schema: "bad" };
     await assert.rejects(service.invoke({ ...input, operation, input: values }), { code: "connector_response_invalid" });
@@ -442,7 +444,7 @@ test("Gmail reads full MIME bodies, attachments and search and gates explicit ma
   for (const operation of ["drafts.delete", "labels.delete"]) assert.equal(await noContent.invoke({ ...input, operation, input: { id: "draft_or_label" } }), null);
   const before = requests.length;
   for (const [operation, values] of [["messages.send", { raw: "not MIME + /" }], ["messages.modify", { id: "msg_1" }], ["attachments.get", { messageId: "../other", id: "attachment_1" }]]) await assert.rejects(service.invoke({ ...input, operation, input: values }), { code: "connector_input_invalid", statusCode: 422 });
-  await assert.rejects(service.invoke({ ...input, context: { ...owner, subjectId: "other" }, operation: "messages.read", input: { id: "msg_1" } }));
+  await assert.rejects(service.invoke({ ...input, context: { ...owner, subjectId: "other" }, operation: "messages.read", input: { id: "msg_1" } }), { code: "connector_reconnect_required" });
   assert.equal(requests.length, before);
   for (const [status, code] of [[403, "connector_permission_denied"], [429, "connector_rate_limited"], [503, "connector_provider_failed"]]) {
     state.status = status; const count = requests.length;
@@ -486,7 +488,7 @@ test("Calendar event writes preserve ownership, recurrence, notifications and co
   await invoke("events.create", { ...target, event: { start: { date: "2026-10-05" }, end: { date: "2026-10-06" } } });
   f.state.status = 503;
   const before = f.requests.length;
-  await assert.rejects(invoke("events.create", { ...target, event })); assert.equal(f.requests.length, before + 1);
+  await assert.rejects(invoke("events.create", { ...target, event }), { code: "connector_provider_failed" }); assert.equal(f.requests.length, before + 1);
   f.state.status = 204;
   assert.equal(await invoke("events.cancel", { ...target, eventId: "event-one_20261005T010000Z" }), null);
   assert.equal(f.requests.at(-1).init.method, "DELETE");
@@ -524,10 +526,10 @@ test("Docs create-first access creates and edits without an existing document", 
   for (const requests of [[], [{}], [{ insertText: {}, deleteContentRange: {} }], ["insertText"], multibyte]) await assert.rejects(invoke("documents.batchUpdate", { documentId: "new-doc", requests }), invalidDocs);
   assert.equal(f.requests.length, before);
   f.state.status = 400; f.state.response = { error: { message: "revision conflict" } };
-  await assert.rejects(invoke("documents.batchUpdate", { documentId: "new-doc", requests, requiredRevisionId: "old" }));
+  await assert.rejects(invoke("documents.batchUpdate", { documentId: "new-doc", requests, requiredRevisionId: "old" }), { code: "connector_provider_failed" });
   assert.equal(f.requests.length, before + 1);
   f.state.status = 503;
-  await assert.rejects(invoke("documents.create", { title: "Notes" })); assert.equal(f.requests.length, before + 2);
+  await assert.rejects(invoke("documents.create", { title: "Notes" }), { code: "connector_provider_failed" }); assert.equal(f.requests.length, before + 2);
   const readProvider = { ...googleDocsProvider, scopes: googleDocsProvider.scopes.map(s => ({ ...s, recommended: s.value.endsWith("/documents.readonly") })) };
   const read = await fixture(t, { provider: readProvider, response: { documentId: "old-doc", title: "Read only" }, verificationInput: { documentId: "old-doc" } });
   await read.service.completeAuthorization({ ...read.input, callbackUrl: (await read.start()).callbackUrl });
@@ -567,7 +569,7 @@ test("Drive transfers preserve bytes and scope boundaries with bounded native mu
   await assert.rejects(invoke("files.download", { fileId: "uploaded" }), { code: "connector_response_too_large" });
   delete f.state.bytes;
   const before = f.requests.length;
-  for (const input of [{ fileId: "https://evil.test" }, { fileId: "../other" }]) await assert.rejects(invoke("files.download", input));
+  for (const input of [{ fileId: "https://evil.test" }, { fileId: "../other" }]) await assert.rejects(invoke("files.download", input), refusedFor(["fileId"]));
   await assert.rejects(invoke("files.upload", { name: "Bad", contentType: "text/plain\r\nX: evil", bodyBase64: "aGVsbG8=" }), { code: "connector_input_invalid", statusCode: 422, message: "Use a MIME type without header parameters." });
   await assert.rejects(invoke("files.upload", { name: "Bad", contentType: "text/plain", bodyBase64: "not base64" }), { code: "connector_input_invalid", statusCode: 422, message: "Use standard padded base64 file data." });
   await assert.rejects(invoke("files.upload", { name: "Big", contentType: "text/plain", bodyBase64: Buffer.alloc(5_000_001).toString("base64") }), { code: "connector_input_invalid", statusCode: 413 });
@@ -577,7 +579,7 @@ test("Drive transfers preserve bytes and scope boundaries with bounded native mu
   f.state.status = 403;
   await assert.rejects(invoke("files.download", { fileId: "uploaded" }), { code: "connector_permission_denied" });
   f.state.status = 503;
-  await assert.rejects(invoke("files.upload", { name: "Retry?", contentType: "text/plain", bodyBase64: "aGVsbG8=" }));
+  await assert.rejects(invoke("files.upload", { name: "Retry?", contentType: "text/plain", bodyBase64: "aGVsbG8=" }), { code: "connector_provider_failed" });
   assert.equal(f.requests.length, before + 2);
   await assert.rejects(f.service.invoke({ ...f.input, context: { ...owner, subjectId: "other" }, operation: "files.download", input: { fileId: "uploaded" } }), { code: "connector_reconnect_required" });  f.state.status = 200; f.state.response = { kind: "drive#fileList", files: [] }; f.state.scopes = ["https://www.googleapis.com/auth/drive.readonly"];
   await f.service.completeAuthorization({ ...f.input, callbackUrl: (await f.start()).callbackUrl });
@@ -614,9 +616,9 @@ test("Search Console queries performance and manages sitemap entries without cla
   assert.equal(f.requests.at(-1).init.method, "DELETE");
   const before = f.requests.length;
   await assert.rejects(invoke("searchAnalytics.query", { ...query, endDate: "2026-08-01" }), { code: "connector_input_invalid", statusCode: 422, message: "startDate must not follow endDate." });
-  await assert.rejects(invoke("searchAnalytics.query", { ...query, startDate: "2026-02-30" }));
-  await assert.rejects(invoke("searchAnalytics.query", { ...query, dimensions: ["query", "query"] }));
-  await assert.rejects(invoke("sitemaps.submit", { siteUrl, feedpath: "file:///etc/passwd" }));
+  await assert.rejects(invoke("searchAnalytics.query", { ...query, startDate: "2026-02-30" }), refusedFor(["startDate"]));
+  await assert.rejects(invoke("searchAnalytics.query", { ...query, dimensions: ["query", "query"] }), refusedFor(["dimensions"]));
+  await assert.rejects(invoke("sitemaps.submit", { siteUrl, feedpath: "file:///etc/passwd" }), refusedFor(["feedpath"]));
   assert.equal(f.requests.length, before);
   f.state.status = 403; f.state.response = { error: {} };
   await assert.rejects(invoke("sitemaps.submit", { siteUrl, feedpath }), { code: "connector_permission_denied" });
@@ -668,7 +670,7 @@ test("Sheets creates files and writes ranges with explicit formula parsing and n
   await assert.rejects(invoke("spreadsheets.batchUpdate", { spreadsheetId, requests: [{ addSheet: {}, deleteSheet: {} }] }), { ...invalid, message: "Supply 1–100 native Sheets request objects, one operation per object, within 1 MiB." });
   assert.equal(f.requests.length, before);
   f.state.status = 503; f.state.response = { error: {} };
-  await assert.rejects(invoke("values.append", { spreadsheetId, range, values: [["Uncertain", 40]] }));
+  await assert.rejects(invoke("values.append", { spreadsheetId, range, values: [["Uncertain", 40]] }), { code: "connector_provider_failed" });
   assert.equal(f.requests.length, before + 1);
   const readProvider = { ...googleSheetsProvider, scopes: googleSheetsProvider.scopes.map(scope => ({ ...scope, recommended: scope.value.endsWith("/spreadsheets.readonly") })) };
   const read = await fixture(t, { provider: readProvider, response: { spreadsheetId, properties: { title: "Read only" } }, verificationInput: { spreadsheetId } });
@@ -702,14 +704,14 @@ test("Slides creates first, edits with revision control and retrieves temporary 
   for (const requests of [[], [{}], [{ createSlide: {}, deleteObject: {} }], Array.from({ length: 101 }, () => ({ createSlide: {} }))]) {
     await assert.rejects(invoke("presentations.batchUpdate", { presentationId, requests }), { code: "connector_input_invalid", statusCode: 422, message: "Supply 1–100 native Slides request objects, one operation per object, within 1 MiB." });
   }
-  await assert.rejects(invoke("pages.get", { presentationId, pageObjectId: "../other" }));
+  await assert.rejects(invoke("pages.get", { presentationId, pageObjectId: "../other" }), refusedFor(["pageObjectId"]));
   assert.equal(f.requests.length, before);
   f.state.response = { contentUrl: "javascript:alert(1)", width: 800, height: 450 };
   await assert.rejects(invoke("pages.getThumbnail", { presentationId, pageObjectId: "slide:one" }), { code: "connector_response_invalid" });
   f.state.status = 400; f.state.response = { error: { message: "stale revision" } };
-  await assert.rejects(invoke("presentations.batchUpdate", { presentationId, requests, requiredRevisionId: "old" }));
+  await assert.rejects(invoke("presentations.batchUpdate", { presentationId, requests, requiredRevisionId: "old" }), { code: "connector_provider_failed" });
   f.state.status = 503;
-  await assert.rejects(invoke("presentations.create", { title: "Uncertain" }));
+  await assert.rejects(invoke("presentations.create", { title: "Uncertain" }), { code: "connector_provider_failed" });
   assert.equal(f.requests.length, before + 3);
   const provider = { ...googleSlidesProvider, scopes: googleSlidesProvider.scopes.map(scope => ({ ...scope, recommended: scope.value.endsWith("/presentations.readonly") })) };
   const read = await fixture(t, { provider, response: { presentationId, title: "Read only" }, verificationInput: { presentationId } });

@@ -12,18 +12,21 @@
 // `npm run test:packages -- <file>...` runs only those test files, each in every group that takes it, as the whole run
 // runs it there: a check of named files (the Stack's `## Test files` entry). `npm run test:packages -- --list [<file>...]`
 // prints the files such a run would take, as paths from the repository, one per line, then `Total: N file(s)`, running
-// nothing, as `jskit test --list` does; a named file no group takes is not listed.
+// nothing, as `jskit test --list` does; a named file no group takes is not listed. node --test's `--test-reporter` and
+// `--test-reporter-destination`, paired as node pairs them, are its only options: the pool hands every file's events to
+// those reporters (a check of named files reads which tests ran from its JUnit report, as from `jskit test`'s).
 import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { runTestPool, testFilesOf } from "../tooling/jskit-catalog/scripts/testing/command.mjs";
+import { runTestPool, runnerInvocation, testFilesOf } from "../tooling/jskit-catalog/scripts/testing/command.mjs";
 import { runKnexTestFiles } from "./test-sqlite.mjs";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const ROOT_DIR = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 // `jskit test`, then files and globs only: no variable, quote, redirection or second command.
 const JSKIT_TEST_SCRIPT = /^jskit test((?:\s+[\w@./*{},+-]+)*)$/u;
+const REPORT_OPTION = /^--test-reporter(?:-destination)?(?:=|$)/u;
 
 /** npm's PATH for a script of the workspace in `directory`: each node_modules/.bin from it up to the repository's. */
 function workspacePath(rootDir, directory, inherited) {
@@ -89,6 +92,27 @@ function namedTestGroups(groups, names, rootDir = ROOT_DIR) {
   return { groups: narrowed, files: [...taken].sort(), untaken: wanted.filter((file) => !taken.has(file)) };
 }
 
+/**
+ * The arguments after `--list`, if any, as the named files and the reporter options among them, each option with its
+ * value (`--test-reporter junit` or `--test-reporter=junit`), and the first other option, which the run refuses.
+ */
+function splitPoolArguments(args) {
+  const names = [];
+  const reportOptions = [];
+  let refused = null;
+  for (let index = 0; index < args.length; index += 1) {
+    const argument = args[index];
+    if (!argument.startsWith("-")) names.push(argument);
+    else if (!REPORT_OPTION.test(argument)) refused ??= argument;
+    else if (argument.includes("=")) reportOptions.push(argument);
+    else {
+      reportOptions.push(argument, args[index + 1]);
+      index += 1;
+    }
+  }
+  return { names, reportOptions, refused };
+}
+
 /** The SQLite run's group: test:sqlite's files, run from the repository with DB_CLIENT unset. */
 function sqliteTestGroup(rootDir = ROOT_DIR) {
   return { name: "test:sqlite", cwd: path.resolve(rootDir), args: runKnexTestFiles(rootDir), env: { DB_CLIENT: "" } };
@@ -103,10 +127,10 @@ function scriptsTestGroup(rootDir = ROOT_DIR, env = process.env) {
 if (process.argv[1] && path.resolve(process.argv[1]) === SCRIPT_PATH) {
   const args = process.argv.slice(2);
   const list = args[0] === "--list";
-  const names = list ? args.slice(1) : args;
-  const option = names.find((name) => name.startsWith("-"));
-  if (option) {
-    process.stderr.write(`test:packages takes test files, after --list or alone, never ${option}.\n`);
+  const { names, reportOptions, refused } = splitPoolArguments(list ? args.slice(1) : args);
+  if (refused) {
+    process.stderr.write(`test:packages takes test files, after --list or alone, and node's --test-reporter and ` +
+      `--test-reporter-destination, never ${refused}.\n`);
     process.exitCode = 2;
   } else {
     const named = namedTestGroups([...workspaceTestGroups(), sqliteTestGroup(), scriptsTestGroup()], names);
@@ -116,7 +140,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === SCRIPT_PATH) {
       process.stderr.write(`test:packages: no package's tests take ${named.untaken.join(", ")}, so a run of them would run none of them.\n`);
       process.exitCode = 2;
     } else {
-      process.exitCode = await runTestPool(named.groups);
+      const reporters = reportOptions.length > 0 ? runnerInvocation(reportOptions).settings.reporters : [];
+      process.exitCode = await runTestPool(named.groups, { reporters });
     }
   }
 }

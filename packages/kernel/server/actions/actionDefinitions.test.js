@@ -5,12 +5,6 @@ import { createSchema } from "json-rest-schema";
 import { __testables, normalizeActionDefinition, toRegisteredContributor } from "./actionDefinitions.js";
 import { noActionPolicy } from "./actionPolicy.js";
 
-function assertJsonRestSchemaDefinition(definition) {
-  assert.equal(typeof definition?.schema?.patch, "function");
-  assert.equal(typeof definition?.schema?.replace, "function");
-  assert.equal(typeof definition?.schema?.toJsonSchema, "function");
-}
-
 function createMockJsonRestSchema() {
   return {
     create(payload = {}) {
@@ -57,28 +51,35 @@ function createPatchSchema() {
   };
 }
 
-test("normalizeActionSchema accepts a single schema definition", () => {
-  const definition = __testables.normalizeActionSchema(
-    createPatchSchema(),
-    "input",
-    { required: true, defaultMode: "patch" }
-  );
+test("normalizeActionSchema accepts a single schema definition, as input or output, keeping its schema and mode", () => {
+  const input = createPatchSchema();
+  const inputDefinition = __testables.normalizeActionSchema(input, "input", { required: true, defaultMode: "patch" });
+  assert.equal(inputDefinition.schema, input.schema);
+  assert.equal(inputDefinition.mode, "patch");
 
-  assertJsonRestSchemaDefinition(definition);
+  const output = {
+    schema: createSchema({
+      ok: {
+        type: "boolean",
+        required: true
+      }
+    })
+  };
+  const outputDefinition = __testables.normalizeActionSchema(output, "output", { defaultMode: "replace" });
+  assert.equal(outputDefinition.schema, output.schema);
+  assert.equal(outputDefinition.mode, "replace");
 });
 
-test("normalizeActionSchema rejects section-map syntax", () => {
-  assert.throws(
-    () =>
-      __testables.normalizeActionSchema(
-        {
-          payload: createPatchSchema()
-        },
-        "input",
-        { required: true, defaultMode: "patch" }
-      ),
-    /Action definition input must be a schema definition object/
-  );
+test("normalizeActionSchema rejects section-map syntax for input and output", () => {
+  for (const [fieldName, options] of [
+    ["input", { required: true, defaultMode: "patch" }],
+    ["output", { defaultMode: "replace" }]
+  ]) {
+    assert.throws(
+      () => __testables.normalizeActionSchema({ payload: createPatchSchema() }, fieldName, options),
+      new RegExp(`Action definition ${fieldName} must be a schema definition object`)
+    );
+  }
 });
 
 test("normalizeActionSchema rejects bare schema instances", () => {
@@ -162,37 +163,6 @@ test("normalizeActionDefinition refuses a definition that declares idempotency",
     {
       message: "Action definition \"demo.notes.create\" declares idempotency. Action definitions no longer declare idempotency."
     }
-  );
-});
-
-test("normalizeActionSchema accepts single schema definitions", () => {
-  const output = __testables.normalizeActionSchema(
-    {
-      schema: createSchema({
-        ok: {
-          type: "boolean",
-          required: true
-        }
-      })
-    },
-    "output",
-    { defaultMode: "replace" }
-  );
-
-  assertJsonRestSchemaDefinition(output);
-});
-
-test("normalizeActionSchema rejects section-map syntax", () => {
-  assert.throws(
-    () =>
-      __testables.normalizeActionSchema(
-        {
-          payload: createPatchSchema()
-        },
-        "output",
-        { defaultMode: "replace" }
-      ),
-    /Action definition output must be a schema definition object/
   );
 });
 
@@ -391,4 +361,41 @@ test("normalizeActionDefinition refuses a permission whose list nothing would ch
   assert.deepEqual(normalizeActionDefinition({ ...base, permission: { require: "all", permissions: ["x"] } }).permission.permissions, ["x"]);
   assert.equal(normalizeActionDefinition({ ...base, permission: { require: "authenticated" } }).permission.require, "authenticated");
   assert.equal(normalizeActionDefinition({ ...base, permission: {} }).permission.require, "authenticated");
+});
+
+test("normalizeActionDefinition refuses each malformed definition with its own message", () => {
+  const base = {
+    id: "demo.notes.create",
+    domain: "demo",
+    channels: ["api"],
+    surfaces: ["app"],
+    input: { schema: createSchema({}) },
+    execute: async () => ({})
+  };
+  const cases = [
+    [{ ...base, id: "  " }, "Action definition id is required."],
+    [{ ...base, kind: "Job" }, 'Action definition "demo.notes.create" has unsupported kind "job".'],
+    [{ ...base, channels: [] }, "Action definition channels must include at least one value."],
+    [{ ...base, channels: [" "] }, "Action definition channels must include at least one value."],
+    [{ ...base, surfaces: undefined }, "Action definition surfaces must include at least one value."],
+    [{ ...base, execute: undefined }, 'Action definition "demo.notes.create" execute handler is required.'],
+    [{ ...base, events: () => null }, 'Action definition "demo.notes.create" events must be an array.'],
+    [{ ...base, events: [() => null, "notes.created"] }, 'Action definition "demo.notes.create" events[1] must be a function.'],
+    [{ ...base, extensions: ["assistant"] }, "Action definition extensions must be an object when provided."],
+    [{ ...base, permission: "admin" }, 'Action definition "demo.notes.create" permission must be an object when provided.'],
+    [
+      { ...base, permission: { require: "owner" } },
+      'Action definition "demo.notes.create" permission.require must be one of: none, authenticated, all, any.'
+    ]
+  ];
+  for (const [definition, message] of cases) {
+    assert.throws(() => normalizeActionDefinition(definition), { message }, message);
+  }
+
+  for (const contributorId of [undefined, "  "]) {
+    assert.throws(
+      () => toRegisteredContributor({ contributorId, domain: "demo", actions: [base] }, noActionPolicy),
+      { message: "Action contributor contributorId is required." }
+    );
+  }
 });

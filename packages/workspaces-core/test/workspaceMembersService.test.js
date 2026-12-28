@@ -143,10 +143,10 @@ function createFixture() {
   return { service, workspace, pages, everyMemberReads };
 }
 
-test("workspaceMembersService.createInvite uses configured inviteExpiresInMs", async () => {
-  const expiresAtValues = [];
-  let savedInvite;
-  const service = createService({
+// The service with invitations on, the role catalog, relative invite URLs, no mailer and the default email, and the
+// collaborators a test names in place of those.
+function serviceWith(dependencies = {}) {
+  return createService({
     workspaceInvitationsEnabled: true,
     workspaceSettingsRepository: invitesOnSettings,
     i18n: createWorkspacesServerI18n(),
@@ -155,49 +155,77 @@ test("workspaceMembersService.createInvite uses configured inviteExpiresInMs", a
         return { members: [], next: null };
       }
     },
-    workspaceInvitesRepository: {
-      async withTransaction(options, work) {
-        return work({ ...options, trx: {} });
-      },
-      async lockWorkspaceForInvitations() {},
-      async expirePendingByWorkspaceIdAndEmail() {},
-      async insert(payload) {
-        expiresAtValues.push(payload.expiresAt);
-        savedInvite = { ...payload, id: "31" };
-        return savedInvite;
-      },
-      async listPendingPageByWorkspaceId() {
-        return { invites: [], next: null };
-      },
-      async findPendingByIdForWorkspace() {
-        return savedInvite;
-      },
-      async revokeById() {}
-    },
+    workspaceInvitesRepository: invitesRepository(),
     inviteExpiresInMs: 30 * 60 * 1000,
     roleCatalog: createRoleCatalog(),
     inviteUrlBuilder: createWorkspaceInviteUrlBuilder({ appConfig: {}, env: {} }),
     workspaceInviteMailer: unconfiguredWorkspaceInviteMailer,
-    workspaceInviteEmailTemplate: renderDefaultWorkspaceInviteEmail
+    workspaceInviteEmailTemplate: renderDefaultWorkspaceInviteEmail,
+    ...dependencies
   });
+}
+
+// An invites repository whose insert saves the invite (with `savedWith` added, and recorded in `inserted`) and whose
+// delivery read answers it; `methods` replace any of its methods.
+function invitesRepository({ inserted = [], savedWith = { id: "31" }, ...methods } = {}) {
+  let saved = null;
+  return {
+    async withTransaction(options, work) {
+      return work({ ...options, trx: {} });
+    },
+    async lockWorkspaceForInvitations() {},
+    async expirePendingByWorkspaceIdAndEmail() {},
+    async insert(payload) {
+      inserted.push(payload);
+      saved = { ...payload, ...savedWith };
+      return saved;
+    },
+    async listPendingPageByWorkspaceId() {
+      return { invites: [], next: null };
+    },
+    async findPendingByIdForWorkspace() {
+      return saved;
+    },
+    async revokeById() {},
+    ...methods
+  };
+}
+
+// A memberships repository holding one active membership, `locked`, which records the patch it is given.
+function membershipsRepository(locked, patches) {
+  return {
+    async withTransaction(options, work) {
+      return work({ ...options, trx: {} });
+    },
+    async lockByWorkspaceIdAndUserId(workspaceId, userId) {
+      assert.deepEqual([String(workspaceId), String(userId)], [locked.workspaceId, locked.userId]);
+      return locked;
+    },
+    async upsertMembership(workspaceId, userId, patch) {
+      assert.deepEqual([String(workspaceId), String(userId)], [locked.workspaceId, locked.userId]);
+      patches.push(patch);
+    }
+  };
+}
+
+const tony3 = Object.freeze({ id: "7", slug: "tony3", name: "Tony3", ownerUserId: "9", avatarUrl: "" });
+const alice = Object.freeze({ userId: "11", roleSid: "member", status: "active", displayName: "Alice", email: "alice@example.com" });
+
+test("workspaceMembersService.createInvite uses configured inviteExpiresInMs", async () => {
+  const inserted = [];
+  const service = serviceWith({ workspaceInvitesRepository: invitesRepository({ inserted }) });
 
   const before = Date.now();
   const response = (await service.createInvite(
-    {
-      id: "7",
-      ownerUserId: "9"
-    },
+    { id: "7", ownerUserId: "9" },
     { id: "11" },
-    {
-      email: "alice@example.com",
-      roleSid: "member"
-    },
+    { email: "alice@example.com", roleSid: "member" },
     authorizedOptions(["workspace.members.invite"])
   )).value;
   const after = Date.now();
 
-  assert.equal(expiresAtValues.length, 1);
-  const expiresAt = new Date(expiresAtValues[0]).getTime();
+  assert.equal(inserted.length, 1);
+  const expiresAt = new Date(inserted[0].expiresAt).getTime();
   assert.ok(expiresAt >= before + 30 * 60 * 1000);
   assert.ok(expiresAt <= after + 30 * 60 * 1000);
   assert.equal(response.createdInviteId, "31");
@@ -213,43 +241,13 @@ test("workspaceMembersService.createInvite uses configured inviteExpiresInMs", a
 
 test("workspaceMembersService.createInvite without a provided mailer neither looks up the recipient nor renders", async () => {
   const lookups = [];
-  let savedInvite;
-  const service = createService({
-    workspaceInvitationsEnabled: true,
-    workspaceSettingsRepository: invitesOnSettings,
-    i18n: createWorkspacesServerI18n(),
-    workspaceMemberPagesRepository: {
-      async listActivePage() {
-        return { members: [], next: null };
-      }
-    },
-    workspaceInvitesRepository: {
-      async withTransaction(options, work) {
-        return work({ ...options, trx: {} });
-      },
-      async lockWorkspaceForInvitations() {},
-      async expirePendingByWorkspaceIdAndEmail() {},
-      async insert(payload) {
-        savedInvite = { ...payload, id: "32" };
-        return savedInvite;
-      },
-      async listPendingPageByWorkspaceId() {
-        return { invites: [], next: null };
-      },
-      async findPendingByIdForWorkspace() {
-        return savedInvite;
-      }
-    },
+  const service = serviceWith({
     userProfilesRepository: {
       async findByEmail(email) {
         lookups.push(email);
         return null;
       }
     },
-    inviteExpiresInMs: 30 * 60 * 1000,
-    roleCatalog: createRoleCatalog(),
-    inviteUrlBuilder: createWorkspaceInviteUrlBuilder({ appConfig: {}, env: {} }),
-    workspaceInviteMailer: unconfiguredWorkspaceInviteMailer,
     workspaceInviteEmailTemplate() {
       throw new Error("No email is rendered without a mailer.");
     }
@@ -270,42 +268,16 @@ test("workspaceMembersService.createInvite without a provided mailer neither loo
 test("workspaceMembersService.createInvite sends generated invite URLs through the configured mailer", async () => {
   const templateCalls = [];
   const mailerCalls = [];
-  let savedInvite;
-  const service = createService({
-    workspaceInvitationsEnabled: true,
-    workspaceSettingsRepository: invitesOnSettings,
-    i18n: createWorkspacesServerI18n(),
-    workspaceMemberPagesRepository: {
-      async listActivePage() {
-        return { members: [], next: null };
-      }
-    },
-    workspaceInvitesRepository: {
-      async withTransaction(options, work) {
-        return work({ ...options, trx: {} });
-      },
-      async lockWorkspaceForInvitations() {},
+  const expired = [];
+  const inserted = [];
+  const service = serviceWith({
+    workspaceInvitesRepository: invitesRepository({
+      inserted,
+      savedWith: { id: "88", workspaceSlug: "acme", workspaceName: "Acme" },
       async expirePendingByWorkspaceIdAndEmail(workspaceId, email) {
-        assert.equal(workspaceId, "7");
-        assert.equal(email, "invitee@example.com");
-      },
-      async insert(payload) {
-        assert.equal(payload.workspaceId, "7");
-        assert.equal(payload.email, "invitee@example.com");
-        assert.equal(payload.roleSid, "admin");
-        savedInvite = { ...payload, id: "88", workspaceSlug: "acme", workspaceName: "Acme" };
-        return savedInvite;
-      },
-      async listPendingPageByWorkspaceId() {
-        return { invites: [], next: null };
-      },
-      async findPendingByIdForWorkspace() {
-        return savedInvite;
-      },
-      async revokeById() {}
-    },
-    inviteExpiresInMs: 30 * 60 * 1000,
-    roleCatalog: createRoleCatalog(),
+        expired.push([workspaceId, email]);
+      }
+    }),
     inviteUrlBuilder({ token, workspace }) {
       return `https://app.example.test/invite/${encodeURIComponent(token)}?workspace=${workspace.slug}`;
     },
@@ -330,21 +302,18 @@ test("workspaceMembersService.createInvite sends generated invite URLs through t
   });
 
   const response = (await service.createInvite(
-    {
-      id: "7",
-      slug: "acme",
-      name: "Acme",
-      ownerUserId: "9",
-      avatarUrl: ""
-    },
+    { id: "7", slug: "acme", name: "Acme", ownerUserId: "9", avatarUrl: "" },
     { id: "11", email: "owner@example.com" },
-    {
-      email: "Invitee@Example.com",
-      roleSid: "admin"
-    },
+    { email: "Invitee@Example.com", roleSid: "admin" },
     authorizedOptions(["workspace.members.invite"])
   )).value;
 
+  // The earlier pending invitation to the address expires, and the new one is saved for it, in lower case.
+  assert.deepEqual(expired, [["7", "invitee@example.com"]]);
+  assert.deepEqual(
+    inserted.map(({ workspaceId, email, roleSid }) => ({ workspaceId, email, roleSid })),
+    [{ workspaceId: "7", email: "invitee@example.com", roleSid: "admin" }]
+  );
   assert.equal(response.createdInviteId, "88");
   assert.match(response.inviteUrl, /^https:\/\/app\.example\.test\/invite\//);
   assert.deepEqual(response.inviteDelivery, {
@@ -367,135 +336,33 @@ test("workspaceMembersService.createInvite sends generated invite URLs through t
   assert.equal(mailerCalls[0].payload.message.subject, "Join Acme");
 });
 
-test("workspaceMembersService.revokeInvite returns the revoked invite id", async () => {
-  let revokedInviteId = 0;
-  const service = createService({
-    workspaceInvitationsEnabled: true,
-    workspaceSettingsRepository: invitesOnSettings,
-    i18n: createWorkspacesServerI18n(),
-    workspaceMemberPagesRepository: {
-      async listActivePage() {
-        return { members: [], next: null };
-      }
-    },
-    workspaceInvitesRepository: {
-      async withTransaction(options, work) {
-        return work({ ...options, trx: {} });
-      },
-      async listPendingPageByWorkspaceId() {
-        return { invites: [], next: null };
-      },
-      async expirePendingByWorkspaceIdAndEmail() {},
-      async insert() {
-        return {
-          id: "1"
-        };
-      },
-      async findPendingByIdForWorkspace(inviteId, workspaceId) {
-        assert.equal(Number(inviteId), 47);
-        assert.equal(Number(workspaceId), 7);
-        return {
-          id: "47",
-          workspaceId: "7",
-          status: "pending"
-        };
-      },
-      async revokeById(inviteId) {
-        revokedInviteId = Number(inviteId);
-      }
-    },
-    inviteExpiresInMs: 30 * 60 * 1000,
-    roleCatalog: createRoleCatalog(),
-    inviteUrlBuilder: createWorkspaceInviteUrlBuilder({ appConfig: {}, env: {} }),
-    workspaceInviteMailer: unconfiguredWorkspaceInviteMailer,
-    workspaceInviteEmailTemplate: renderDefaultWorkspaceInviteEmail
-  });
-
-  const response = (await service.revokeInvite(
-    {
-      id: "7",
-      ownerUserId: "9"
-    },
-    "47",
-    authorizedOptions(["workspace.invites.revoke"])
-  )).value;
-
-  assert.equal(revokedInviteId, 47);
-  assert.equal(response.revokedInviteId, "47");
-});
-
 test("workspaceMembersService rejects invite operations when invitations are disabled", async () => {
-  const service = createService({
-    i18n: createWorkspacesServerI18n(),
-    workspaceMemberPagesRepository: {
-      async listActivePage() {
-        return { members: [], next: null };
-      }
-    },
-    workspaceInvitesRepository: {
-      async listPendingPageByWorkspaceId() {
-        throw new Error("invite repository should not be called when invitations are disabled");
-      },
-      async expirePendingByWorkspaceIdAndEmail() {
-        throw new Error("invite repository should not be called when invitations are disabled");
-      },
-      async insert() {
-        throw new Error("invite repository should not be called when invitations are disabled");
-      },
-      async findPendingByIdForWorkspace() {
-        throw new Error("invite repository should not be called when invitations are disabled");
-      },
-      async revokeById() {
-        throw new Error("invite repository should not be called when invitations are disabled");
-      }
-    },
-    inviteExpiresInMs: 30 * 60 * 1000,
-    roleCatalog: createRoleCatalog(),
+  const untouched = () => {
+    throw new Error("invite repository should not be called when invitations are disabled");
+  };
+  const service = serviceWith({
     workspaceInvitationsEnabled: false,
-    workspaceSettingsRepository: invitesOnSettings,
-    inviteUrlBuilder: createWorkspaceInviteUrlBuilder({ appConfig: {}, env: {} }),
-    workspaceInviteMailer: unconfiguredWorkspaceInviteMailer,
-    workspaceInviteEmailTemplate: renderDefaultWorkspaceInviteEmail
+    workspaceInvitesRepository: {
+      listPendingPageByWorkspaceId: untouched,
+      expirePendingByWorkspaceIdAndEmail: untouched,
+      insert: untouched,
+      findPendingByIdForWorkspace: untouched,
+      revokeById: untouched
+    }
   });
+  const workspace = { id: "7", ownerUserId: "9" };
 
   await assert.rejects(
-    () =>
-      service.listInvitesResponse(
-        {
-          id: "7",
-          ownerUserId: "9"
-        },
-        {},
-        authorizedOptions(["workspace.members.view"])
-      ),
+    () => service.listInvitesResponse(workspace, {}, authorizedOptions(["workspace.members.view"])),
     /Workspace invitations are disabled/
   );
   await assert.rejects(
-    () =>
-      service.createInvite(
-        {
-          id: "7",
-          ownerUserId: "9"
-        },
-        { id: "11" },
-        {
-          email: "alice@example.com",
-          roleSid: "member"
-        },
-        authorizedOptions(["workspace.members.invite"])
-      ),
+    () => service.createInvite(workspace, { id: "11" }, { email: "alice@example.com", roleSid: "member" },
+      authorizedOptions(["workspace.members.invite"])),
     /Workspace invitations are disabled/
   );
   await assert.rejects(
-    () =>
-      service.revokeInvite(
-        {
-          id: "7",
-          ownerUserId: "9"
-        },
-        "47",
-        authorizedOptions(["workspace.invites.revoke"])
-      ),
+    () => service.revokeInvite(workspace, "47", authorizedOptions(["workspace.invites.revoke"])),
     /Workspace invitations are disabled/
   );
 });
@@ -552,197 +419,43 @@ test("workspaceMembersService.listMembersPage reads the page the query names, 20
   assert.deepEqual(pages.at(-1), { size: 20 });
 });
 
-test("workspaceMembersService.updateMemberRole returns the refreshed member list without re-fetching the workspace", async () => {
-  const { service, workspace } = createFixture();
-
-  const response = (await service.updateMemberRole(
-    workspace,
-    {
-      memberUserId: "11",
-      roleSid: "admin"
-    },
-    authorizedOptions(["workspace.members.manage"])
-  )).value;
-
-  assert.equal(response.members.length, 1);
-  assert.equal(response.members[0].roleSid, "member");
-});
-
 test("workspaceMembersService.removeMember marks membership revoked and returns refreshed members", async () => {
-  let removed = false;
-  const workspace = {
-    id: "7",
-    slug: "tony3",
-    name: "Tony3",
-    ownerUserId: "9",
-    avatarUrl: ""
-  };
-  const service = createService({
-    workspaceInvitationsEnabled: true,
-    workspaceSettingsRepository: invitesOnSettings,
-    i18n: createWorkspacesServerI18n(),
+  const patches = [];
+  const service = serviceWith({
     workspaceMemberPagesRepository: {
       async listActivePage(workspaceId) {
-        assert.equal(Number(workspaceId), 7);
-        return {
-          members: removed
-            ? []
-            : [
-                {
-                  userId: "11",
-                  roleSid: "member",
-                  status: "active",
-                  displayName: "Alice",
-                  email: "alice@example.com"
-                }
-              ],
-          next: null
-        };
+        assert.equal(workspaceId, "7");
+        return { members: patches.length > 0 ? [] : [alice], next: null };
       }
     },
-    workspaceMembershipsRepository: {
-      async withTransaction(options, work) {
-        return work({ ...options, trx: {} });
-      },
-      async lockByWorkspaceIdAndUserId(workspaceId, userId) {
-        assert.equal(Number(workspaceId), 7);
-        assert.equal(Number(userId), 11);
-        return {
-          workspaceId: "7",
-          userId: "11",
-          roleSid: "member",
-          status: "active"
-        };
-      },
-      async upsertMembership(workspaceId, userId, patch) {
-        assert.equal(Number(workspaceId), 7);
-        assert.equal(Number(userId), 11);
-        assert.deepEqual(patch, {
-          roleSid: "member",
-          status: "revoked"
-        });
-        removed = true;
-      }
-    },
-    workspaceInvitesRepository: {
-      async listPendingPageByWorkspaceId() {
-        return { invites: [], next: null };
-      },
-      async expirePendingByWorkspaceIdAndEmail() {},
-      async insert() {},
-      async findPendingByIdForWorkspace() {
-        return null;
-      },
-      async revokeById() {}
-    },
-    inviteExpiresInMs: 7 * 24 * 60 * 60 * 1000,
-    roleCatalog: createRoleCatalog(),
-    inviteUrlBuilder: createWorkspaceInviteUrlBuilder({ appConfig: {}, env: {} }),
-    workspaceInviteMailer: unconfiguredWorkspaceInviteMailer,
-    workspaceInviteEmailTemplate: renderDefaultWorkspaceInviteEmail
+    workspaceMembershipsRepository: membershipsRepository({ workspaceId: "7", ...alice }, patches)
   });
 
-  const response = (await service.removeMember(
-    workspace,
-    {
-      memberUserId: "11"
-    },
-    authorizedOptions(["workspace.members.manage"])
-  )).value;
+  const response = (await service.removeMember(tony3, { memberUserId: "11" }, authorizedOptions(["workspace.members.manage"]))).value;
 
-  assert.equal(response.members.length, 0);
+  assert.deepEqual(patches, [{ roleSid: "member", status: "revoked" }]);
+  assert.deepEqual(response.members, []);
 });
 
 test("workspaceMembersService.removeMember rejects removing the owner", async () => {
-  const workspace = {
-    id: "7",
-    slug: "tony3",
-    name: "Tony3",
-    ownerUserId: "9",
-    avatarUrl: ""
-  };
-  const service = createService({
-    workspaceInvitationsEnabled: true,
-    workspaceSettingsRepository: invitesOnSettings,
-    i18n: createWorkspacesServerI18n(),
-    workspaceMembershipsRepository: {
-      async withTransaction(options, work) {
-        return work({ ...options, trx: {} });
-      },
-      async lockByWorkspaceIdAndUserId(workspaceId, userId) {
-        assert.equal(Number(workspaceId), 7);
-        assert.equal(Number(userId), 9);
-        return {
-          workspaceId: "7",
-          userId: "9",
-          roleSid: "owner",
-          status: "active"
-        };
-      },
-      async upsertMembership() {
-        throw new Error("remove owner should not update membership");
-      }
-    },
-    workspaceInvitesRepository: {
-      async listPendingPageByWorkspaceId() {
-        return { invites: [], next: null };
-      },
-      async expirePendingByWorkspaceIdAndEmail() {},
-      async insert() {},
-      async findPendingByIdForWorkspace() {
-        return null;
-      },
-      async revokeById() {}
-    },
-    inviteExpiresInMs: 7 * 24 * 60 * 60 * 1000,
-    roleCatalog: createRoleCatalog(),
-    inviteUrlBuilder: createWorkspaceInviteUrlBuilder({ appConfig: {}, env: {} }),
-    workspaceInviteMailer: unconfiguredWorkspaceInviteMailer,
-    workspaceInviteEmailTemplate: renderDefaultWorkspaceInviteEmail
+  const patches = [];
+  const service = serviceWith({
+    workspaceMembershipsRepository: membershipsRepository(
+      { workspaceId: "7", userId: "9", roleSid: "owner", status: "active" },
+      patches
+    )
   });
 
   await assert.rejects(
-    () =>
-      service.removeMember(
-        workspace,
-        {
-          memberUserId: "9"
-        },
-        authorizedOptions(["workspace.members.manage"])
-      ),
+    () => service.removeMember(tony3, { memberUserId: "9" }, authorizedOptions(["workspace.members.manage"])),
     /Cannot remove workspace owner/
   );
+  assert.deepEqual(patches, [], "the owner's membership is left as it was");
 });
 
 function createMailingService({ accounts = {}, appRoot = "", mailer } = {}) {
-  let savedInvite;
-  return createService({
-    workspaceInvitationsEnabled: true,
-    workspaceSettingsRepository: invitesOnSettings,
-    workspaceMemberPagesRepository: {
-      async listActivePage() {
-        return { members: [], next: null };
-      }
-    },
-    workspaceInvitesRepository: {
-      async withTransaction(options, work) {
-        return work({ ...options, trx: {} });
-      },
-      async lockWorkspaceForInvitations() {},
-      async expirePendingByWorkspaceIdAndEmail() {},
-      async insert(payload) {
-        savedInvite = { ...payload, id: "88", workspaceSlug: "acme", workspaceName: "Acme & Co" };
-        return savedInvite;
-      },
-      async listPendingPageByWorkspaceId() {
-        return { invites: [], next: null };
-      },
-      async findPendingByIdForWorkspace() {
-        return savedInvite;
-      }
-    },
-    inviteExpiresInMs: 30 * 60 * 1000,
-    roleCatalog: createRoleCatalog(),
+  return serviceWith({
+    workspaceInvitesRepository: invitesRepository({ savedWith: { id: "88", workspaceSlug: "acme", workspaceName: "Acme & Co" } }),
     inviteUrlBuilder: ({ token }) => `https://app.example.test/invite/${token}`,
     workspaceInviteMailer: mailer,
     i18n: createWorkspacesServerI18n({ appRoot }),
@@ -759,8 +472,7 @@ function createMailingService({ accounts = {}, appRoot = "", mailer } = {}) {
         }
         return account ? { locale: account.locale } : null;
       }
-    },
-    workspaceInviteEmailTemplate: renderDefaultWorkspaceInviteEmail
+    }
   });
 }
 

@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { spawnSync } from "node:child_process";
+import { lstat, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import {
   OPENCODE_RESPONSE_LIMIT_BYTES,
@@ -7,6 +12,8 @@ import {
 } from "../src/server/conversation/openCodeClient.js";
 import { createOpenCodeSharedRuntime } from "../src/server/conversation/openCodeRuntime.js";
 import { openCodeMessageError, readOpenCodeMessagesUntil } from "../src/server/conversation/openCodeTurn.js";
+import { readOpenCodeConversationDatabase } from "../src/server/hosts/openCodeClient.js";
+import { readStoppedNativeDatabase } from "../src/server/hosts/nativeHistory.js";
 
 function jsonResponse(value, status = 200) {
   return new Response(JSON.stringify(value), {
@@ -36,10 +43,11 @@ test("OpenCode directory readiness uses the same authenticated directory as nati
 
 test("OpenCode clients take a server on any loopback address, and refuse a DNS name that only starts with 127.", () => {
   const fetchImpl = async () => jsonResponse(true);
-  for (const baseUrl of ["http://127.0.0.2:4096", "http://localhost:4096", "http://[::1]:4096"]) {
+  for (const baseUrl of ["http://127.0.0.1:4096", "http://127.0.0.2:4096", "http://localhost:4096", "http://[::1]:4096"]) {
     assert.doesNotThrow(() => createOpenCodeServerClient({ baseUrl, fetchImpl }), baseUrl);
   }
-  for (const baseUrl of ["http://127.attacker.example:4096", "https://127.0.0.1:4096", "http://203.0.113.7:4096"]) {
+  for (const baseUrl of ["http://127.attacker.example:4096", "https://127.0.0.1:4096", "http://203.0.113.7:4096",
+    "http://192.0.2.10:4096", "http://example.com:4096"]) {
     assert.throws(() => createOpenCodeServerClient({ baseUrl, fetchImpl }), /OpenCode bridge clients require a loopback HTTP server/u, baseUrl);
   }
 });
@@ -131,26 +139,6 @@ test("OpenCode does not send attachments if their native access cannot be config
     attachments: [{ path: "/sessions/one/artifacts/attachments/id/file", fileName: "data.csv" }]
   }), /Cannot save permissions/u);
   assert.deepEqual(requests, ["GET", "PATCH"]);
-});
-
-test("OpenCode client accepts only loopback HTTP origins", () => {
-  for (const baseUrl of [
-    "https://127.0.0.1:4096",
-    "http://192.0.2.10:4096",
-    "http://example.com:4096"
-  ]) {
-    assert.throws(
-      () => createOpenCodeServerClient({
-        allowAttachmentDirectories: true,
-        baseUrl
-      }),
-      /loopback HTTP server/u
-    );
-  }
-  assert.doesNotThrow(() => createOpenCodeServerClient({
-    allowAttachmentDirectories: true,
-    baseUrl: "http://127.0.0.1:4096"
-  }));
 });
 
 test("OpenCode provider reads allowlist catalogue metadata before it can be cached", async () => {
@@ -454,6 +442,26 @@ test("OpenCode client decodes bounded server-sent events", async () => {
   assert.equal(new URL(eventUrl).pathname, "/event");
 });
 
+test("an OpenCode event whose data passes 2 MiB stops the stream with its bridge-limit error; one at the limit is read", async () => {
+  const LIMIT = 2 * 1024 * 1024;
+  const quoted = length => `"${"x".repeat(length - 2)}"`;
+  const source = [`data: ${quoted(LIMIT)}`, "", 'data: {"sessionID":"ses_1",', `data: "text":${quoted(LIMIT - 21)}}`, "",
+    'data: {"sessionID":"ses_1"}', ""].join("\n");
+  const client = createOpenCodeServerClient({ baseUrl: "http://127.0.0.1:4096", password: "password",
+    fetchImpl: async () => new Response(source, { headers: { "content-type": "text/event-stream" } }) });
+  const events = [];
+  await assert.rejects((async () => { for await (const event of client.events("ses_1")) events.push(event); })(), (error) => {
+    assert.equal(error.message, "An OpenCode event exceeded the bridge limit.");
+    assert.equal(error.code, "assistant_opencode_event_too_large");
+    assert.equal(error.method, "GET");
+    assert.equal(error.statusCode, 200);
+    assert.match(error.path, /^\/event/u);
+    return true;
+  });
+  assert.equal(events.length, 1, "the event at the limit was read, and nothing after the one past it");
+  assert.equal(events[0].data.length, LIMIT - 2);
+});
+
 test("OpenCode session status reads native busy state and treats an omitted session as idle", async () => {
   const client = createOpenCodeServerClient({
     allowAttachmentDirectories: true,
@@ -604,15 +612,17 @@ test("OpenCode directory inventory pages to the end, keeps only the exact direct
 
   const tooMany = openCodeSessionInventory(Array.from({ length: 10_001 }, (_, index) => ({ id: `ses_many${index}`, directory, time: { updated: 100_000 - index } })));
   await assert.rejects(client(tooMany.fetchImpl).listConversationsForDirectory(directory), /more than 10000 sessions/u);
+
+  for (const cursor of ["soon", "12.5", "-4", "12345678901234567"]) {
+    let pages = 0;
+    const badCursor = async () => { pages += 1; return new Response(JSON.stringify(own.slice(0, 2)), { headers: { "x-next-cursor": cursor } }); };
+    await assert.rejects(client(badCursor).listConversationsForDirectory(directory),
+      { message: "OpenCode returned an invalid session inventory cursor." }, cursor);
+    assert.equal(pages, 1, `${cursor}: no page is asked for after an invalid cursor`);
+  }
 });
 
 test("stopped OpenCode native database retains the original MessageV2 projection without native writes", async t => {
-  const { mkdtemp, readFile, lstat, readdir, rm } = await import("node:fs/promises");
-  const { tmpdir } = await import("node:os");
-  const path = await import("node:path");
-  const { DatabaseSync } = await import("node:sqlite");
-  const { readOpenCodeConversationDatabase } = await import("../src/server/hosts/openCodeClient.js");
-  const { readStoppedNativeDatabase } = await import("../src/server/hosts/nativeHistory.js");
   const root = await mkdtemp(path.join(tmpdir(), "assistant-native-opencode-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const file = path.join(root, "native space.db");
@@ -651,11 +661,6 @@ test("stopped OpenCode native database retains the original MessageV2 projection
 });
 
 test("stopped OpenCode database refuses pending native work and foreign parts with no storage changes", async t => {
-  const { mkdtemp, readFile, rm } = await import("node:fs/promises");
-  const { tmpdir } = await import("node:os");
-  const path = await import("node:path");
-  const { DatabaseSync } = await import("node:sqlite");
-  const { readOpenCodeConversationDatabase } = await import("../src/server/hosts/openCodeClient.js");
   const root = await mkdtemp(path.join(tmpdir(), "assistant-native-opencode-refusal-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const file = path.join(root, "native.db");
@@ -684,11 +689,6 @@ test("stopped OpenCode database refuses pending native work and foreign parts wi
 });
 
 test("stopped native inspection rejects live journals and noncanonical files before opening storage", async t => {
-  const { mkdtemp, readFile, writeFile, readdir, symlink, rm } = await import("node:fs/promises");
-  const { tmpdir } = await import("node:os");
-  const path = await import("node:path");
-  const { DatabaseSync } = await import("node:sqlite");
-  const { readStoppedNativeDatabase } = await import("../src/server/hosts/nativeHistory.js");
   const root = await mkdtemp(path.join(tmpdir(), "assistant-native-journal-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const file = path.join(root, "native.db");
@@ -711,13 +711,6 @@ test("stopped native inspection rejects live journals and noncanonical files bef
 
 
 test("stopped native WAL inspection reads newest committed OpenCode rows without changing native files and removes private snapshots", async t => {
-  const { mkdtemp, readFile, writeFile, lstat, readdir, rm } = await import("node:fs/promises");
-  const { tmpdir } = await import("node:os");
-  const path = await import("node:path");
-  const { spawnSync } = await import("node:child_process");
-  const { DatabaseSync } = await import("node:sqlite");
-  const { readOpenCodeConversationDatabase } = await import("../src/server/hosts/openCodeClient.js");
-  const { readStoppedNativeDatabase } = await import("../src/server/hosts/nativeHistory.js");
   const root = await mkdtemp(path.join(tmpdir(), "assistant-native-stopped-wal-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const file = path.join(root, "native.db");

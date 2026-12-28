@@ -1,10 +1,16 @@
 import assert from "node:assert/strict";
-import { access, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createOpenCodeServerProcess, openCodeProcessEnvironment, readOpenCodeZenModelIds } from "../src/server/conversation/openCodeProcess.js";
+import {
+  createOpenCodeServerProcess,
+  openCodeProcessEnvironment,
+  readOpenCodeCatalog,
+  readOpenCodeZenModelIds,
+  verifyOpenCodeApiKey
+} from "../src/server/conversation/openCodeProcess.js";
 import { createOpenCodeSharedRuntime } from "../src/server/conversation/openCodeRuntime.js";
 import { createLocalConversationExecution } from "../src/server/conversation/localExecution.js";
 import { eventually } from "./fixtures/eventually.js";
@@ -182,12 +188,14 @@ test("native authentication does not spend the production readiness deadline", a
   const f = await fixture(t, { respond: async (url, { signal }) => {
     if (url.pathname === "/global/health") return new Response(JSON.stringify({ healthy: true, version: "1.18.31" }));
     assert.equal(signal, cancellation.signal);
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(resolve, 40);
-      signal.addEventListener("abort", () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
-    });
+    // The answer comes once the 20 ms readiness deadline has passed, on the fake clock: any timer or check of that
+    // deadline the authentication were held to would end it here.
+    t.mock.timers.tick(40);
+    await new Promise(resolve => setImmediate(resolve));
+    signal.throwIfAborted();
     return new Response("{}");
   } });
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
   const native = await createOpenCodeServerProcess({ ...f.config, readinessTimeoutMs: 20, signal: cancellation.signal,
     connections: [{ providerId: "provider", apiKey: "key" }] });
   assert.deepEqual(native.modelProviderIds, ["provider"]);
@@ -388,4 +396,62 @@ test("OpenCode Zen's model list read, its tries and pauses, ends within 10 s", a
   const zen = zenAnswering([503, 503, ZEN_MODELS], { tookMs: 4_600 });
   await assert.rejects(zen.read(), unread({ tries: 2, lastAnswer: "OpenCode Zen returned HTTP 503." }));
   assert.deepEqual(zen.waits, [250]);
+});
+
+test("an OpenCode key check reads exit code 1 as a refused key, anything else that fails as unavailable, and always removes its root", async t => {
+  const workdir = await mkdtemp(path.join(os.tmpdir(), "jskit-opencode-verify-"));
+  t.after(() => rm(workdir, { recursive: true, force: true }));
+  const privateRoot = path.join(workdir, "private");
+  const outcomes = [
+    [{ ok: true }, null],
+    [{ ok: false, exitCode: 1 }, { statusCode: 422, code: "assistant_opencode_key_verification_failed",
+      message: "OpenCode rejected the API-key verification request.", retryable: false }],
+    ...[{ ok: false, timedOut: true, exitCode: 1 }, { ok: false, retryable: true, exitCode: 1 }, { ok: false, code: "ENOENT", exitCode: 1 },
+      { ok: false, exitCode: 2 }].map(result => [result, { statusCode: 503, code: "assistant_opencode_key_verification_unavailable",
+      message: "OpenCode API-key verification could not run.", retryable: true }]),
+    [new Error("spawn failed"), { statusCode: 503, code: "assistant_opencode_key_verification_unavailable",
+      message: "OpenCode API-key verification could not run.", retryable: true }]
+  ];
+  for (const [result, expected] of outcomes) {
+    const runs = [];
+    const prepareCommand = prepared => async request => {
+      runs.push({ prepared, request, key: JSON.parse(await readFile(path.join(privateRoot, "data", "opencode", "auth.json"), "utf8")) });
+      if (result instanceof Error) throw result;
+      return result;
+    };
+    const check = verifyOpenCodeApiKey({ apiKey: "sk-test", agentId: "verify", prepareCommand, modelId: "model-1", modelProviderId: "acme",
+      privateRoot, workdir });
+    if (expected) {
+      await assert.rejects(check, (error) => {
+        for (const [name, value] of Object.entries(expected)) assert.equal(error[name], value, name);
+        return true;
+      }, JSON.stringify(result ?? null));
+    } else {
+      assert.deepEqual(await check, { ok: true });
+    }
+    assert.equal(runs.length, 1);
+    assert.deepEqual(runs[0].key, { acme: { key: "sk-test", type: "api" } }, "the key is written only to the private root");
+    assert.deepEqual(runs[0].request.args, ["run", "--pure", "--agent", "verify", "--model", "acme/model-1", "--format", "json", "Reply only OK."]);
+    await assert.rejects(access(privateRoot), { code: "ENOENT" }, `${JSON.stringify(result ?? null)}: the private root is removed`);
+  }
+});
+
+test("an OpenCode catalogue read refuses a temporary server whose stop is not proven, even after a good read", async t => {
+  const workdir = await mkdtemp(path.join(os.tmpdir(), "jskit-opencode-catalog-"));
+  t.after(() => rm(workdir, { recursive: true, force: true }));
+  for (const stopped of [{ exited: false }, {}, undefined]) {
+    let stops = 0;
+    const createServerProcess = async () => ({ client: { providers: async () => ["acme"], agents: async () => ["build"] },
+      stop: async () => { stops += 1; return stopped; } });
+    await assert.rejects(readOpenCodeCatalog({ createServerProcess, privateRoot: path.join(workdir, "private"), workdir }), (error) => {
+      assert.equal(error.message, "The temporary OpenCode catalogue process did not stop cleanly.");
+      assert.equal(error.code, "assistant_opencode_catalog_stop_failed");
+      return true;
+    }, JSON.stringify(stopped ?? null));
+    assert.equal(stops, 1);
+  }
+  const createServerProcess = async () => ({ client: { providers: async () => ["acme"], agents: async () => ["build"] },
+    stop: async () => ({ exited: true }) });
+  assert.deepEqual(await readOpenCodeCatalog({ createServerProcess, privateRoot: path.join(workdir, "private"), workdir }),
+    { agents: ["build"], providers: ["acme"] });
 });

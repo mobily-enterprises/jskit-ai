@@ -5,7 +5,6 @@ import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
 const options = { tag: "@workspace-role-labels-browser" };
 test.use({ fixtureApp: { fixtureRoot: fileURLToPath(new URL("../fixtures/role-labels/", import.meta.url)) } });
-test.describe.configure({ timeout: 120_000 });
 
 test("Members displays configured labels but sends and reloads role IDs", options, async ({ page }) => {
   try {

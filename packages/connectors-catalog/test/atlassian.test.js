@@ -7,6 +7,7 @@ import { createFileConnectionStore, createCredentialProtection } from "../../con
 import { parseIntegrationConfiguration } from "../../connectors-core/src/shared/configuration.js";
 import { atlassianProvider, registerAtlassianClient } from "../src/server/atlassian.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { configurationRefusedFor, fieldErrorsFor } from "./support/refusals.js";
 
 const context = { applicationId: "assistant-host", subjectId: "account-owner" };
 const input = { context, integrationId: "work" };
@@ -22,7 +23,7 @@ async function fixture(t) {
   const directory = await makeTestDirectory("atlassian-connector-");
   t.after(() => rm(directory, { recursive: true, force: true }));
   const protection = createCredentialProtection({ keys: { current: new Uint8Array(32).fill(3) }, activeKeyId: "current" });
-  const state = { time: Date.now(), scopes, status: 200, list: discovery, call: { content: [{ type: "text", text: "Project work" }] } };
+  const state = { time: Date.now(), scopes, list: discovery, call: { content: [{ type: "text", text: "Project work" }] } };
   const requests = [];
   const options = {
     configuration: { schemaVersion: 1, registrations: { atlassian: { source: "own", clientId: "fixture-client",
@@ -39,7 +40,6 @@ async function fixture(t) {
       const url = String(address);
       requests.push({ url, init, headers: new Headers(init.headers) });
       if (url === tokenEndpoint) {
-        if (state.tokenError) return Response.json({ error: state.tokenError, error_description: "fixture-client-secret" }, { status: 400 });
         const refresh = new URLSearchParams(init.body).get("grant_type") === "refresh_token";
         return Response.json({ token_type: "Bearer", access_token: refresh ? "refreshed-access" : "initial-access",
           refresh_token: refresh ? "rotated-refresh" : "initial-refresh", expires_in: 60, scope: state.scopes.join(" ") });
@@ -47,18 +47,12 @@ async function fixture(t) {
       assert.equal(url, endpoint);
       if (init.method === "DELETE") return new Response(null, { status: 204 });
       if (init.method === "GET") return new Response(null, { status: 405 });
-      if (state.status !== 200) return new Response("initial-access fixture-client-secret", { status: state.status,
-        headers: { "WWW-Authenticate": 'Bearer resource_metadata="https://unexpected.invalid/auth"' } });
       const message = JSON.parse(init.body);
       requests.at(-1).message = message;
       if (message.id === undefined) return new Response(null, { status: 202 });
       const result = message.method === "initialize" ? { protocolVersion: message.params.protocolVersion,
         capabilities: { tools: {} }, serverInfo: { name: "atlassian-fixture", version: "1" } }
         : message.method === "tools/list" ? state.list : state.call;
-      if (state.pause && message.method === "tools/call") {
-        state.started();
-        return new Promise((resolve, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }));
-      }
       return Response.json({ jsonrpc: "2.0", id: message.id, result }, { headers: { "Mcp-Session-Id": "atlassian-session" } });
     }
   };
@@ -122,7 +116,7 @@ test("Atlassian validates assistant ownership and permissions, and cannot reuse 
   for (const [field, value] of [["accountMode", "shared"], ["accountMode", "per-user"], ["scopes", ["admin"]], ["scopes", []]]) {
     const config = structuredClone(options.configuration);
     config.integrations.work[field] = value;
-    assert.throws(() => parse(config));
+    assert.throws(() => parse(config), configurationRefusedFor([`integrations.work.${field}`]));
   }
   const config = structuredClone(options.configuration);
   config.integrations.work.scopes = atlassianProvider.scopes.map(({ value }) => value);
@@ -134,7 +128,7 @@ test("Atlassian validates assistant ownership and permissions, and cannot reuse 
   assert.equal(requests.length, 0);
 });
 
-test("Atlassian authorizes the exact tool and destination site, preserves tool errors and cancels without replay", async (t) => {
+test("Atlassian authorizes the exact tool and destination site before sending a call", async (t) => {
   const { service, complete, requests, state } = await fixture(t);
   await complete(await service.beginAuthorization(input));
   const count = requests.length;
@@ -143,7 +137,6 @@ test("Atlassian authorizes the exact tool and destination site, preserves tool e
   }
   await assert.rejects(service.invoke({ ...input, operation: "tools.list", input: { url: "https://unexpected.invalid" } }), { code: "connector_input_invalid" });
   assert.equal(requests.length, count);
-  const payload = { name: "getJiraIssue", arguments: { cloudId: "allowed-site" } };
   for (const [name, text] of [["getJiraIssue", "DOG-42: Grooming booking fails. Status: In Progress. Assignee: Sam."],
     ["getConfluencePage", "Booking runbook: restart the worker, then verify the pending appointment queue."]]) {
     state.call = { content: [{ type: "text", text }] };
@@ -151,18 +144,6 @@ test("Atlassian authorizes the exact tool and destination site, preserves tool e
     assert.deepEqual(await service.invoke({ ...input, operation: "tools.call", input: request }), state.call);
     assert.deepEqual(requests.findLast(({ message }) => message?.method === "tools/call").message.params, request);
   }
-  state.call = { content: [{ type: "text", text: "This issue is not accessible" }], isError: true };
-  assert.deepEqual(await service.invoke({ ...input, operation: "tools.call", input: payload }), state.call);
-  assert.deepEqual(requests.findLast(({ message }) => message?.method === "tools/call").message.params, payload);
-  state.pause = true;
-  const started = new Promise((resolve) => { state.started = resolve; });
-  const controller = new AbortController();
-  const pending = assert.rejects(service.invoke({ ...input, operation: "tools.call", input: payload, signal: controller.signal }), { code: "connector_cancelled" });
-  await started;
-  controller.abort();
-  await pending;
-  assert.equal(requests.filter(({ message }) => message?.method === "tools/call").length, 4);
-  assert.equal(requests.at(-1).init.method, "DELETE");
 });
 
 test("Atlassian declined consent and malformed discovery do not persist a connection", async (t) => {
@@ -184,26 +165,6 @@ test("Atlassian preserves the provider's reduced grant and permits empty discove
   assert(!requests.some(({ message }) => message?.method === "tools/call"));
 });
 
-test("Atlassian sanitizes HTTP/refresh failures, persists reconnect status and never follows injected auth metadata", async (t) => {
-  const { service, complete, requests, state } = await fixture(t);
-  for (const [status, code] of [[401, "connector_reconnect_required"], [403, "connector_permission_denied"], [429, "connector_rate_limited"], [500, "connector_provider_failed"]]) {
-    state.status = status;
-    await assert.rejects(complete(await service.beginAuthorization(input)), (error) => {
-      assert.equal(error.code, code);
-      assert(!error.message.includes("fixture-client-secret"));
-      assert.equal(error.cause, undefined);
-      return true;
-    });
-  }
-  assert(requests.every(({ url }) => url === endpoint || url === tokenEndpoint));
-  state.status = 200;
-  await complete(await service.beginAuthorization(input));
-  state.time += 61_000;
-  state.tokenError = "invalid_grant";
-  await assert.rejects(service.invoke({ ...input, operation: "tools.list" }), { code: "connector_reconnect_required" });
-  assert.equal((await service.status(input)).status, "reconnect-required");
-});
-
 test("Atlassian explicit registration uses its v2 issuer's DCR endpoint and preserves requested product permissions", async () => {
   const requests = [];
   const result = await registerAtlassianClient({ clientName: "My assistant", callbackUrl: callback, scopes }, {
@@ -221,29 +182,17 @@ test("Atlassian explicit registration uses its v2 issuer's DCR endpoint and pres
     grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], scope: scopes.join(" ") });
 });
 
-test("Atlassian registration rejects invalid inputs and ambiguous responses without automatic replay", async () => {
+test("Atlassian registration rejects invalid inputs before HTTP", async () => {
   const valid = { clientName: "CLI client", callbackUrl: callback, scopes };
   let requests = 0;
   const options = { fetchImpl: async () => { requests++; throw new Error("secret-provider-response"); } };
   for (const fields of [{ callbackUrl: "http://remote.example/callback" }, { callbackUrl: "https://user:secret@example.test/callback" },
     { callbackUrl: "https://example.test/callback?other=1" }, { scopes: [] }, { scopes: ["admin"] }, { scopes: ["read:me", "read:me"] }, { clientName: "" }]) {
-    await assert.rejects(registerAtlassianClient({ ...valid, ...fields }, options));
+    // An unknown scope is refused at its own entry; the other cases name their field.
+    const refused = fields.scopes?.[0] === "admin" ? ["scopes.0"] : Object.keys(fields);
+    await assert.rejects(registerAtlassianClient({ ...valid, ...fields }, options), fieldErrorsFor(refused));
     assert.equal(requests, 0, `Unexpected registration request for ${JSON.stringify(fields)}`);
   }
+  // Ambiguous results, a hidden provider failure and interruption are the shared registerMcpClient, proved once in mcp.test.js.
   assert.equal(requests, 0);
-  await assert.rejects(registerAtlassianClient(valid, options), (error) => {
-    assert.equal(error.code, "connector_registration_failed");
-    assert.equal(error.cause, undefined);
-    assert(!error.message.includes("secret-provider-response"));
-    return true;
-  });
-  assert.equal(requests, 1);
-  for (const changes of [{ client_secret: undefined }, { token_endpoint_auth_method: "none" }, { redirect_uris: ["https://unexpected.invalid"] }]) {
-    await assert.rejects(registerAtlassianClient(valid, { fetchImpl: async (url, init) => Response.json({ ...JSON.parse(init.body),
-      client_id: "client", client_secret: "secret", ...changes }) }), { code: "connector_registration_failed" });
-  }
-  const controller = new AbortController();
-  controller.abort();
-  await assert.rejects(registerAtlassianClient(valid, { ...options, signal: controller.signal }), { code: "connector_registration_interrupted" });
-  assert.equal(requests, 1);
 });

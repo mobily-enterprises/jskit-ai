@@ -130,15 +130,10 @@ or claim that these eight permissions are implemented by the V4 key adapter.
 
 ## Verification
 
-Fifteen focused runtime tests cover file persistence/restart, ownership, rotation,
+`test/semrush.test.js` covers file persistence/restart, ownership, rotation,
 input and response validation, pagination, error codes, transport errors and
 interruption, project creation/rename/deletion, write authorization and no replay after
-uncertain results. All fifteen also pass in an isolated consumer installed from
-the packed catalogue, importing only public package exports. Current phone and
-desktop editor checks cover V4 and optional V3 references, raw-secret rejection,
-ownership, exact file content, setup instructions and reload persistence. The
-phone flow explicitly dismisses the saved notification before its next edit.
-Live registrations, provider data, generated applications and managed onboarding
+uncertain results. Live registrations, provider data, generated applications and managed onboarding
 have not been tested.
 
 

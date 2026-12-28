@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { promisify } from "node:util";
 import knexLib from "knex";
 import { normalizeRecordId } from "@jskit-ai/kernel/shared/support/normalize";
 import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
@@ -18,6 +19,7 @@ import {
   resolveWorkspaceScopeValue,
   resolveUserScopeValue
 } from "../src/server/resourceHost.js";
+import { testEnvironment } from "../../../tooling/test-support/testEnvironment.mjs";
 import { ResourceRuntimeProvider } from "../src/server/ResourceRuntimeProvider.js";
 
 test("package exports its provider and helpers, its types and its test helpers, never the host or the runtime", async () => {
@@ -132,9 +134,26 @@ test("standalone resources on a server's Knex client never own a table one of th
     createStandaloneResources({ knex, feature: "notes.script", owns: [table("notes")], systemScope: "every note" }),
     /Standalone resources "notes\.script" own table "notes", which feature "notes\.feature" of this server already owns/u
   );
-  // A table no feature owns, or the same table on a Knex client no server uses, is the script's own.
-  assert.ok((await createStandaloneResources({ knex, feature: "memos.script", owns: [table("memos")] })).resources.memos);
-  assert.ok((await createStandaloneResources({ knex: other, feature: "notes.script", owns: [table("notes")] })).resources.notes);
+  // A table no feature owns, or the same table on a Knex client no server uses, is the script's own, and a system scope
+  // gives it a system context that reads a system table.
+  for (const [client, name] of [[knex, "memos"], [other, "notes"]]) {
+    await client.schema.createTable(name, (columns) => {
+      columns.increments("id");
+      columns.string("title");
+    });
+    await client(name).insert({ title: `a ${name} row` });
+  }
+  const memos = await createStandaloneResources({ knex, feature: "memos.script", owns: [table("memos")] });
+  assert.equal(Object.hasOwn(memos, "systemContext"), false);
+  assert.deepEqual((await memos.resources.memos.queryAll({}, {})).map(({ title }) => title), ["a memos row"]);
+  const notes = await createStandaloneResources({
+    knex: other,
+    feature: "notes.script",
+    owns: [defineTableResource({ name: "notes", tableName: "notes", ownership: "system", schema: { title: { type: "string" } } })],
+    systemScope: "every note"
+  });
+  assert.deepEqual((await notes.resources.notes.queryAll({}, { context: notes.systemContext("read every note") })).map(({ title }) => title), ["a notes row"]);
+  await assert.rejects(notes.resources.notes.queryAll({}, {}), { code: "RESOURCE_SYSTEM_CONTEXT_REQUIRED" });
 });
 
 test("server resourceHost entrypoint exposes only the focused host API", async () => {
@@ -146,15 +165,7 @@ test("server resourceHost entrypoint exposes only the focused host API", async (
   assert.equal(Object.hasOwn(hostModule, "queryAllJsonRestCollectionRows"), false);
 });
 
-test("server entrypoint exports shared host helpers", () => {
-  assert.equal(typeof buildJsonRestQueryParams, "function");
-  assert.equal(typeof resourceScopeOptions, "function");
-  assert.equal(typeof createJsonRestContext, "function");
-  assert.equal(typeof createResourceHost, "function");
-  assert.equal(typeof returnNullWhenJsonRestResourceMissing, "function");
-  assert.equal(typeof returnBadRequestWhenJsonRestFieldsetInvalid, "function");
-  assert.equal(typeof resolveWorkspaceScopeValue, "function");
-  assert.equal(typeof resolveUserScopeValue, "function");
+test("ResourceRuntimeProvider provides runtime.resources from the database and the logger", () => {
   assert.equal(ResourceRuntimeProvider.id, "runtime.resources");
   assert.deepEqual(ResourceRuntimeProvider.requires, { database: "runtime.database", logger: "runtime.logger" });
   assert.deepEqual(ResourceRuntimeProvider.provides, { resources: "runtime.resources" });
@@ -789,7 +800,7 @@ test("createResourceHost uses core temporal normalization for writes, reads and 
   );
 });
 
-test("calendar date writes and responses keep leap day across server time zones", () => {
+test("calendar date writes and responses keep leap day across server time zones", async () => {
   const hostModuleUrl = new URL("../src/server/resourceHost.js", import.meta.url).href;
   const script = `
     import knexLib from "knex";
@@ -818,14 +829,17 @@ test("calendar date writes and responses keep leap day across server time zones"
     }
   `;
 
-  for (const timezone of ["UTC", "Australia/Perth", "America/Los_Angeles", "Pacific/Kiritimati"]) {
-    const result = spawnSync(process.execPath, ["--input-type=module", "--eval", script], {
-      encoding: "utf8",
-      env: { ...process.env, TZ: timezone }
-    });
-
-    assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(JSON.parse(result.stdout), {
+  // Each time zone's server is a child process of its own, all at once, given a test-only environment: what Node needs,
+  // the run's network guard and its time zone, never the shell's environment, which may hold a development
+  // environment's keys.
+  const run = promisify(execFile);
+  const zones = ["UTC", "Australia/Perth", "America/Los_Angeles", "Pacific/Kiritimati"];
+  const outputs = await Promise.all(zones.map((timezone) => run(process.execPath, ["--input-type=module", "--eval", script], {
+    encoding: "utf8",
+    env: testEnvironment({ TZ: timezone })
+  })));
+  for (const [index, timezone] of zones.entries()) {
+    assert.deepEqual(JSON.parse(outputs[index].stdout), {
       write: Date.parse("2024-02-29T00:00:00.000Z"),
       publishedOn: "2024-02-29",
       scheduledAt: "2024-02-29T12:34:56.000Z",
@@ -1039,6 +1053,6 @@ test("a write json-rest-api refuses (a missing record) is logged at info, and a 
 
   calls.length = 0;
   await knex.schema.dropTable("notes");
-  await assert.rejects(notes.create({ title: "lost" }, {}));
+  await assert.rejects(notes.create({ title: "lost" }, {}), { message: /no such table: notes/u });
   assert.deepEqual(failures().map(({ level }) => level), ["error"], "an unexpected failure stays an error");
 });

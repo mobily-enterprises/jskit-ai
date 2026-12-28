@@ -8,7 +8,6 @@ import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 // for the pointer: ShellLayout's app bar, navigation, main and FAB take no focus and are left out of the accessibility
 // tree and of axe's checks, while Vuetify's overlay layer (the dialog, a menu opened in it, a second dialog, a
 // snackbar) stays live. When the dialog closes the page is live again and focus is back on the element that opened it.
-test.describe.configure({ timeout: 120_000 });
 const options = { tag: "@shell-web-browser-integration" };
 const FIXTURE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../fixtures/adaptive-shell");
 // axe-core as the page runs it, with every WCAG 2.2 A and AA rule, target-size included, and the best practices.

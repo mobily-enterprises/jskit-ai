@@ -407,7 +407,11 @@ test("a whole-app check reads a JSKIT package's patterns and templates, not its 
       "packages/shelves/src/client/leave.js nav/window-location"
     ]);
     const asked = await checkNavigation({ projectRoot: root, paths: ["packages/shell-web"] });
-    assert.ok(asked.files.includes("packages/shell-web/src/client/leave.js"));
+    assert.deepEqual(asked.files, ["packages/shell-web/src/client/leave.js", "packages/shell-web/templates/src/leave.js"]);
+    assert.deepEqual(asked.findings.map(({ file, line, rule }) => `${file}:${line} ${rule}`), [
+      "packages/shell-web/src/client/leave.js:2 nav/window-location",
+      "packages/shell-web/templates/src/leave.js:2 nav/window-location"
+    ]);
   });
 });
 
@@ -424,7 +428,8 @@ test("jskit check m3 narrows to given paths and checks the scheme only with the 
     assert.deepEqual(theme.files, ["src/theme/palette.js"]);
     assert.deepEqual(findingLines(theme), ["src/main.js:2 m3/dark-scheme", "src/main.js:2 m3/dark-scheme"]);
 
-    await assert.rejects(checkMaterial3({ projectRoot: root, paths: ["../elsewhere"] }), /inside the application only/u);
+    await assert.rejects(checkMaterial3({ projectRoot: root, paths: ["../elsewhere"] }),
+      { message: "jskit check m3 checks paths inside the application only: ../elsewhere" });
   });
 });
 

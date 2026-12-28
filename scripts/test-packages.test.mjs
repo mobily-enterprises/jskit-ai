@@ -18,14 +18,14 @@ test("the pool takes each workspace's test files as its jskit test script names 
   const groups = workspaceTestGroups(process.cwd(), { PATH: "/inherited" });
   const byName = new Map(groups.map((group) => [group.name, group]));
   assert.deepEqual(byName.get("packages/kernel").args, []);
-  assert.deepEqual(byName.get("packages/material-web").args, ["test/*.test.js"]);
+  assert.deepEqual(byName.get("packages/material-web").args, []);
   assert.deepEqual(byName.get("packages/agent-docs").args, [
     "test/*.test.js",
     "patterns/minimal-foundation/example/tests/server/*.test.js",
     "patterns/shell-foundation/example/tests/server/*.test.js"
   ]);
-  // A workspace without a test script has nothing to run.
-  assert.equal(byName.has("tooling/testUtils"), false);
+  // The browser harness's own tests, and the test-support contracts', are tooling/testUtils's test folder.
+  assert.deepEqual(byName.get("tooling/testUtils").args, []);
   const kernel = byName.get("packages/kernel");
   assert.equal(kernel.cwd, path.resolve("packages/kernel"));
   assert.deepEqual(kernel.env.PATH.split(path.delimiter), [
@@ -87,6 +87,31 @@ test("named test files run in each group that takes them, and --list lists them 
   const refused = spawnSync(process.execPath, ["scripts/test-packages.mjs", "README.md"], { encoding: "utf8" });
   assert.equal(refused.status, 2);
   assert.match(refused.stderr, /no package's tests take README\.md/u);
+});
+
+test("a run of named files hands its tests to node's reporters, written as node pairs them, and refuses other options", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "jskit-test-packages-report-"));
+  try {
+    const report = path.join(root, "report.xml");
+    // Without the outer runner's NODE_TEST_CONTEXT, the pool's runs report to its reporters instead of to this runner.
+    const { NODE_TEST_CONTEXT, ...env } = process.env;
+    const run = spawnSync(process.execPath, ["scripts/test-packages.mjs", "--test-reporter", "junit", "--test-reporter-destination",
+      report, "packages/kernel/test/stringCase.test.js"], { encoding: "utf8", env });
+    assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
+    const xml = await readFile(report, "utf8");
+    assert.equal((xml.match(/<testsuites>/gu) ?? []).length, 1);
+    assert.match(xml, /<testcase name="toCamelCase converts snake and kebab to camelCase"/u);
+    assert.match(xml, /<testcase name="toSnakeCase converts camelCase and PascalCase to snake_case"/u);
+    assert.equal((xml.match(/<!-- tests \d+ -->/gu) ?? []).length, 1);
+    // The reporters take the place of the pool's own spec report, as node --test's do.
+    assert.doesNotMatch(run.stdout, /^# packages\/kernel: /mu);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+  const refused = spawnSync(process.execPath, ["scripts/test-packages.mjs", "--test-only", "packages/kernel/test/stringCase.test.js"],
+    { encoding: "utf8" });
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /test:packages takes test files, .* never --test-only\./u);
 });
 
 test("the pool runs every scripts/*.test.mjs from the repository, and a run of named files takes them", () => {

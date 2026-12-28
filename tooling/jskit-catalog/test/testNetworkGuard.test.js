@@ -17,6 +17,7 @@ import {
   networkGuardEnvironment,
   withoutNetworkGuard
 } from "../scripts/testing/network-guard.mjs";
+import { testEnvironment } from "./support/environment.js";
 
 const execFileAsync = promisify(execFile);
 const CLI_PATH = fileURLToPath(new URL("../scripts/jskit.mjs", import.meta.url));
@@ -36,15 +37,11 @@ async function withProject(files, run) {
 }
 
 /**
- * This process's environment without the guard this run may have given it, and without the variables that name a
- * database host, so a child is guarded only by what the code under test gives it.
+ * A test-only environment without the guard this run may have given it, and without the variables that name a database
+ * host, so a child is guarded only by what the code under test gives it.
  */
 function unguardedEnvironment(more = {}) {
-  const env = { ...process.env, NODE_OPTIONS: withoutNetworkGuard(process.env.NODE_OPTIONS), ...more };
-  for (const name of ["DB_HOST", "DATABASE_URL", NETWORK_GUARD_VARIABLE, "NODE_TEST_CONTEXT"]) {
-    if (!(name in more)) delete env[name];
-  }
-  return env;
+  return testEnvironment({ NODE_OPTIONS: withoutNetworkGuard(process.env.NODE_OPTIONS), [NETWORK_GUARD_VARIABLE]: undefined, ...more });
 }
 
 // Each attempt connects with a lookup of its own, so a name never reaches DNS: the guard answers before any lookup, and

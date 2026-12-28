@@ -15,9 +15,20 @@ function createAuthenticatedProfile(overrides = {}) {
   };
 }
 
-test("workspace bootstrap contributor passes actor context to pending invites service", async () => {
+test("workspace bootstrap contributor answers the actor's pending invites, asked with the actor's context", async () => {
   const profile = createAuthenticatedProfile();
   const pendingServiceCalls = [];
+  const pendingInvite = {
+    id: "10",
+    workspaceId: "3",
+    workspaceSlug: "acme",
+    workspaceName: "Acme",
+    workspaceAvatarUrl: "",
+    roleSid: "member",
+    status: "pending",
+    expiresAt: "2030-01-01T00:00:00.000Z",
+    token: "opaque-token"
+  };
   const contributor = createWorkspaceBootstrapContributor({
     workspaceService: {
       async listWorkspacesForUser() {
@@ -33,7 +44,7 @@ test("workspace bootstrap contributor passes actor context to pending invites se
           user,
           options
         });
-        return [];
+        return [pendingInvite];
       }
     },
     userProfilesRepository: {
@@ -47,7 +58,7 @@ test("workspace bootstrap contributor passes actor context to pending invites se
     })
   });
 
-  await contributor.contribute({
+  const payload = await contributor.contribute({
     payload: {
       session: {
         authenticated: true,
@@ -56,6 +67,7 @@ test("workspace bootstrap contributor passes actor context to pending invites se
     }
   });
 
+  assert.deepEqual(payload.pendingInvites, [pendingInvite]);
   assert.equal(pendingServiceCalls.length, 1);
   assert.equal(pendingServiceCalls[0].user.id, profile.id);
   assert.equal(pendingServiceCalls[0].options?.context?.actor?.id, profile.id);

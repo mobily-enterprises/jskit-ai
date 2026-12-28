@@ -166,9 +166,11 @@ test("a jskit test --databases run whose databases let fewer files run at once t
   for (const name of ["a", "b"]) {
     await writeFile(path.join(appRoot, "test", `${name}.test.js`), `import test from "node:test";\ntest("${name}", () => {});\n`);
   }
-  // No TEST_DB_NAME: preparing it needs no database server, since the run never reaches one.
-  const environment = { ...process.env, ...connectionEnvironment };
-  for (const name of ["NODE_TEST_CONTEXT", "TEST_DB_NAME", "BROWSER_TEST_DB_NAME", "DATABASE_URL"]) delete environment[name];
+  // No TEST_DB_NAME: preparing it needs no database server, since the run never reaches one. Only PATH, the temporary
+  // folder and the run's network guard (NODE_OPTIONS preloads it) come from this process, never the shell's other
+  // settings and keys.
+  const inherited = ["PATH", "TMPDIR", "NODE_OPTIONS", "JSKIT_TEST_NETWORK_GUARD"].filter((name) => process.env[name] !== undefined);
+  const environment = { ...Object.fromEntries(inherited.map((name) => [name, process.env[name]])), ...connectionEnvironment };
   const run = (budget) => new Promise((resolve) => {
     execFile(process.execPath, [JSKIT_CLI, "test", "--databases"], {
       cwd: appRoot, env: { ...environment, V64_TEST_CONCURRENCY: String(budget) }
@@ -331,6 +333,53 @@ test("tableNames() lists a database's own tables, sorted, without SQLite's inter
   } finally {
     await knex.destroy();
   }
+});
+
+test("a copy drop that cannot reach the server answers why instead of throwing", async (context) => {
+  const { dropTestDatabaseCopies } = await import("../src/server/testDatabaseCopies.js");
+  // A server of the test's own that ends each connection at once, as a database server going down does.
+  const { createServer } = await import("node:net");
+  const server = createServer((socket) => socket.destroy());
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  context.after(() => new Promise((resolve) => server.close(resolve)));
+  const { port } = server.address();
+  const answers = {};
+  for (const client of ["mysql2", "pg"]) {
+    answers[client] = await dropTestDatabaseCopies(
+      { client, connection: { host: "127.0.0.1", port, user: "test", password: "test", database: "app_test" } },
+      "app_test"
+    );
+  }
+  assert.deepEqual(answers, {
+    mysql2: "could not drop the copies of app_test: PROTOCOL_CONNECTION_LOST",
+    pg: "could not drop the copies of app_test: Connection terminated unexpectedly"
+  });
+});
+
+test("dropPreparedTestDatabaseCopies() runs each remembered name's drop once, then forgets them", async (context) => {
+  const { PREPARED_DROPS, dropPreparedTestDatabaseCopies, rememberTestDatabaseCopies } =
+    await import("../src/server/testDatabaseCopies.js");
+  // This test's own list of remembered names, so no other test's preparation is dropped.
+  const previous = globalThis[PREPARED_DROPS];
+  globalThis[PREPARED_DROPS] = new Map();
+  context.after(() => { globalThis[PREPARED_DROPS] = previous; });
+  // A port nothing listens on: a server of the test's own, closed once it has one, so each drop is refused at once.
+  const { createServer } = await import("node:net");
+  const server = createServer();
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  await new Promise((resolve) => server.close(resolve));
+  const connection = { host: "127.0.0.1", port, user: "test", password: "test" };
+  rememberTestDatabaseCopies({ client: "mysql2", connection: { ...connection, database: "app_test" } }, "app_test");
+  rememberTestDatabaseCopies({ client: "pg", connection: { ...connection, database: "app_other" } }, "app_other");
+  rememberTestDatabaseCopies({ client: "mysql2", connection: { ...connection, database: "app_test" } }, "app_test");
+
+  // Two answers for three remembrances: app_test's second replaced its first.
+  assert.deepEqual((await dropPreparedTestDatabaseCopies()).sort(), [
+    "could not drop the copies of app_other: ECONNREFUSED",
+    "could not drop the copies of app_test: ECONNREFUSED"
+  ]);
+  assert.deepEqual(await dropPreparedTestDatabaseCopies(), [], "a second call drops nothing");
 });
 
 test("a test database's copies are its numbered and lettered ones, never itself, its snapshot or another name's", async () => {

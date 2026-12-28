@@ -48,7 +48,7 @@ test("assistant speech removes code, links, and table detail from spoken output"
   assert.doesNotMatch(speech, /select \*|https:|\|/u);
   assert.match(speech, /SQL on screen/u);
   assert.match(speech, /details are in the chat/iu);
-  assert.ok(splitSpeechText("One sentence. Two sentence. Three sentence.", 80).length >= 1);
+  assert.deepEqual(splitSpeechText("One sentence. Two sentence. Three sentence.", 80), ["One sentence.", "Two sentence.", "Three sentence."]);
 });
 
 test("assistant speech preserves quoted sentences and creates audible punctuation boundaries", () => {

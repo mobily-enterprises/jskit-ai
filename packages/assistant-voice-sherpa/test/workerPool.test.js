@@ -110,7 +110,9 @@ async function measure(t, workers) {
   };
 }
 
-test("four clients' recordings and replies run at once on four workers, and one after another on one", { timeout: 60_000 }, async t => {
+// Its own timeout, about twice its need: 5.1 s and 5.3 s on 2-CPU test machines (checks 52fce1dd, 4d1da460, 26 Dec 2026), most of it the
+// one-worker pass's recordings and replies one after another.
+test("four clients' recordings and replies run at once on four workers, and one after another on one", { timeout: 11_000 }, async t => {
   const pooled = await measure(t, 4);
   t.diagnostic(JSON.stringify({ decodeMs: DECODE_MS, synthesisMs: SYNTHESIS_MS, ...pooled }));
   assert.ok(pooled.recognitionFourMs < 2 * pooled.recognitionOneMs,
@@ -123,7 +125,7 @@ test("four clients' recordings and replies run at once on four workers, and one 
   assert.ok(single.synthesisFourMs >= 3 * single.synthesisOneMs * 0.9, "one synthesis worker runs replies one after another");
 });
 
-test("a recognition worker that ends fails its recordings, and the next recording gets a replacement", { timeout: 30_000 }, async t => {
+test("a recognition worker that ends fails its recordings, and the next recording gets a replacement", async t => {
   const processes = [];
   const engine = await standInEngine(1, { recognizer: { standInDecodeMs: 0 }, onRecognizer: process => processes.push(process) });
   t.after(() => engine.close());
@@ -144,7 +146,7 @@ test("a recognition worker that ends fails its recordings, and the next recordin
   assert.throws(() => process.kill(processes[1].pid, 0), { code: "ESRCH" }, "closing the engine ends its recognition processes");
 });
 
-test("a recognition process writes what it hears with the host's spellings", { timeout: 30_000 }, async t => {
+test("a recognition process writes what it hears with the host's spellings", async t => {
   const engine = await standInEngine(1, { recognizer: { standInDecodeMs: 0 }, spellings: { "hello world": "Hello, World!" } });
   t.after(() => engine.close());
   const listening = engine.createListeningSession();
@@ -152,7 +154,7 @@ test("a recognition process writes what it hears with the host's spellings", { t
   assert.equal(await listening.finish(), "Hello, World!");
 });
 
-test("an engine whose recognizer cannot load refuses to start", { timeout: 30_000 }, async () => {
+test("an engine whose recognizer cannot load refuses to start", async () => {
   await assert.rejects(standInEngine(2, { recognizer: { standInFailLoad: true } }), /refused its model/u);
 });
 

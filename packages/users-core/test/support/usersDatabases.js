@@ -1,12 +1,9 @@
 import knexLib from "knex";
 import { after } from "node:test";
+import { fileURLToPath } from "node:url";
 import { createPackageTestKnex, requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
 import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
 import { createTestResourceRuntime } from "@jskit-ai/resource-runtime/test";
-import usersInitial from "../../migrations/users_core_generic_initial.cjs";
-import usersUsername from "../../migrations/users_core_profile_username.cjs";
-import usersUpdatedAt from "../../migrations/users_core_profile_updated_at.cjs";
-import usersEmailVerified from "../../migrations/users_core_profile_email_verified.cjs";
 import { createUsersExtensions } from "../../src/server/usersExtensions.js";
 import { createUsersIdentity } from "../../src/server/usersIdentity.js";
 import { userProfileTableResource } from "../../src/shared/resources/userProfileResource.js";
@@ -15,8 +12,9 @@ import { userSettingsTableResource } from "../../src/shared/resources/userSettin
 // The migrated users tables in a database of the test file's own, made on first use and dropped when the file ends:
 // on MariaDB/MySQL a lettered copy of TEST_DB_NAME that createPackageTestKnex() claims (the file's suffix is not
 // used), on PostgreSQL a schema in TEST_DB_NAME named after TEST_DB_NAME, the file's suffix and the process id. Each
-// test keeps to its own users.
-const MIGRATIONS = [usersInitial, usersEmailVerified, usersUsername, usersUpdatedAt];
+// test keeps to its own users. The tables come from Knex's own run of the package's migrations folder, so they are made
+// by the migrations production runs, in the order it runs them (the collation migration included).
+const MIGRATIONS_DIRECTORY = fileURLToPath(new URL("../../migrations", import.meta.url));
 
 /**
  * users.profiles, users.settings and the projector on `knex`'s users tables, owned as UsersIdentityProvider owns
@@ -34,8 +32,8 @@ async function ownUsers(knex, { rowPolicy } = {}) {
   return Object.freeze({ knex, resources, systemContext, ...identity });
 }
 
-async function migratedUsers(knex) {
-  for (const migration of MIGRATIONS) await migration.up(knex);
+async function migratedUsers(knex, schemaName) {
+  await knex.migrate.latest({ directory: MIGRATIONS_DIRECTORY, loadExtensions: [".cjs"], ...(schemaName ? { schemaName } : {}) });
   const owned = await ownUsers(knex);
   return Object.freeze({ ...owned, ownedWith: (options) => ownUsers(knex, options) });
 }
@@ -69,7 +67,7 @@ async function openPostgresSchema(suffix, cleanups) {
   });
   await admin.raw("DROP SCHEMA IF EXISTS ?? CASCADE", [schema]);
   await admin.raw("CREATE SCHEMA ??", [schema]);
-  return migratedUsers(knex);
+  return migratedUsers(knex, schema);
 }
 
 function fileDatabase(openDatabase, suffix) {

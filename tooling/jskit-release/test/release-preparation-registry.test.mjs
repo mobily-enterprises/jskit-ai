@@ -90,17 +90,17 @@ test("the current exact version remains the comparison anchor when latest points
   assert.deepEqual(await snapshotFiles(f.repo), before);
 });
 
-test("preparation fails on registry errors without modifying the checkout", async t => {
+test("preparation fails on registry errors, naming the error, without modifying the checkout", async t => {
+  // A refused preparation leaves the checkout as it was, so one fixture takes every error code.
+  const f = await publicationFixture(t, "jskit");
+  const before = await snapshotFiles(f.repo);
   for (const code of ["E401", "E403", "E429", "E503", "ENOTFOUND"]) {
-    await t.test(code, async t => {
-      const f = await publicationFixture(t, "jskit");
-      const before = await snapshotFiles(f.repo);
-      const result = f.run(["prepare"], { RELEASE_TEST_FAIL: "view", RELEASE_TEST_CODE: code });
-      assert.equal(result.status, 1);
-      assert.match(result.stderr, /Registry state is unknown/u);
-      assert.deepEqual(await snapshotFiles(f.repo), before);
-    });
+    const result = f.run(["prepare"], { RELEASE_TEST_FAIL: "view", RELEASE_TEST_CODE: code });
+    assert.equal(result.status, 1, code);
+    assert.match(result.stderr, new RegExp(`npm view failed \\(${code}\\)\\. Registry state is unknown\\.`, "u"), code);
+    assert.deepEqual(await snapshotFiles(f.repo), before, code);
   }
+  assert.equal((await f.calls()).some(call => ["install", "publish"].includes(call.args[0])), false);
 });
 
 test("preparation ignores archive metadata differences and reuses package comparisons", async t => {

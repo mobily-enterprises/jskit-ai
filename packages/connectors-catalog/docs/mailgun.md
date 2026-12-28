@@ -128,7 +128,7 @@ backoff. [Logs API](https://documentation.mailgun.com/docs/mailgun/api-reference
 `test/mailgun.test.js` exercises the actual connection service with controlled HTTP:
 US/EU multipart sends, repeated recipients, domain creation/read/verification,
 DNS status preservation, delivery failures, pagination, app isolation, denied
-operations, invalid inputs, 401/429 and uncertain writes. Three tests pass.
+operations, invalid inputs, 401/429 and uncertain writes.
 No Mailgun account or actual email delivery was used. The inline credential guide
 must be reviewed in the public editor before provider acceptance is closed.
 

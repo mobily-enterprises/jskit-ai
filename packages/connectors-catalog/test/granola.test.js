@@ -7,6 +7,7 @@ import { createFileConnectionStore, createCredentialProtection } from "../../con
 import { parseIntegrationConfiguration } from "../../connectors-core/src/shared/configuration.js";
 import { granolaProvider, registerGranolaClient } from "../src/server/granola.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
+import { configurationRefusedFor } from "./support/refusals.js";
 
 const noteId = "not_12345678901234";
 const folderId = "fol_12345678901234";
@@ -36,6 +37,7 @@ async function fixture(t) {
       assert.equal(new Headers(init.headers).get("authorization"), `Bearer ${state.key}`);
       assert.equal(url.searchParams.has("api_key"), false);
       if (state.hang) return new Promise((_, reject) => {
+        state.requestStarted?.();
         const timer = setTimeout(() => reject(new Error("Missing abort")), 1000);
         const abort = () => { clearTimeout(timer); reject(init.signal.reason); };
         if (init.signal.aborted) abort(); else init.signal.addEventListener("abort", abort, { once: true });
@@ -142,8 +144,9 @@ test("Granola isolates owners, honors host policy and preserves a saved connecti
 
 test("Granola cancellation and timeout reach the provider without replay", async (t) => {
   const f = await fixture(t); await f.connect(); f.state.hang = true;
+  const started = Promise.withResolvers(); f.state.requestStarted = started.resolve;
   const abort = new AbortController(); const pending = f.service.invoke({ ...args, operation: "notes.list", signal: abort.signal });
-  setTimeout(() => abort.abort(), 10);
+  await Promise.race([started.promise, pending]); abort.abort();
   await assert.rejects(pending, { code: "connector_cancelled" });
   await assert.rejects(f.service.invoke({ ...args, operation: "notes.list" }), { code: "connector_provider_timeout" });
   assert.equal(f.requests.length, 3);
@@ -152,10 +155,10 @@ test("Granola cancellation and timeout reach the provider without replay", async
 test("Granola guide validates the shared reference-only configuration and does not offer API-key mode as per-user OAuth", async () => {
   const guide = await readFile(new URL("../docs/granola.md", import.meta.url), "utf8"); const json = guide.match(/```json\n([\s\S]*?)\n```/u)[1];
   assert.equal(parseIntegrationConfiguration(json, { providers: [granolaProvider] }).integrations.meetings.provider, "granola");
-  for (const change of [{ accountMode: "per-user" }, { authentication: { method: "api-key", secretRef: "grn_raw-secret" } },
-    { scopes: ["all-workspace-notes"] }]) {
+  for (const [change, field] of [[{ accountMode: "per-user" }, "accountMode"], [{ authentication: { method: "api-key", secretRef: "grn_raw-secret" } }, "authentication.secretRef"],
+    [{ scopes: ["all-workspace-notes"] }, "scopes"]]) {
     const invalid = JSON.parse(json); Object.assign(invalid.integrations.meetings, change);
-    assert.throws(() => parseIntegrationConfiguration(JSON.stringify(invalid), { providers: [granolaProvider] }));
+    assert.throws(() => parseIntegrationConfiguration(JSON.stringify(invalid), { providers: [granolaProvider] }), configurationRefusedFor([`integrations.meetings.${field}`]));
   }
 });
 
@@ -204,7 +207,7 @@ test("Granola MCP OAuth verifies tools, refreshes after restart and cannot call 
   const before = calls.length;
   await assert.rejects(service.invoke({ ...args, operation: "notes.list" }), { code: "connector_mode_unavailable" });
   assert.equal(calls.length, before);
-  await assert.rejects(service.completeAuthorization(completion));
+  await assert.rejects(service.completeAuthorization(completion), { code: "connector_attempt_invalid" });
   time += 61000;
   const restarted = createConnectionService({ appEnv: "test", ...options });
   assert.deepEqual(await restarted.invoke({ ...args, operation: "tools.list" }), { tools: [] });

@@ -71,7 +71,7 @@ const app = createApp({
       h(components.VMain, null, {
         default: () => [
           h(RouterView),
-          h("ul", { class: "fixture-feedback" }, feedback.map((entry) => h("li", entry)))
+          h("ul", { "aria-label": "Feedback" }, feedback.map((entry) => h("li", entry)))
         ]
       })
     ]
