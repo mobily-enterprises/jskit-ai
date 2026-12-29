@@ -51,6 +51,12 @@ function createConversationReplacement({ storage, providers, events, entries, re
         Object.keys(input).some(key => !keys.includes(key))) {
       throw failure("Replacement needs an operationId, exact predecessor segment, and an engine-change, model-change or renewal reason.", "conversation_replacement_request_invalid", 400, { messageCode: "assistant.conversation.replacementRequestInvalid" });
     }
+    // A bound conversation's engine and settings are the host's own: no package selects them through
+    // the runtime, and its native conversation is replaced only to renew it.
+    if (entry.conversation && selection) throw failure("This host requires its authorized assistant selection operation.", "conversation_host_selection_required", 409, { messageCode: "assistant.conversation.hostSelectionRequired" });
+    if (entry.conversation && (input.reason !== "renewal" || input.engine !== undefined || input.configuration !== undefined)) {
+      throw failure("A host-bound conversation's replacement accepts only the renewal reason, without an engine or configuration.", "conversation_replacement_request_invalid", 400, { messageCode: "assistant.conversation.hostReplacementRenewalOnly" });
+    }
     if (entry.active || await reads.runsElsewhere(entry)) {
       throw failure("Stop the current turn before replacing its native conversation.", "conversation_busy", 409, { messageCode: "assistant.conversation.stopBeforeReplace" });
     }
@@ -59,29 +65,23 @@ function createConversationReplacement({ storage, providers, events, entries, re
       const state = await entries.readState(entry);
       const saved = await entry.conversation.state.read();
       const retry = saved?.replacement?.operationId === input.operationId;
-      let nativeResult;
       if (state.segmentId !== input.expectedSegmentId && !retry) throw failure("The native predecessor has changed. Read the conversation before replacing it.", "conversation_predecessor_changed", 409, { messageCode: "assistant.conversation.predecessorChanged" });
-      if (selection) {
-        if (!entry.conversation.selection?.write) throw failure("This host requires its authorized assistant selection operation.", "conversation_host_selection_required", 409, { messageCode: "assistant.conversation.hostSelectionRequired" });
-        await entry.conversation.selection.write(input, context);
-      } else {
-        if (!input.briefing?.trim()) throw failure("Native replacement requires a continuity briefing.", "conversation_replacement_briefing_required", 400, { messageCode: "assistant.conversation.replacementBriefingRequired" });
-        const replacement = createConversationChangeover({ state: entry.conversation.state,
-          identity: entry.conversation.identity, presentation: entry.conversation.presentation,
-          agent: { async closeSession() { await entry.provider.dispose({ changeover: true, forgetConversationBinding: true }); return { ok: true }; } } });
-        const history = await reads.nativeHistory(entry);
-        nativeResult = await replacement.replace({ engineId: entry.engine,
-          ...(history ? { history } : { messages: await entry.conversation.transcript.history() }),
-          operationId: input.operationId, expectedId: input.expectedSegmentId.startsWith(`${entry.engine}:`)
-            ? input.expectedSegmentId.slice(entry.engine.length + 1) : "", handover: input.briefing || "" });
-        if (retry && saved.replacement.status === "accepted") {
-          return representation === "native" ? nativeResult : { operationId: input.operationId, segmentId: entry.segmentId, duplicate: true };
-        }
+      if (!input.briefing?.trim()) throw failure("Native replacement requires a continuity briefing.", "conversation_replacement_briefing_required", 400, { messageCode: "assistant.conversation.replacementBriefingRequired" });
+      const replacement = createConversationChangeover({ state: entry.conversation.state,
+        identity: entry.conversation.identity, presentation: entry.conversation.presentation,
+        agent: { async closeSession() { await entry.provider.dispose({ changeover: true, forgetConversationBinding: true }); return { ok: true }; } } });
+      const history = await reads.nativeHistory(entry);
+      const nativeResult = await replacement.replace({ engineId: entry.engine,
+        ...(history ? { history } : { messages: await entry.conversation.transcript.history() }),
+        operationId: input.operationId, expectedId: input.expectedSegmentId.startsWith(`${entry.engine}:`)
+          ? input.expectedSegmentId.slice(entry.engine.length + 1) : "", handover: input.briefing });
+      if (retry && saved.replacement.status === "accepted") {
+        return representation === "native" ? nativeResult : { operationId: input.operationId, segmentId: entry.segmentId, duplicate: true };
       }
       await entries.rebindHostConversation(entry, context);
       entry.goal = null;
       const receipt = { operationId: input.operationId, segmentId: entry.segmentId, ...(retry ? { duplicate: true } : {}) };
-      await events.emit(entry, { type: "replaced", reason: input.reason || "model-change", engine: entry.engine, ...receipt });
+      await events.emit(entry, { type: "replaced", reason: "renewal", engine: entry.engine, ...receipt });
       return representation === "native" ? nativeResult : receipt;
     }
     const request = { ...structuredClone(input), operation };

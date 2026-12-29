@@ -306,6 +306,7 @@
         "goalToResumeRequired": "Select the goal to resume.",
         "goalToStopRequired": "Select the goal to stop.",
         "replacementRequestInvalid": "Replacement needs an operationId, exact predecessor segment, and an engine-change, model-change or renewal reason.",
+        "hostReplacementRenewalOnly": "A host-bound conversation's replacement accepts only the renewal reason, without an engine or configuration.",
         "replacementBriefingRequired": "Native replacement requires a continuity briefing.",
         "predecessorChanged": "The native predecessor has changed. Read the conversation before replacing it.",
         "replacementOperationConflict": "This replacement operationId already belongs to another request.",
