@@ -12,6 +12,12 @@
 
 - **Change.** `replace()` no longer checks for an unfinished historical Undo, which opening the conversation already refuses (`conversation_rewind_inspection_before_open`); its refusal `conversation_rewind_inspection_before_replace` and message code `assistant.conversation.rewindInspectionBeforeReplace` are removed.
 
+- **Breaking.** The Codex helper-thread ledger and the detached helper path are removed: Codex helpers run as scoped turns (`runScopedTurn`). `createCodexAppServerRunOwner` given a `helperThreads` key, whatever its value, throws a `TypeError` naming the fix; remove `helperThreads` and `createCodexHelperThreadLedgerOwner` from the run owner. Removed exports: `createCodexHelperThreadLedgerOwner`, `CODEX_HELPER_THREAD_LEDGER_SCHEMA_VERSION` and `CODEX_HELPER_THREAD_LIFECYCLES` (`/server/codex-turn`), `deleteCodexAppServerHelperThread` (`/server/codex-provider`) and the Codex provider's `listHelperThreads`. Removed message codes: `assistant.codex.helperThreadUnavailable` and `assistant.codex.helperThreadReconnectAccount`. A host no longer supplies `helperRestoration` or `helperInventory` in its conversation or reconciliation preparation, nor `helpers` in its session-close preparation; `closeProject` results no longer carry `helperRestore`, and reconciliation results no longer carry `helperRestore`, `helperFailure` or `helperInventory`. Interrupting or deleting a Codex thread goes straight to Codex, with no helper inspection first.
+
+- **Breaking.** A detached Codex run (the run owner's `runDetachedConversation`, which `runtime.runNativeDetachedConversation` reaches for Codex) whose input carries an `executionProfile` (any value but `undefined` or `null`) is refused before anything is admitted, started or written, with code `<errorPrefix>codex_detached_helper_removed` and message code `assistant.codex.detachedHelperRemoved`, instead of running as an ordinary turn with tools. A host that ran helpers this way runs them as scoped turns (`runScopedTurn`).
+
+- **Change.** Helper ledger files earlier releases wrote under a project's runtime root (`codex-helper-thread-ownership/`) are no longer read: they never block closing, reconciling or deleting a conversation, and JSKIT leaves them untouched. A host may delete them.
+
 - **Fix.** A Claude run whose events arrive faster than the host stores them (an `onEvent` of `createClaudeJsonClient` that falls behind, as on a busy host with many helpers) now holds Claude back instead of ending: once more than twice `CLAUDE_JSON_MAX_FRAME_BYTES` of events wait, the client reads no further until they drain, so Claude's writes wait in the pipe, and every event is still delivered once, in order. While a control request of the host's (an interrupt, for example) waits for its reply, the client reads on past the waiting events, so that reply is never stuck behind them. Before, the run ended with "Claude event processing exceeded its queue limit."
 
 - **Fix.** `readAssistantResponseEnvelope` refuses a completed response that is not a JSON object (an array, `null`, a string) with its own "Invalid assistant response envelope." error, as it refuses any other invalid envelope, instead of json-rest-schema's "create() expects a plain object input.".
@@ -46,11 +52,7 @@
 
 - **Fix.** An OpenAI-compatible client's `createChatCompletionStream` sends no `tools` field when it has no tools, as `createChatCompletion` already did, instead of an empty array the API refuses.
 
-- **Breaking.** `createCodexAppServerRunOwner` with `providerSessions` now requires `helperThreads` (`{ ledgerOwner: createCodexHelperThreadLedgerOwner({ executionProfile }) }`) and throws a `TypeError` naming it when it is missing. Its shutdown drain, provider release, session and project close and reconciliation all read the helper lifecycle, so a run owner built without it failed later with "Cannot read properties of null". A host that passes `providerSessions` alone adds the ledger owner.
-
 - **Fix.** A Codex runtime preparation that waits for another caller's preparation of the same runtime directory no longer fails with that caller's error (for example its stale credentials): it then prepares the runtime with its own options (`codexRuntime.js` `ensure`).
-
-- **Fix.** The Codex helper thread inventory (`listHelperThreads`), whose result helper recovery deletes, lists only the helper workspace: an entry in another directory, or a helper workspace without an exact absolute path, is refused with `codex_helper_thread_inventory_invalid` before anything is deleted.
 
 - **Fix.** A stale Codex runtime (left running a turn by an account change) is no longer stopped when reading its running turns fails while its control connection is open: `retireStaleRuntime` reports it busy and the next turn end asks again. The running-turn inventory reads loaded threads eight at a time and refuses a listing longer than 100 pages.
 
