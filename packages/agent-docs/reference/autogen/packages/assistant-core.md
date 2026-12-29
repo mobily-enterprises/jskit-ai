@@ -835,12 +835,8 @@ Exports
 - `fileExists(filePath = "")`
 - `tailTextFile(filePath = "", maxBytes = 4096)`
 - `stableHash(value)`
-- `codexAppServerExecutionMode(options = {})`
-- `codexAppServerIsHelper(options = {})`
 - `assertExistingDirectory(dirPath = "", label = "directory")`
-- `codexAppServerHelperHomeDir(runtimeDir = "")`
 - `codexAppServerHelperWorkspaceDir(runtimeDir = "")`
-- `codexAppServerHelperCommandBaseEnv(env, codexHome = "")`
 - `codexAppServerLogPath(runtimeDir = "")`
 - `codexAppServerSocketPath(runtimeDir = "")`
 - `codexAppServerSocketPathBytes(socketPath = "")`
@@ -861,7 +857,6 @@ Exports
 - `codexAppServerLivenessTimeoutMs(options = {})`
 - `codexCommandHookDefinition(command)`
 - `codexReadHookDefinition(command)`
-- `CODEX_APP_SERVER_EXECUTION_MODES`
 - `CODEX_APP_SERVER_METADATA_SCHEMA_VERSION`
 - `CODEX_APP_SERVER_PROVIDER_ID`
 - `CODEX_APP_SERVER_TRANSPORT`
@@ -901,14 +896,9 @@ Local functions
 
 ### `src/server/conversation/codexProviderAuth.js`
 Exports
-- `codexAppServerHelperRequestError(error = null, reason = "", errorPrefix = "")`
 - `createCodexProviderAuth({ provider })`
-- `codexAppServerHelperAuthError`
 - `type CodexAppServerAgentProvider`
 Local functions
-- `codexAppServerHelperLoginParams(auth = {}, errorPrefix = "")`
-- `codexAppServerHelperLoginResponseType(auth = {})`
-- `codexAppServerHelperAccountType(auth = {})`
 - `prepareNativeAuth()`
 - `codexPlanUsage(limits)`
 
@@ -1510,6 +1500,7 @@ Exports
 - `type ConversationExecution`
 Local functions
 - `unknownExecutionIsGone(id)`
+- `startReaper(replacement = false)`
 - `holdGroup(pgid)`
 - `releaseGroup(pgid)`
 
@@ -2026,10 +2017,7 @@ Exports
 - `CODEX_APP_SERVER_METADATA_SCHEMA_VERSION`
 - `CODEX_APP_SERVER_RUNTIME_DIR_NAME`
 - `CODEX_APP_SERVER_TRANSPORT`
-- `codexAppServerExecutionMode`
-- `codexAppServerHelperHomeDir`
 - `codexAppServerHelperWorkspaceDir`
-- `codexAppServerIsHelper`
 - `normalizeCodexAppServerTerminalEnv`
 - `runCodexAppServerProcess`
 - `createCodexAppServerRuntime`
