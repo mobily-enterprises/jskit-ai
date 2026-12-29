@@ -302,7 +302,7 @@ export function createCodexConversationStops({
       if (record.sessionKey !== sessionKey || attempted.has(record.provider) ||
           owner.runtimeIsShared(record.providerKey, record.providerOptions)) continue;
       try {
-        // Its provider is no longer cached, so the runtime's own options name its lock.
+        // Its provider is no longer cached, so the runtime's own options name its lifecycle queue.
         results.push(await owner.withLifecycle(() => owner.stopOwnedRuntime(record),
           record.providerKey, record.providerOptions));
       } catch (error) {
