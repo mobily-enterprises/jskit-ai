@@ -121,3 +121,59 @@ test("a replacement's briefing is delivered only to a fresh successor, and the p
   assert.deepEqual(saved.value.retiredConversations.map(({ conversationId, successorConversationId }) => ({ conversationId, successorConversationId })),
     [{ conversationId: "thread-1", successorConversationId: "thread-2" }]);
 });
+
+function reply(id, engineId, version) {
+  return { id, role: "assistant", text: `Reply ${version}`, version, engineId, addedSequence: 1 };
+}
+
+// A record shaped as earlier releases stored it: no cursor, and fields remember() must keep.
+function earlierRecord() {
+  return { lastEngine: "codex", engines: { codex: { seen: { "turn-1/user/": "v1" } } }, rewind: { completed: true },
+    retiredConversations: [{ conversationId: "thread-old", engineId: "codex" }] };
+}
+
+function rememberedRecord() {
+  return { ...earlierRecord(), engines: { codex: { seen: { "turn-1/user/": "v1", "turn-2/assistant/": "v2" } } } };
+}
+
+test("guard against a silently lost reply: remember() records the last engine's replies under any engine key it is given", async () => {
+  const saved = savedState(earlierRecord());
+  await createConversationChangeover({ state: saved.state }).remember({
+    engineId: "codex/openrouter", messages: [reply("turn-2/assistant/", "codex", "v2"), reply("turn-3/assistant/", "claude", "v3")]
+  });
+  assert.deepEqual(saved.value, rememberedRecord());
+});
+
+test("remember() records the last engine's replies from a history reader under any engine key it is given", async () => {
+  const saved = savedState(earlierRecord());
+  const reads = [];
+  const history = { async readChangesAfter(after) { reads.push(after);
+    return { sequence: 1, messages: [reply("turn-2/assistant/", "codex", "v2")], removed: [] }; } };
+  await createConversationChangeover({ state: saved.state }).remember({ engineId: "codex/openrouter", history });
+  assert.deepEqual(reads, [-1]);
+  assert.deepEqual(saved.value, rememberedRecord());
+});
+
+test("remember() leaves a record with no last engine unchanged", async () => {
+  const saved = savedState({ lastEngine: "", engines: {} });
+  await createConversationChangeover({ state: saved.state }).remember({
+    engineId: "codex", messages: [reply("turn-1/assistant/", "codex", "v1")]
+  });
+  assert.deepEqual(saved.writes, [{ lastEngine: "", engines: {} }]);
+});
+
+test("remember() with no saved record starts one for the named engine", async () => {
+  const saved = savedState();
+  await createConversationChangeover({ state: saved.state }).remember({
+    engineId: "codex", messages: [reply("turn-1/assistant/", "codex", "v1")]
+  });
+  assert.deepEqual(saved.value, { lastEngine: "codex", engines: { codex: { seen: { "turn-1/assistant/": "v1" } } } });
+});
+
+test("remember() starts the last engine's binding when the record has none", async () => {
+  const saved = savedState({ lastEngine: "codex", engines: {} });
+  await createConversationChangeover({ state: saved.state }).remember({
+    engineId: "codex", messages: [reply("turn-1/assistant/", "codex", "v1")]
+  });
+  assert.deepEqual(saved.value, { lastEngine: "codex", engines: { codex: { seen: { "turn-1/assistant/": "v1" } } } });
+});
