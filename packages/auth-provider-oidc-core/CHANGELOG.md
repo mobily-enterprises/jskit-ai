@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.148 - 2026-12-29
+
 - An absolute `returnTo` is kept only on the app's own address (the request's origin, or `APP_PUBLIC_URL`), as the local and Supabase providers keep it; any other site's address still falls back to `/`. Before, every absolute `returnTo` fell back to `/`.
 - **Breaking for apps without `APP_PUBLIC_URL`:** in staging and production an app with `AUTH_OIDC_REGISTRATION_TOKEN` signs in only at `APP_PUBLIC_URL`; without it, sign-in refuses with `auth.oidc.request.publicUrlRequired` ("Set APP_PUBLIC_URL ...") instead of registering a new issuer client for every Host header a request names. Set `APP_PUBLIC_URL`. A static client (`AUTH_OIDC_CLIENT_ID`) is unchanged.
 - Each new app session deletes the expired and revoked rows of `auth_oidc_sessions`; revoking a session now also sets its `expires_at` to the revocation time.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.94 - 2026-12-29
+
 - `revokeGrant` counts the part of a grant that paid off a deficit as spent, so refunding that grant puts the debt it cleared back, taken from other credits or owed again, where it was forgiven. An expired lot with units left now stays in the account state when a later grant prunes expired lots (only lots with nothing left go), so revoking an expired grant takes back only what was spent of it, whatever grants came after, where a later grant made it take back the whole grant.
 - `createPaymentCheckoutService` accepts a plain-http `returnUrl` on any loopback host (`127.0.0.2`, `app.localhost`), where only `localhost`, `127.0.0.1` and `[::1]` were; a DNS name such as `127.attacker.example` is still refused. `test/checkout.test.js` covers it.
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.119 - 2026-12-29
+
 - Blocking an origin and the maintenance run's removal of idle development apps delete the apps' provider records (and the idle apps' rows) with one statement per table, however many apps there are, where they took one or two statements per app. Ending one of your sessions from the Account page deletes it by its id and your account in one statement, instead of first reading every session of the account; the session store's `destroy` is `destroyForAccount(id, accountId)`.
 - Two sign-ups (or Google account creations) with one email at once make one account, and the other answers 409 `email_taken` as a later one does. Before, the insert that lost the race reached the error handler as a 500 `hub_failed` and was logged as a failure.
 - Finishing "Connect Google" from the emailed link with a new password the hub refuses (too short, too long or too common) answers that refusal and changes nothing: the link still works and the old password still signs in. Before, the link was spent and the old password cleared first, leaving the account with no password and Google not connected. The account store's `clearPassword` is gone; `assertAcceptablePassword` is exported.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.25 - 2026-12-29
+
 - A browser's stored Material schemes (`jskit:material-themes`) are the last four theme inputs it used, newest first, whether computed or reused. A reused input kept its place, so an app's own theme, stored first, fell out once a seed picker previewed four other seeds, and the next start computed it again; a start that reuses an input not already newest now stores it first. `materialWeb.test.js` reuses the app's theme, adds another input, and finds the app's theme still stored.
 
 ## 0.1.24 - 2026-12-19

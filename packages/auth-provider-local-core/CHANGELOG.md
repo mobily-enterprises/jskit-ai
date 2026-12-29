@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.94 - 2026-12-29
+
 - An application's register hook (`createLocalAuthRegisterHookDecorator`) now also runs for an account first created by a native sign-in from the phone's Apple or Google sheet (`nativeSignIn` answering `registered: true`), as it does for a first OAuth sign-in. Before, those accounts skipped the hook, so a blocking hook could not refuse them and a provisioning hook never ran for them.
 - A password longer than 128 characters is refused with 400 `auth.local.password.tooLong` ("Password must be at most 128 characters.", `params: { max: 128 }`, on the `password` field), instead of `auth.local.password.tooShort` and a message asking for a longer one. New message key: `jskit.auth.local.password.tooLong`.
 - The file backend keeps a custom `auth.local.password-strategy`'s password record whole, whatever its shape (a string such as a bcrypt or argon2 hash, or an object of its own), as encoded JSON in a seventeenth field of `users.passwd` and `registrations.passwd` lines. Before, it wrote only four raw fields, so a string record was lost and a field holding `:` made the file unreadable. Scrypt's records are written as before; older lines still read.

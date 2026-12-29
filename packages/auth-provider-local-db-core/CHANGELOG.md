@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.272 - 2026-12-29
+
 - `sessions.revoke` (and `auth.local.sessions.revoke`) revokes only while the session is not yet revoked, in the UPDATE itself, so of two revokes of one session at once (two tabs signing out, or two servers) exactly one writes `revoked_at` and announces `auth.logins-ended`; the other writes nothing and answers the session as it reads it. Before, when both read the session before either wrote, both wrote: the later overwrote the first `revoked_at` and announced again. `oneTimeDeletes*.test.js` races two starts of the backend on one database.
 - The database backend now keeps a custom `auth.local.password-strategy` record of any shape (a bcrypt or argon2 string, or an object of its own) on accounts and waiting registrations, so sign-in works with such a strategy; before, only the `algorithm`, `version`, `salt` and `hash` fields were kept and the rest was lost. Scrypt records stay in their four columns as before; any other record is stored as JSON in `password_hash` (marked by `password_algorithm` `jskit-record`), and one over 512 characters of JSON is refused with an error naming the limit. No migration.
 

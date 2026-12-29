@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.105 - 2026-12-29
+
 - A queued summary whose compact is skipped (one long turn with no turn boundary to cut at, or too little for a first summary) leaves the queue and wakes no server. `runOne()` used to queue it again at once with a notice, so every server's summaries loop took it up again straight away, up to 20 times a look, reading the whole unsummarised history each time and never summarising. The next reply's `consider()` queues it again.
 - `find_files` lists only files inside the workspace: a match its pattern reaches through `..`, an absolute path or a link to a folder outside is left out, as every other file tool refuses such a path. It used to list the names of files outside the workspace.
 - `check_command` and `read_command_output` say a running command's output shows once it ends (a `note` on `check_command`'s answer), where they promised its "output so far", which a running command's row never has.

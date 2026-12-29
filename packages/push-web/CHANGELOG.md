@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.66 - 2026-12-29
+
 - The notifications section's "Notifications on this device" switch is on only while the server still lists this device (`isCurrent` over `GET /api/push`'s devices): removing this device's own row from the list turns the switch off, where it stayed on though no notification would arrive.
 
 ## 0.1.65 - 2026-12-23

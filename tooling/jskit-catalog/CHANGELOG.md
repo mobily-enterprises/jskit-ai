@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.246 - 2026-12-29
+
 - **Behaviour change:** a time limit warns before it fails. A test past its `testMs`, a file past its bound (`fileMs` or its own), or a `jskit test` run past `runMs` prints one warning line, `jskit test: warning: <name> took <time>, past its <limit> limit (×<times>)`, and passes; at 3 times its limit or more it fails, naming it ("test/x.test.js took 3.1 s, past 3 times its 1.0 s bound."). So a test can get there, `jskit test` gives each test 3 times `testMs` as its timeout (a command's own `--test-timeout` is kept as given) and stops a file still running at 3 times its bound, where it was twice. Before, a limit failed at itself, so a suite whose limits were measured on a bigger machine failed on a 2-CPU slot running one file at a time. `lingerMs` and `graceMs` are unchanged. `ADVISORY_TIMES`, `overLimit` and `warningLine` are exported from `testing/time-report.mjs`.
 
 - **Behaviour change.** A browser test past its time budget (`browser.testMs`, or its own entry in `browser.tests`) by less than 3 times it passes, with one warning line from JSKIT's time reporter (`[test-time] warning: tests/e2e/a.spec.mjs:4 › opens took 0.8 s, past its 0.5 s limit (×1.6)`), so a test machine slower than the one a budget was measured on no longer fails the run. A test at 3 times its budget or more fails the run, named as before and now saying "past 3 times its 0.5 s budget". `browserTestConfig()`'s Playwright `timeout`, which stops a test that hangs, is 3 times the largest budget (90 s with JSKIT's 30 s default), so a test between 1 and 3 times its budget runs to its end. Before, a test at its budget or past it failed the run, and the timeout was the largest budget. `browserTestTimes.test.js` covers it.

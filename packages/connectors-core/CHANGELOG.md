@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.109 - 2026-12-29
+
 - An Env-seeded connection (`authentication.refreshTokenRef`) reseeds on the next call when its provider, client, `settings`, `scopes` or, for a provider with `refreshRequiresRedirectUri`, callback URL changed, as a replaced Env value already did, keeping the refresh token the provider rotated the Env value to. Before, such a change left it stuck: `status()` said connected while every `invoke` failed with `connector_reconnect_required` or `connector_scope_missing`, which the app cannot act on because `beginAuthorization` and `disconnect` refuse an Env-managed integration. The seeded connection now stores `requestedScopes`, so a connection seeded before this version reseeds once on its next call.
 - `resumeAuthorization` reads the pending attempt with `withConnection(slot, work, { readOnly: true })`, so the "Show connection" poll (`resumeAuthorization` before `status`) takes no lock and creates no empty connection row. The SQL store offers `latestAttempt` to readOnly work. A custom store that honours `readOnly` must offer `latestAttempt` there too; without it `resumeAuthorization` throws a TypeError saying so.
 - The SQL store's durable tests (encryption at rest, foreign keys, reopening through another pool, the calendar CLI end to end) run in `knexConnectionStore.mysql.test.js` on the run's MariaDB test database instead of skipping unless `CONNECTORS_TEST_DATABASE_URL` was set, which no CI job set.

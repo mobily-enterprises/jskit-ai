@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.178 - 2026-12-29
+
 - Signing in from an invitation comes back to the invitation page the person opened, where Accept shows. `WorkspaceInviteLanding`'s **Sign in**, **Create account** and **Use a different account** carried `returnTo` `/invite/<token>` whatever path the application routed the page at, so in an application with its own `workspaceInvitations.invitePath`, or one reading the token from the query, the person landed on a page that does not exist after signing in, creating an account, signing in with a provider or confirming their email. The page now returns to its own address (`route.fullPath`); auth-web still keeps only a same-app path. `workspaceInviteLanding.test.js` proves it.
 - Your workspaces no longer opens a person's only workspace when it is unavailable on this surface (`isAccessible: false`): the person stays on the list, which shows it disabled, as for an unavailable last-used workspace. `lastWorkspace.test.js` proves it.
 - On the members screen, the invite form keeps the role the admin chose. Every members and invites reload (a realtime change, Load more, the reload after a revoke or a removal) set it back to the workspace's default invite role, so an invitation could go out as `member` after the admin had chosen `admin`. The form follows the default only until the admin chooses another role, and falls back to it when the chosen role is no longer assignable. `workspaceMembersPage.test.js` proves it.

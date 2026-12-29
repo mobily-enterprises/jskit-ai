@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.53 - 2026-12-29
+
 - A device token that moves to the caller from another person now makes room as a new device does, so the caller keeps at most 20 devices, the oldest going (it skipped the trim and could pass 20). Devices made in the same instant are listed later id first.
 - Turned-off kinds longer than 2000 characters joined (what `push_settings.kinds_off` holds) are refused with 400 `push.settings.kindsOffTooLong` on the `kindsOff` field, instead of failing the write.
 - A shorter wait heard from a push service never shortens a longer one another server already wrote to `push_pauses`: the end only moves later.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.109 - 2026-12-29
+
 - The configuration form's browser tests now run in `npm run test:browser` and CI (`@connectors-web-browser`): `test/configuration.spec.js` is `test/configuration.browser.test.js` on the shared browser harness, and its hand-run `test/playwright.config.js` is gone.
 
 ## 0.2.108 - 2026-12-23

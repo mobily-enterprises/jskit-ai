@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.494 - 2026-12-29
+
 - The assistant conversation guide describes Codex helpers as scoped turns only (the helper-thread ledger and the detached helper path are gone), a Codex app-server that lives and ends with its server (an earlier server's runtime is stopped through `execution.stop` and never reused, with no cross-process lock or process-identity proof), the local execution host's reaper and boot-prefixed execution ids, the stored-history reader options and the changeover record accessors, `remember` acting on the record's last engine, a host-bound `replace()` that accepts only a renewal, and version 4 runtime state in `metadata.runtime.changeover` with its offline upgrade and refusals.
 - The users guide's Deleting an account says how an app rewords `workspaces-core`'s owner refusal: `jskit.workspaces.owner.deletionRefused` in the `en` messages of the vue-i18n instance it gives the client bootstrap (without one the person reads JSKIT's English), with the refusal's `{workspace}` param and an example. Before, it named the key only.
 - The `feature-package` pattern's `invoiceResource` declares the `workspaceId` field its `ownership: "workspace"` scopes by, so the invoice rollup's table registers on a real handle, and `featurePackageRollup.integration.test.js` runs the rollup there with `expectScoped` and `expectFlatQueries`, as the pattern's Verification asks.

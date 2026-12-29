@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.331 - 2026-12-29
+
 - A MySQL or MariaDB test database restore reads which tables a trigger is on by `EVENT_OBJECT_SCHEMA`, and a snapshot build counts its triggers the same way: both read `information_schema.TRIGGERS` by `TRIGGER_SCHEMA`, which MariaDB cannot narrow by, so every restore scanned TRIGGERS for every database on the server (the slow read the auto-increment keys fix removed, one statement earlier in the same restore).
 - A `jskit test --databases` claim left by a test file that died without releasing it is removed only by the process holding `<index>.lock.stale`, after reading the lock again: two claimants that read the same dead holder could otherwise have the slower one remove the live lock a third file had just taken, so two files used one database at once.
 - The `./server/providers/DatabaseProvider` summary no longer says `runtime.database` holds a transaction manager: it holds the selected driver and its Knex client (`createDatabase()`).

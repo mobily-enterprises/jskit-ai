@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.331 - 2026-12-29
+
 - The MySQL application pattern's CI workflow sets `TEST_DB_NAME` (`app_test_test`) and grants the `app_test` account the `app\_test\_%` databases, so a copied app's `jskit test --databases` gets its test database and copies instead of every data test failing with `TestDatabaseMissingError`.
 
 ## 0.1.330 - 2026-12-23

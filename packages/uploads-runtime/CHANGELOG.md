@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.64 - 2026-12-29
+
 - Fix: `validateUploadMimeType` with a policy that names no `allowedMimeTypes` (for example `{ maxUploadBytes }` or `{ allowedMimeTypes: [] }`) checks the default image types (`DEFAULT_IMAGE_UPLOAD_POLICY`) instead of accepting every type, so `application/pdf` or `text/html` is refused with `uploads.file.typeNotAllowed`. An app that wants other types names them in `allowedMimeTypes`.
 
 ## 0.2.63 - 2026-12-23

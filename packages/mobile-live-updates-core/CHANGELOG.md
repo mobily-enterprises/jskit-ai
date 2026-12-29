@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.44 - 2026-12-29
+
 - Withdrawing a channel's pinned version also unpins the channel, so it offers its newest active bundle again: devices on the withdrawn bundle move back to the newest older active one instead of the built-in screens, and devices behind it get updates instead of `upToDate`.
 - Of two concurrent publishes of one version on a channel, the one that loses the insert now answers 409 `mobileLiveUpdates.versionTaken` instead of a database error, and its zip is removed from storage unless the published row points to the same one.
 

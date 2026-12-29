@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.262 - 2026-12-29
+
 - `jskit/no-duplicate-helper` and `jskit/named-repeated-type` leave `*.spec.*` and `*.vitest.*` files out of the package sources they compare a file with, as they did `*.test.*` files and as the README says. A helper repeated only in a `reader.spec.js` beside it was reported as a duplicate.
 - The data-access rules now check an application's own `src/client/`: only a package's `src/client` (`packages/*/src/client`, `tooling/*/src/client`) is skipped as client code, as the README and the data-access guide say. Server code an app keeps under its root `src/client/` was reported by none of the six rules.
 - `typedFeaturesConfig` (and the typed-features warnings of `baseConfig`) and `formatterConfig` leave `*.spec.*` and `*.vitest.*` files alone, as they did `*.test.*` and as the size limits, the client-features rules and the data-access rules already did. A `src/server/reader.spec.js` was held to the typed-features rules and formatted.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.107 - 2026-12-29
+
 - Below the bundle floor, when the server answers that no bundle runs on this native version, the live update runtime calls `onNativeUpdateRequired` once; it called it a second time after its check had already called it, so "please update" was signalled twice.
 - The `mobile/ios-live-activity` pattern's `example/src/deliveryActivity.js`: `startDeliveryActivity(mobile, mobileRuntime, http, delivery)` sends the activity's push token when ActivityKit has given one, and again from `mobileRuntime.onResume` whenever it changes, and answers `{ id, stop }` instead of the id; it sent the token only right after start, so a token ActivityKit gave later, or a changed one, never reached the server.
 - The `mobile/android-application` pattern's `example/src/placement.js` places the "Updating…" screen (`mobile.updating`, `mobile.web.updating`, order 1001) beside "please update", as the iOS example and the package's declared placements do; an Android app built from it showed nothing while its screens updated below the bundle floor.

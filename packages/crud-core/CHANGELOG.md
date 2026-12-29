@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.113 - 2026-12-29
+
 - A CRUD route's URL decides the record and the scope: its `recordId` param and its `scopeInput` now come after the request's query and body (and, for a custom action route without `input`, its params after the query and body), so `PATCH /books/1` with a body naming `recordId: "2"` or another scope key updates record 1 in the URL's scope. Before, the body's or query's value replaced the URL's.
 - A generated delete that found no record (missing, or out of the caller's scope, where the CRUD service's `delete` answers null) now tells the assistant `{ id, deleted: false }`, where it said `deleted: true`, and publishes no `<namespace>.record.changed` event. A delete lifecycle `execute` that returns null is read the same way; one that returns nothing (undefined) still reports and announces the delete.
 - The lifecycle types and the `crud/crud-feature-package` pattern say a delete's `result` (and what its `execute` returns) is the deleted record's id, or null when it was already gone; they said null.

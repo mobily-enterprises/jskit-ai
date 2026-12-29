@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.53 - 2026-12-29
+
 - A refunded subscription period takes back the plan's renewal credits it granted (`store:<source>:<transaction>:credits`, through `revokeGrant`), and `storePurchases.refunded` reports them as `units`. Before, a refund ended the access and left the credits.
 - A Google Play voided-purchase notification for a subscription order that is no longer the subscription's latest order (`purchases.subscriptionsv2.get`'s `latestOrderId`) takes back only that order's renewal credits and leaves the current period's access; Google ends access with its own subscription notification. Voiding the latest order still ends the access.
 - An App Store or Google Play expiry or grace-period notification whose latest renewal was never recorded is applied through the subscription's first ledger row (`<source>:<environment>:<originalTransactionId>`) instead of being answered `ignored`.

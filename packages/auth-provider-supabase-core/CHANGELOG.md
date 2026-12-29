@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.84 - 2026-12-29
+
 - Turning password sign-in off is refused with 409 `auth.supabase.methods.reauthenticationRequired` (new message key), and the setting stays on, when Supabase does not replace the password (for example its secure password change asks for a recent sign-in); before, the setting went off while the old password still worked at Supabase.
 - `setPasswordSignInEnabled` stores the setting before replacing the Supabase password, so a failed settings write leaves the password unchanged; in profile mode `provider` it answers `AUTH_OPERATION_UNSUPPORTED` (`features.password.methodToggle` is false there) instead of replacing the password and then failing with a 500.
 - Dev auth ends the session (`clearSession`) of an app user who no longer exists, instead of authenticating them from the token's claims and issuing fresh dev tokens.

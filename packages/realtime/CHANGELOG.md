@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.124 - 2026-12-29
+
 - A `useRealtimeEvent` handler or `matches` that throws synchronously is logged as `Realtime event handler failed.`, as a rejected handler already was, and the socket's other listeners for the same event still receive it. Before, the throw escaped into Socket.IO's emit, skipping the listeners after it (another component's `useRealtimeEvent` on the same event missed the payload). `realtimeEvent.test.js` proves both.
 
 ## 0.2.123 - 2026-12-23

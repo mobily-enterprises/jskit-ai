@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.135 - 2026-12-29
+
 - `grantReward` enforces the rule's daily limit and cooldown when it grants, in its transaction: a grant that would pass either is refused with 409 `rewarded.session.dailyLimitReached` or `rewarded.session.cooldownActive` (with `details.cooldownUntil`), and the watch session stays `started`. They were checked only when `start` created a session, so several sessions started while the gate was blocked could each be granted, past `rules.daily_limit` and inside `cooldown_minutes`. Grants of different sessions at the same moment are not serialized against each other, so two concurrent grants can still both pass the last remaining slot.
 - `closeSession` locks the watch session's row in a transaction, as `grantReward` does, so a close that arrives with a grant waits for it and then answers `closed: false` (`already-rewarded`) instead of overwriting the rewarded session with `closed`. A grant of a watch that is rewarded answers with its receipt even when the session is marked closed, where it answered 409 `rewarded.session.closed`.
 - `dailyLimitRemaining` is the number of receipts the rule still allows today on an `already-unlocked` or `cooldown-active` gate too, where it reported the rule's whole `dailyLimit`. It costs one count of today's receipts when the rule has a daily limit.

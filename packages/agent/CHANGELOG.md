@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.15 - 2026-12-29
+
 - `withoutMarkup` takes out the foreign-script junk after every one of DeepSeek's leaked tokens in a reply. It tested each token's rest of line with a global regular expression, whose `test()` keeps its place between calls, so after one token's junk the next token's was searched from the wrong place and kept ("<｜a｜> ab 中文" then "<｜b｜>中" showed "中"). `test/checks.test.js` covers two tokens in one reply.
 
 ## 0.1.14 - 2026-12-21

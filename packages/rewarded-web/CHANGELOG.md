@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.159 - 2026-12-29
+
 - When no rewarded ad is available, the gate keeps showing the translated `jskit.rewarded.gate.adUnavailable` message; the delivery's English rejection that follows `onUnavailable()` no longer replaces it.
 
 ## 0.2.158 - 2026-12-23

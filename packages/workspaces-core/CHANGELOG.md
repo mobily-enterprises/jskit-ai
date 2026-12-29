@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.135 - 2026-12-29
+
 - The owner's deletion refusal (409 `workspaces.owner.deletionRefused`) carries `params: { workspace }`, the name of one workspace the person owns that other people are in, so an app that rewords `jskit.workspaces.owner.deletionRefused` in its own `en` messages can name it (`"Give {workspace} to someone else first."`). Its English, status and code are unchanged; before, the refusal sent empty `params`, so an app's words could not say which workspace.
 - `GET /api/workspace/invitations/resolve` declares `declined` among its output `status` values, which `resolveInviteByToken` answers for an invitation its recipient refused: the contract listed `pending`, `expired`, `accepted`, `revoked` and `not_found` only, so a client generated or validated from it rejected a declined invitation's answer. `workspacePendingInvitationsService.test.js` validates that answer through the route's output schema, and `workspaceMemberListRoutes.test.js` resolves a declined invitation through the route.
 - `i18nCatalog.test.js` checks that the owner's deletion refusal (409 `workspaces.owner.deletionRefused`) is sent in `jskit.workspaces.owner.deletionRefused`'s English, so the client renders it from that key and an app's own `en` message under the key rewords it.

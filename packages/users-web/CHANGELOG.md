@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.178 - 2026-12-29
+
 - **Behaviour change:** an avatar whose picture fails to load shows the person's initials, in `AccountSettingsHeader`, `ProfileClientElement` and the `users/account-settings` pattern's profile section: with users-core's Gravatar address now asking for `d=404`, a person without a Gravatar sees their initials instead of the grey silhouette (before) or a broken image. With users-core's `users.avatars: "upload-only"` (`profile.avatar.mode`) the profile section and `ProfileClientElement` offer replacing and removing the picture as with `"upload"`. An app that copied the pattern copies the profile section's `uploadsAvatar` and `onAvatarError`.
 - The Delete account section (`users.web.account.delete`) emits `refused` with `{ status, code, message, field, error }` for each refusal (the server's, a wrong password's included), which a placement's props reach as `onRefused`; `useDeleteAccount` takes the same as its optional `refused` option. The refusal still shows beside the password or in the snackbar as before.
 - A `returnTo` naming any account settings section (`/account/preferences`, or the same path on another of the app's origins) is ignored like one naming `/account` itself, so the settings' close and Done leave the settings for the app's start instead of landing on another section.

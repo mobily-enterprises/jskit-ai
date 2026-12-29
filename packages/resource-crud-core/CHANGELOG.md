@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.258 - 2026-12-29
+
 - A range filter's text form (`parseCrudListFilterQueryValue` for `dateRange` and `numberRange`) refuses a bound that is given but invalid, as the parsed form does: `filter[weight]=5..lots` and `filter[arrival]=2026-03-01..March` are refused (400), or dropped in `discard` mode, where they answered every row past the valid bound. Only an empty bound (`5..`) is an open end.
 - A `numberRange` filter keeps a bound of 0 in its UI value and its query text: a default or restored `{ min: 0, max: 10 }` stays `{ min: "0", max: "10" }`, `hasCrudListFilterUiValue` counts `{ min: 0 }`, and `formatCrudListFilterQueryValue` writes `{ min: 0, max: 5 }` as `0..5`. Before, a 0 bound was dropped, so the list showed rows past it. `formatCrudListRangeQueryExpression` keeps a numeric 0 the same way.
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.68 - 2026-12-29
+
 - **Security.** Inside a Capacitor app, a server path that leaves the server, such as `/\evil.example/collect` (fetch reads `\` as `/`) or `/<tab>/evil.example`, no longer carries the app's token and `x-jskit-client: app` header: a path is judged by resolving it as fetch does, not by its first characters. Through an HTTP client, `appFetch` or `appRequestHeaders`, such a path sent the person's bearer token to that host.
 - Inside an app, a 401 from another site (a storage upload address, which never received the token) no longer refreshes the app's tokens and repeats the request, in an HTTP client or `appFetch`: only a 401 from the app's own server does.
 - `createTransientRetryHttpClient` retries only a failure on the way: a 502, 503 or 504, or a fetch that rejected. A 200 whose JSON:API document cannot be decoded (its error now has `code: "transport_decode_error"`), and an error with no status (a hook's or a handler's own exception), fail at once instead of being sent three times over 3 s. A `requestStream` that fails after delivering an event is no longer sent again, so no event reaches `onEvent` twice.

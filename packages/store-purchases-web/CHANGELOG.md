@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.64 - 2026-12-29
+
 - `restore()` confirms every restored transaction even when the server refuses one, so the others are still granted and finished; it then rejects with the first refusal, where it stopped at the first one and left the rest unconfirmed.
 - `buy()` refuses a product the catalogue lacks, or one with no store id for the phone (`appStoreProductId` on iOS, `playProductId` on Android), with `jskit.storePurchases.purchase.productUnavailable` ("This product can't be bought in the app.") before asking the server for an intent, where it opened an intent and then failed with "The store didn't finish the purchase. Try again.".
 

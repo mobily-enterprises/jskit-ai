@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.111 - 2026-12-29
+
 - The calendar-cli pattern's script no longer requires `DATABASE_URL`: an app configured with the `DB_*` values only, as its `knexfile.js` and PATTERN.md allow, is no longer stopped at "Set DATABASE_URL", and `knexfile.js` names a missing database setting. `test/calendarCliPattern.test.js` runs it.
 - `events.create` and `events.update` refuse a `start` or `end` that is given but not an object (`null` included; `undefined` stays absent, as for the other fields) with `connector_input_invalid` (422, `connectors.googleCalendar.useDateDatetimeOptionalTimezone`). `{ start: null, end: null }` was sent to Google as the PATCH body and came back as a provider error. `test/eventWrites.test.js` covers it.
 

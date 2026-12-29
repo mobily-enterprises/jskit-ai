@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.135 - 2026-12-29
+
 - `users.avatars` takes `"upload-only"`: people upload a profile picture as with `"upload"`, and no answer names Gravatar (`gravatarUrl` is null), so without an uploaded picture `effectiveUrl` is null and the screens show the person's initials. An app keeps uploads while its pages never contact `gravatar.com`; before, uploads came only with Gravatar as the fallback. An unknown value's error names the four values.
 - **Behaviour change:** the Gravatar address in `profile.avatar.gravatarUrl` (and `effectiveUrl` without an uploaded picture) asks for `d=404` instead of `d=mp`: for an email address with no Gravatar, Gravatar answers 404 rather than its grey silhouette, and JSKIT's avatars show the person's initials instead. The `DELETE /api/settings/profile/avatar` summary no longer says the avatar falls back to Gravatar.
 - Deleting an account publishes `account.deletion-precheck` (`{ userId, email }`) before `account.deletion-check`: the application's own checks listen there to refuse before any package's (`workspaces-core`'s owner refusal, `console-core`'s), since listeners run in registration order and JSKIT's packages register before the application. A listener that throws there refuses the deletion; nothing else is published.

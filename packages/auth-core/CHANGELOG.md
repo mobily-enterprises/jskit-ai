@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.80 - 2026-12-29
+
 - `GET /api/session` (and its unavailable answer) now carries `features.emailChange`, `features.addressConfirmation` and `features.emailDelivery` in `authCapabilities`. The response schema did not declare them, so the serializer dropped them and a browser always read `emailDelivery` as `"email"` and the other two as false: the login view's "logged" and "staging inbox" notices never showed. `commandValidators.test.js` checks the schema's feature keys against `normalizeAuthCapabilities()`, so a new feature cannot be dropped again, and checks every exported command's messages, not a hand-kept list.
 - Dev sign-in's local-request check (`isLocalDevAuthRequest`) uses the kernel's loopback check: a Host of any `127.x.y.z` address (such as `127.0.0.2`) now counts as local, where only `127.0.0.1` did, and a peer address must be four numbers, where any text starting with `127.` passed. A loopback peer is still required. `test/devAuth.test.js` covers it.
 

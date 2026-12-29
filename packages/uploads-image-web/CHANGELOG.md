@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.67 - 2026-12-29
+
 - `createManagedImageAssetRuntime` (a managed image such as the account avatar) also answers `nativeSources` and `pickFrom(source)`, delegating to its upload runtime, so inside an app it offers the phone's camera, photos, scanner and files as an image field does; before, it dropped both. With no upload endpoint, `pickFrom` reports `endpointUnavailable` and adds nothing.
 
 ## 0.2.66 - 2026-12-23
