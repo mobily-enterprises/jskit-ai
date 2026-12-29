@@ -24,24 +24,35 @@ import { createCodexAppServerProcessStart } from "./codexRuntimeStart.js";
  * @property {() => Promise<void>} [prepare]
  */
 
-// The options of the cross-process proof, by where a host passed them. A Codex app-server lives and ends with the
-// server that started it, so none is needed; each throws instead of being ignored.
+// The options of the cross-process proof, by where a host passed them: the provider's parameters, which reach every
+// runtime call, and the options of each runtime call that read them. A Codex app-server lives and ends with the server
+// that started it, so none is needed; each throws instead of being ignored.
+const REMOVED_CODEX_RUNTIME_CALL_OPTIONS = Object.freeze(["processIdentityInspector", "signalProcessGroup", "verifyOwnerScope",
+  "processGroupIsAlive"]);
 const REMOVED_CODEX_RUNTIME_OPTIONS = Object.freeze({
   execution: Object.freeze(["stopOwned", "authoritative", "processGroupIsAlive"]),
   configuration: Object.freeze(["commandHashEnvironmentName"]),
-  parameters: Object.freeze(["processIdentityInspector", "signalProcessGroup", "verifyOwnerScope", "processGroupIsAlive"])
+  parameters: REMOVED_CODEX_RUNTIME_CALL_OPTIONS,
+  ensure: REMOVED_CODEX_RUNTIME_CALL_OPTIONS,
+  start: REMOVED_CODEX_RUNTIME_CALL_OPTIONS,
+  stop: REMOVED_CODEX_RUNTIME_CALL_OPTIONS,
+  isLive: REMOVED_CODEX_RUNTIME_CALL_OPTIONS,
+  cleanupFailedStart: REMOVED_CODEX_RUNTIME_CALL_OPTIONS
 });
+const CODEX_RUNTIME_HOST_OPTIONS = new Set(["execution", "configuration", "parameters"]);
 
 /**
  * Throws a TypeError naming the first removed option `options` still has.
- * @param {"execution" | "configuration" | "parameters"} where what of the runtime's `options` are
+ * @param {"execution" | "configuration" | "parameters" | "ensure" | "start" | "stop" | "isLive" | "cleanupFailedStart"} where
+ *   what of the runtime's `options` are: its execution, configuration or provider parameters, or the options of one call
  * @param {object} [options]
  */
 export function assertNoRemovedCodexRuntimeOptions(where, options) {
   const removed = REMOVED_CODEX_RUNTIME_OPTIONS[where].find((key) => Object.hasOwn(options ?? {}, key));
   if (removed) {
+    const from = CODEX_RUNTIME_HOST_OPTIONS.has(where) ? where : `\`${where}\` options`;
     throw new TypeError(
-      `\`${removed}\` was removed: a Codex app-server ends with its server; remove it from the runtime ${where} (see the assistant-core CHANGELOG).`
+      `\`${removed}\` was removed: a Codex app-server ends with its server; remove it from the runtime ${from} (see the assistant-core CHANGELOG).`
     );
   }
 }
@@ -251,6 +262,7 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
   }
 
   async function codexAppServerMetadataIsLive(metadata = {}, options = {}) {
+    assertNoRemovedCodexRuntimeOptions("isLive", options);
     return (await codexAppServerRuntimeStatus(metadata, options)).status === CODEX_APP_SERVER_RUNTIME_STATUS.LIVE;
   }
 
@@ -331,6 +343,7 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
   }
 
   async function ensureCodexAppServerRuntime(options = {}) {
+    assertNoRemovedCodexRuntimeOptions("ensure", options);
     const runtimeDir = path.resolve(options.runtimeDir);
     // Another caller's failure is its own (its credentials, its options): each queued caller rechecks its own auth and
     // runtime configuration after the one before it.
@@ -439,11 +452,27 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
     };
   }
 
+  // The public start, stop and failed-start cleanup; the runtime's own ensure passes options it has already checked.
+  async function startCodexAppServerRuntime(options) {
+    assertNoRemovedCodexRuntimeOptions("start", options);
+    return processStart.start(options);
+  }
+
+  async function stopCodexAppServerRuntime(options) {
+    assertNoRemovedCodexRuntimeOptions("stop", options);
+    return runtimeStop.stopRuntime(options);
+  }
+
+  async function cleanupFailedCodexAppServerStart(runtimeDir, started, options) {
+    assertNoRemovedCodexRuntimeOptions("cleanupFailedStart", options);
+    return runtimeStop.cleanupFailedStart(runtimeDir, started, options);
+  }
+
   return Object.freeze({
     ensure: ensureCodexAppServerRuntime,
-    start: processStart.start,
-    stop: runtimeStop.stopRuntime,
+    start: startCodexAppServerRuntime,
+    stop: stopCodexAppServerRuntime,
     isLive: codexAppServerMetadataIsLive,
-    cleanupFailedStart: runtimeStop.cleanupFailedStart
+    cleanupFailedStart: cleanupFailedCodexAppServerStart
   });
 }
