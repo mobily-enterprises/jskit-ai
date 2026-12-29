@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createConversationRuntime, createMemoryConversationStorage } from "../src/server/conversation/index.js";
+import {
+  changeoverBriefingPending, changeoverCaughtUp, changeoverPending, changeoverPendingMessages, changeoverReplacement,
+  changeoverRetiredConversations, createConversationRuntime, createMemoryConversationStorage
+} from "../src/server/conversation/index.js";
+import { createConversationEntries } from "../src/server/conversation/conversationEntries.js";
+import { runtimeChangeoverRecord } from "../src/server/conversation/conversationReads.js";
 import { createAiConnectionResolver } from "../../connectors-catalog/src/server/ai.js";
 
 // A host's own logical conversation: its original commands, read and stream.
@@ -185,4 +190,61 @@ test("a host's logical or scoped conversation keeps its original replacement and
         messageCode: "assistant.conversation.selectedProfileRetained", message: "This scoped conversation retains its original selected profile." });
     }
   });
+});
+
+// Every changeover record accessor's answer, for each engine a conversation may use.
+const changeoverAnswers = record => ({
+  pending: Object.fromEntries(["codex", "claude"].map(engine => [engine, changeoverPending(record, engine)])),
+  pendingMessages: changeoverPendingMessages(record),
+  caughtUp: Object.fromEntries(["codex", "claude"].map(engine => [engine, changeoverCaughtUp(record, engine)])),
+  replacement: changeoverReplacement(record),
+  briefingPending: changeoverBriefingPending(record),
+  retiredConversations: changeoverRetiredConversations(record)
+});
+
+test("a host-bound conversation's state exposes its host record as changeover, read as earlier releases stored it", async () => {
+  const pending = { messageId: "m-7", message: "Continue.", displayMessage: "Continue.", displayAttachments: [], attachmentIds: [],
+    seen: { "m-1": "v-1" }, attempted: true, threadId: "t-1" };
+  const retired = { engineId: "codex", conversationId: "t-0", operationId: "op-0", successorConversationId: "t-1", acceptedAt: "2026-01-01T00:00:00.000Z" };
+  // Shaped as earlier releases stored it: no seenThrough, a completed rewind and retired conversations.
+  const legacy = { lastEngine: "codex", engines: { codex: { seen: { "m-1": "v-1" }, pending }, api: { seen: {} } },
+    rewind: { completed: true }, retiredConversations: [retired] };
+  const ready = { ...structuredClone(legacy), replacement: { operationId: "op-1", engineId: "codex", status: "ready",
+    handover: "Earlier conversation.", previous: { engineId: "codex", conversationId: "t-0" } } };
+  const entries = createConversationEntries({});
+  for (const [label, delivery] of [["legacy", legacy], ["ready", ready], ["caught up elsewhere", { ...structuredClone(legacy), lastEngine: "claude" }]]) {
+    const raw = structuredClone(delivery);
+    const entry = { id: "session", engine: "codex", driver: {}, conversation: {
+      read: async () => ({ threadId: "t-1", configuration: {}, delivery: structuredClone(delivery) }),
+      transcript: { hasMessage: async () => false } } };
+    const state = await entries.readState(entry);
+    assert.deepEqual(state.changeover, raw, `${label}: the host record as its state facility read it`);
+    assert.deepEqual(changeoverAnswers(state.changeover), changeoverAnswers(raw), `${label}: the accessors answer as over the raw record`);
+  }
+  const without = { id: "session", engine: "codex", driver: {}, conversation: {
+    read: async () => ({ threadId: null, configuration: {} }), transcript: { hasMessage: async () => false } } };
+  const empty = await entries.readState(without);
+  assert.equal(empty.changeover, null, "A host that stores no record exposes none");
+  assert.equal(changeoverCaughtUp(empty.changeover, "codex"), true);
+});
+
+test("a runtime-owned conversation's changeover projection gives the accessors the host record's shape", async () => {
+  const storage = createMemoryConversationStorage();
+  const predecessor = { segmentId: "codex:t-0", engine: "codex", binding: { threadId: "t-0" }, seen: {}, successorId: "codex:t-1",
+    replacement: { operation: "replace", operationId: "op-1", briefing: "Earlier conversation." } };
+  const request = { messageId: "m-7", text: "Continue.", attachments: [], at: "2026-01-01T00:00:00.000Z", origin: "user",
+    message: "Continue.", displayMessage: "Continue.", displayAttachments: [], attachmentIds: [], seen: {}, seenThrough: 41,
+    attempted: true, threadId: "t-1" };
+  await storage.write("chat", transaction => transaction.writeMetadata({ runtime: { version: 3, engine: "codex", lastEngine: "codex",
+    segmentId: "codex:t-1", configuration: {}, binding: { threadId: "t-1" }, seen: { "m-1": "v-1" }, seenThrough: 41,
+    predecessors: [predecessor], request } }));
+  const state = await createConversationEntries({ storage }).readState({ id: "chat", conversation: null });
+  const answers = changeoverAnswers(runtimeChangeoverRecord(state));
+  assert.deepEqual(answers.pending, { codex: { ...request }, claude: null });
+  assert.deepEqual(answers.pendingMessages, [{ engineId: "codex", ...request }]);
+  assert.deepEqual(answers.caughtUp, { codex: true, claude: false });
+  assert.deepEqual(answers.replacement, { engineId: "codex", status: "ready", operationId: "op-1", handover: "Earlier conversation.",
+    previous: { engineId: "codex", conversationId: "t-0" } });
+  assert.equal(answers.briefingPending, true);
+  assert.deepEqual(answers.retiredConversations, []);
 });
