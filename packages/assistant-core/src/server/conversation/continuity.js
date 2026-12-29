@@ -118,11 +118,16 @@ export function createConversationChangeover({ state, transcript, agent, identit
 
   async function remember({ engineId, messages, history }) {
     const value = await readState({ engineId, messages, history });
-    const binding = value.engines[engineId];
-    const remembered = history && binding?.seenThrough !== undefined
-      ? (await history.readChangesAfter(binding.seenThrough)).messages
-      : history ? (await history.readChangesAfter(-1)).messages : messages;
-    rememberReplies(value, engineId, remembered);
+    // Only the last engine can have replies it was not sent, whatever engine key the caller names.
+    // With no last engine (a fresh or replaced conversation) there are none.
+    const { lastEngine } = value;
+    if (lastEngine) {
+      const binding = value.engines[lastEngine] ??= { seen: {} };
+      const remembered = history && binding.seenThrough !== undefined
+        ? (await history.readChangesAfter(binding.seenThrough)).messages
+        : history ? (await history.readChangesAfter(-1)).messages : messages;
+      rememberReplies(value, lastEngine, remembered);
+    }
     await state.write(value);
   }
 
