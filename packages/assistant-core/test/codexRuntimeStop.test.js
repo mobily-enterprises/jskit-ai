@@ -15,7 +15,7 @@ async function runtimeDir(t) {
 }
 
 /** A runtime stop whose execution host answers stopOwned with `owned`; nothing else may be asked of it. */
-function runtimeStop(owned) {
+function runtimeStop(owned, startedRuntimes = new Map()) {
   const ownerStops = [];
   const stop = createCodexAppServerRuntimeStop({
     execution: {
@@ -30,7 +30,7 @@ function runtimeStop(owned) {
     },
     errorPrefix: "",
     runtimeQueue: (runtimeDir, operation) => operation(),
-    startedRuntimes: new Map()
+    startedRuntimes
   });
   return { stop, ownerStops };
 }
@@ -91,4 +91,15 @@ test("a runtime already recorded as stopped with its exit verified stops verifie
   assert.equal(stopped.runtimeDirRemoved, true);
   assert.deepEqual(ownerStops, []);
   assert.equal(await stat(dir).then(() => true, () => false), false, "the stopped runtime's directory is removed");
+});
+
+test("a stop with no runtime.json is verified only while this process has started nothing in its directory", async (t) => {
+  const dir = await runtimeDir(t);
+  assert.deepEqual(await runtimeStop(null).stop.stopRuntime({ runtimeDir: dir }), {
+    processExitVerified: true, runtimeDirPreserved: false, runtimeDirRemoved: false, stopped: false
+  });
+  const started = runtimeStop(null, new Map([[dir, "11111111-1111-4111-8111-111111111111"]]));
+  assert.deepEqual(await started.stop.stopRuntime({ runtimeDir: dir }), {
+    processExitVerified: false, runtimeDirPreserved: false, runtimeDirRemoved: false, stopped: false
+  }, "an app-server this process started whose runtime.json is gone is not proved stopped");
 });

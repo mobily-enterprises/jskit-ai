@@ -12,6 +12,7 @@ import { CODEX_APP_SERVER_DEFAULT_ENVIRONMENT, CODEX_APP_SERVER_METADATA_SCHEMA_
   codexAppServerHelperHomeDir, codexAppServerHelperWorkspaceDir, codexAppServerMetadataPath, codexAppServerSocketPath, codexAppServerTerminalEnvHash, tailTextFile,
   writeCodexAppServerMetadata } from "../src/server/conversation/codexProcess.js";
 import { createCodexAppServerRuntime } from "../src/server/conversation/codexRuntime.js";
+import { CodexAppServerAgentProvider } from "../src/server/conversation/codexProvider.js";
 import { WebSocketServer } from "ws";
 import { testEnvironment } from "../../../tooling/test-support/testEnvironment.mjs";
 
@@ -262,6 +263,22 @@ test("a non-octal umask is refused before it reaches the startup script", () => 
     credentials: {},
     execution: {}
   }), /umask must be octal/);
+});
+
+test("each removed cross-process option throws a TypeError naming itself and where to remove it from", () => {
+  const removed = (key, where) => ({ name: "TypeError",
+    message: `\`${key}\` was removed: a Codex app-server ends with its server; remove it from the runtime ${where} (see the assistant-core CHANGELOG).` });
+  for (const key of ["stopOwned", "authoritative", "processGroupIsAlive"]) {
+    assert.throws(() => createCodexAppServerRuntime({ credentials: {}, execution: { run: async () => ({}), [key]: undefined } }),
+      removed(key, "execution"));
+  }
+  assert.throws(() => createCodexAppServerRuntime({ credentials: {}, execution: {}, configuration: { commandHashEnvironmentName: "HASH" } }),
+    removed("commandHashEnvironmentName", "configuration"));
+  for (const key of ["processIdentityInspector", "signalProcessGroup", "verifyOwnerScope", "processGroupIsAlive"]) {
+    assert.throws(() => new CodexAppServerAgentProvider({}, { credentials: {}, parameters: { runtimeDir: "/tmp/runtime", [key]: false } }),
+      removed(key, "parameters"));
+  }
+  assert.doesNotThrow(() => new CodexAppServerAgentProvider({}, { credentials: {}, parameters: { runtimeDir: "/tmp/runtime" } }));
 });
 
 test("the Codex sign-in check names itself to the execution host", async () => {
