@@ -18,54 +18,21 @@ import { codexAppServerThreadRawValue, codexAppServerThreadTurnId, codexAppServe
  */
 export function createCodexThreadStatus({ journal, settlement, recovery, output, createRuntime, turnState, turnOutcomes, debugLog, debugError }) {
 
-  function codexAppServerReadyTurnFailureMessage(reason = "", error = "") {
-    const detail = normalizeText(error);
-    if (detail) {
-      return detail;
-    }
-    switch (normalizeText(reason)) {
-      case "thread_replaced":
-        return "Codex app-server resumed a different thread before this turn completed.";
-      case "provider_unreadable":
-        return "Codex app-server could not confirm the active turn after restart.";
-      case "missing_status":
-        return "Codex app-server did not report the active turn status after restart.";
-      case "missing_turn":
-        return "Codex app-server did not report the active turn after restart.";
-      case "turn_mismatch":
-        return "Codex app-server reported a different active turn after restart.";
-      default:
-        return "Codex app-server could not recover the active turn after restart.";
-    }
-  }
+  // Why thread readiness could not confirm a tracked turn, for each reason its callers below give.
+  const readyTurnFailureMessages = Object.freeze({
+    thread_replaced: "Codex app-server resumed a different thread before this turn completed.",
+    provider_unreadable: "Codex app-server could not confirm the active turn after restart.",
+    missing_status: "Codex app-server did not report the active turn status after restart.",
+    turn_mismatch: "Codex app-server reported a different active turn after restart."
+  });
 
-  async function failCodexAppServerTrackedReadyTurn(sessionId = "", turn = {}, {
-    error = "",
-    reason = "",
-    status = "failed",
-    threadId = "",
-    turnId = ""
-  } = {}) {
-    const normalizedSessionId = normalizeText(sessionId);
-    const normalizedThreadId = normalizeText(threadId) || normalizeText(turn.threadId);
-    const normalizedTurnId = normalizeText(turnId) || normalizeText(turn.turnId);
-    if (!normalizedSessionId || !normalizedThreadId) {
-      return {
-        ok: false,
-        processed: false,
-        reason: "missing_tracked_turn"
-      };
-    }
-    return recovery.stopTurnWithProviderFailure(
-      normalizedSessionId,
-      normalizedThreadId,
-      normalizedTurnId,
-      {
-        error: codexAppServerReadyTurnFailureMessage(reason, error),
-        outcome: turnOutcomes.SERVICE_RESTART,
-        status
-      }
-    );
+  // Ends a tracked provider turn (always with its thread and turn) that thread readiness could not confirm.
+  function failCodexAppServerTrackedReadyTurn(sessionId, turn, reason, error = "") {
+    return recovery.stopTurnWithProviderFailure(sessionId, turn.threadId, turn.turnId, {
+      error: normalizeText(error) || readyTurnFailureMessages[reason],
+      outcome: turnOutcomes.SERVICE_RESTART,
+      status: "failed"
+    });
   }
 
   async function reconcileCodexAppServerThreadStatus(sessionId = "", provider = null, threadId = "", {
@@ -137,16 +104,12 @@ export function createCodexThreadStatus({ journal, settlement, recovery, output,
         trackedThreadId: statusThreadId,
         trackedTurnId: trackedProviderTurn.turnId
       });
-      return failCodexAppServerTrackedReadyTurn(normalizedSessionId, trackedProviderTurn, {
-        reason: "thread_replaced"
-      });
+      return failCodexAppServerTrackedReadyTurn(normalizedSessionId, trackedProviderTurn, "thread_replaced");
     }
 
     if (!provider) {
       if (shouldFailUnconfirmed) {
-        return failCodexAppServerTrackedReadyTurn(normalizedSessionId, trackedProviderTurn, {
-          reason: "provider_unreadable"
-        });
+        return failCodexAppServerTrackedReadyTurn(normalizedSessionId, trackedProviderTurn, "provider_unreadable");
       }
       return {
         ok: true,
@@ -168,10 +131,8 @@ export function createCodexThreadStatus({ journal, settlement, recovery, output,
           threadId: statusThreadId,
           turnId: trackedProviderTurn.turnId
         });
-        return failCodexAppServerTrackedReadyTurn(normalizedSessionId, trackedProviderTurn, {
-          error: codexAppServerErrorMessage(error, "Codex app-server could not confirm the active turn after restart."),
-          reason: "provider_unreadable"
-        });
+        return failCodexAppServerTrackedReadyTurn(normalizedSessionId, trackedProviderTurn, "provider_unreadable",
+          codexAppServerErrorMessage(error, readyTurnFailureMessages.provider_unreadable));
       }
       throw error;
     }
@@ -180,9 +141,7 @@ export function createCodexThreadStatus({ journal, settlement, recovery, output,
     const turnId = codexAppServerThreadTurnId(thread);
     if (!status) {
       if (shouldFailUnconfirmed) {
-        return failCodexAppServerTrackedReadyTurn(normalizedSessionId, trackedProviderTurn, {
-          reason: "missing_status"
-        });
+        return failCodexAppServerTrackedReadyTurn(normalizedSessionId, trackedProviderTurn, "missing_status");
       }
       return {
         ok: true,
@@ -239,9 +198,7 @@ export function createCodexThreadStatus({ journal, settlement, recovery, output,
       });
       if (!adoption.processed && adoption.reason !== "already_current") {
         if (shouldFailUnconfirmed) {
-          return failCodexAppServerTrackedReadyTurn(normalizedSessionId, trackedProviderTurn, {
-            reason: "turn_mismatch"
-          });
+          return failCodexAppServerTrackedReadyTurn(normalizedSessionId, trackedProviderTurn, "turn_mismatch");
         }
         return {
           ok: true,
