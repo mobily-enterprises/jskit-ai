@@ -85,7 +85,7 @@ async function todaysChangeover(state) {
 }
 
 const upgrade = (runtime, options = {}) => upgradeConversationRuntimeState({ metadata: { application: { retained: true }, runtime },
-  conversationLog, targetVersion: 4, ...options });
+  conversationLog, ...options });
 
 // Version 4 keeps, beside today's projection, the API segment's history and the retired native conversations.
 function projectionOf(changeover) {
@@ -173,7 +173,8 @@ test("a version 2 inspection-only request becomes a pending receipt inspection i
   assert.deepEqual(result.metadata.runtime.request, request);
   assert.deepEqual(result.metadata.runtime.changeover, { lastEngine: "codex", engines: { codex: { seen: { "turn-1/user/": "v1" },
     pending: { ...request, inspectionOnly: true, threadId: "t-1", attempted: true, displayMessage: "Old", displayAttachments: request.attachments } } } });
-  const version3 = upgradeConversationRuntimeState({ metadata: { runtime: version2 }, conversationLog, targetVersion: 3 }).metadata.runtime;
+  // The version 3 record the earlier upgrade made of it: the request marked for receipt inspection, the delivered engine from the log.
+  const version3 = { ...version2, version: 3, lastEngine: "codex", request: { ...request, inspectionOnly: true, threadId: "t-1" } };
   assert.deepEqual(result.metadata.runtime.changeover, await todaysChangeover(version3));
   assert.deepEqual(version2, before);
 });
@@ -181,18 +182,10 @@ test("a version 2 inspection-only request becomes a pending receipt inspection i
 test("a version 4 record is returned unchanged", () => {
   const metadata = upgrade(ready).metadata;
   const before = structuredClone(metadata);
-  const result = upgradeConversationRuntimeState({ metadata, conversationLog, targetVersion: 4 });
+  const result = upgradeConversationRuntimeState({ metadata, conversationLog });
   assert.deepEqual(result, { metadata, changed: false, warnings: [] });
   assert.equal(result.metadata, metadata);
   assert.deepEqual(metadata, before);
-});
-
-test("the default upgrade produces version 4, and a version 3 target still refuses version 4", () => {
-  const metadata = { runtime: midDelivery };
-  assert.deepEqual(upgradeConversationRuntimeState({ metadata, conversationLog }).metadata.runtime, upgrade(midDelivery).metadata.runtime);
-  assert.deepEqual(upgradeConversationRuntimeState({ metadata, conversationLog, targetVersion: 3 }), { metadata, changed: false, warnings: [] });
-  assert.throws(() => upgradeConversationRuntimeState({ metadata: upgrade(midDelivery).metadata, conversationLog, targetVersion: 3 }),
-    { code: "conversation_runtime_upgrade_unavailable", message: /unsupported runtime version/ });
 });
 
 test("ambiguous or malformed records are refused without being changed", () => {
@@ -212,10 +205,8 @@ test("ambiguous or malformed records are refused without being changed", () => {
   for (const [name, runtime] of Object.entries(refused)) {
     const metadata = { runtime };
     const before = structuredClone(metadata);
-    assert.throws(() => upgradeConversationRuntimeState({ metadata, conversationLog, targetVersion: 4 }),
+    assert.throws(() => upgradeConversationRuntimeState({ metadata, conversationLog }),
       { code: "conversation_runtime_upgrade_unavailable" }, name);
     assert.deepEqual(metadata, before, name);
   }
-  assert.throws(() => upgradeConversationRuntimeState({ metadata: { runtime: version4 }, conversationLog, targetVersion: 4,
-    retirement: { operationId: "op-9" } }), { code: "conversation_runtime_upgrade_unavailable", message: /version 4/ });
 });
