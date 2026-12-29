@@ -281,6 +281,29 @@ test("each removed cross-process option throws a TypeError naming itself and whe
   assert.doesNotThrow(() => new CodexAppServerAgentProvider({}, { credentials: {}, parameters: { runtimeDir: "/tmp/runtime" } }));
 });
 
+test("each removed cross-process option passed to a runtime call throws a TypeError naming itself and the call, before anything runs", async (t) => {
+  const runtimeDir = await runtimeDirectory(t, "codex-app-server");
+  const used = [];
+  const runtime = standInRuntime({
+    async run(request) { used.push(["run", request]); return { ok: false }; },
+    async stop(executionId) { used.push(["stop", executionId]); return { ok: true, scopeEmpty: true }; }
+  });
+  const removed = (key, call) => ({ name: "TypeError",
+    message: `\`${key}\` was removed: a Codex app-server ends with its server; remove it from the runtime \`${call}\` options (see the assistant-core CHANGELOG).` });
+  for (const key of ["processIdentityInspector", "signalProcessGroup", "verifyOwnerScope", "processGroupIsAlive"]) {
+    const options = { runtimeDir, env: TEST_ENV, [key]: undefined };
+    await assert.rejects(runtime.ensure(options), removed(key, "ensure"));
+    await assert.rejects(runtime.start(options), removed(key, "start"));
+    await assert.rejects(runtime.stop(options), removed(key, "stop"));
+    await assert.rejects(runtime.isLive({}, options), removed(key, "isLive"));
+    await assert.rejects(runtime.cleanupFailedStart(runtimeDir, { executionId: "execution" }, options), removed(key, "cleanupFailedStart"));
+  }
+  assert.deepEqual(used, []);
+  assert.deepEqual(await readdir(runtimeDir), [], "nothing written in the runtime directory");
+  // A call without them runs: a stop with nothing recorded in its directory proves no app-server of this process left.
+  assert.equal((await runtime.stop({ runtimeDir })).processExitVerified, true);
+});
+
 test("the Codex sign-in check names itself to the execution host", async () => {
   let request;
   const execution = { async run(value) { request = value; return { ok: true, exitCode: 0, output: "{}" }; } };
