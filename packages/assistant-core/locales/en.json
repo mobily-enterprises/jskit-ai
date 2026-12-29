@@ -244,7 +244,6 @@
         "engineChanged": "The selected native engine changed.",
         "useReplaceForEngine": "Use replace() to change this conversation's engine.",
         "rewindInspectionBeforeOpen": "This conversation has an unfinished Undo operation from an earlier runtime. Inspect its saved native and local history offline before opening it; no history was changed.",
-        "rewindInspectionBeforeReplace": "This conversation has an unfinished Undo operation from an earlier runtime. Inspect its saved native and local history offline before replacing it; no history was changed.",
         "responseOwnerChanged": "The completed response owner changed.",
         "newerResponseOwnsWorker": "A newer completed response owns this worker.",
         "responseIdentityChanged": "The completed response identity changed.",
