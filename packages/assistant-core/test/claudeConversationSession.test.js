@@ -568,6 +568,9 @@ test("lost Claude steering acknowledgement is recovered without another native s
   let settled = false;
   const steering = f.conversation.send(input);
   steering.then(() => { settled = true; }, () => { settled = true; });
+  // Claude must have read the steer before the Stop below, or recovery rightly finds it was never sent.
+  const read = async () => (await f.trace()).some(row => row.frame?.message?.content === input.text);
+  while (!await read()) await new Promise(resolve => setTimeout(resolve, 5));
   // The host publishes no event as a steer's window passes, so the test waits the window out.
   // jskit-test: fixed-wait - the lost acknowledgement's admission window, through which the steer stays unsettled
   await new Promise(resolve => setTimeout(resolve, lostAcknowledgement.admissionTimeoutMs * 3));
