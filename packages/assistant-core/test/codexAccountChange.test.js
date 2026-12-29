@@ -86,10 +86,11 @@ test("an account change stops an idle Codex runtime at once and leaves a running
   assert.equal(await owner.retireStaleRuntime(keys.busy), null);
 });
 
-// A stop whose app-server group was still ambiguous at its exit deadline, as a logout's was on a loaded host.
+// A stop whose app-server process group had not exited by its deadline, as a logout's had not on a loaded host.
 const UNVERIFIED_STOP = Object.freeze({
-  descendantProcessGroups: [], identityStatus: "ambiguous", pid: 9_000_001, processExitVerified: false,
-  signaledProcessGroups: [9_000_001], stopped: false
+  error: "The owned native process group has not exited. Cleanup must finish before replacing it.",
+  executionId: "boot-1:execution-1", processExitVerified: false, runtimeDirCleanupError: "", runtimeDirCleanupSkipped: false,
+  runtimeDirPreserved: false, runtimeDirRemoved: false, scopeEmpty: false, stopped: false
 });
 
 test("an invalidation whose stop could not verify the app-server's exit fails, never reports success while it may run", async t => {

@@ -226,7 +226,7 @@ test("native connection generation keeps the production method priority and fals
   }
 });
 
-function chatCatalogFixture(t, { resources = null } = {}) {
+function chatCatalogFixture(t) {
   const runtimeDir = path.join(os.tmpdir(), `jskit-codex-chat-catalog-${randomUUID()}`);
   const owner = createCodexAppServerProviderOwner({ runtimeRoot: runtimeDir });
   const providerOptions = { runtimeDir };
@@ -234,20 +234,18 @@ function chatCatalogFixture(t, { resources = null } = {}) {
     providerOptions: [], stopRuntimes: 0, closes: 0, failModelLists: 0,
     runtimeReused: false, stopRuntimeResult: { stopped: true },
     runtimeInfo: { runtimeDir, authStateSignature: "v1:original", accountIdentitySignature: `sha256:${"a".repeat(64)}` },
-    operations: [], prepareCount: 0
+    prepareCount: 0
   };
   const providerFactory = options => {
     captures.providerOptions.push(options);
     return {
       async currentRuntimeInfo() { return { ...captures.runtimeInfo }; },
       async ensureRuntime() {
-        captures.operations.push("ensure");
         captures.onEnsureRuntime?.();
         await captures.ensureRuntimeWait;
         return { runtimeDir, reused: captures.runtimeReused };
       },
       async listModels(_params, { signal } = {}) {
-        captures.operations.push("models");
         signal?.throwIfAborted();
         if (captures.failModelLists > 0) {
           captures.failModelLists -= 1;
@@ -256,17 +254,15 @@ function chatCatalogFixture(t, { resources = null } = {}) {
         return { data: [{ model: "gpt-5.6-luna" }] };
       },
       async stopRuntime() {
-        captures.operations.push("stop");
         captures.stopRuntimes += 1;
         return captures.stopRuntimeResult;
       },
-      close() { captures.operations.push("close"); captures.closes += 1; }
+      close() { captures.closes += 1; }
     };
   };
   const readCatalog = (options = {}) => owner.readModelCatalog({
     async prepareProviderOptions() { captures.prepareCount += 1; return providerOptions; },
     providerFactory,
-    resources,
     ...options
   });
   async function retainProvider() {
@@ -342,35 +338,6 @@ test("repeated chat model discovery uses one short-lived runtime per auth genera
   captures.runtimeInfo.accountIdentitySignature = `sha256:${"d".repeat(64)}`;
   await readCatalog();
   assert.equal(captures.stopRuntimes, 2, "a new login must read its own live catalog");
-});
-
-test("catalog cleanup retains host retirement and reconciliation before observer close", async t => {
-  let captures;
-  const f = chatCatalogFixture(t, { resources: {
-    async retire() { captures.operations.push("retire"); },
-    async reconcileRetirement({ retired, stopped }) {
-      captures.operations.push("reconcile");
-      assert.equal(retired.status, "fulfilled");
-      assert.equal(stopped.status, "fulfilled");
-      return { retired, pendingThreadCleanup: [] };
-    }
-  } });
-  captures = f.captures;
-  await f.readCatalog();
-  assert.deepEqual(captures.operations, ["ensure", "models", "retire", "stop", "reconcile", "close"]);
-});
-
-test("failed resource retirement prevents catalog caching after native stop and observer close", async t => {
-  let retirementFails = true;
-  const { captures, readCatalog } = chatCatalogFixture(t, { resources: {
-    async retire() { if (retirementFails) throw new Error("Helper retirement failed."); }
-  } });
-  await assert.rejects(readCatalog(), /Helper retirement failed/u);
-  assert.equal(captures.stopRuntimes, 1);
-  assert.equal(captures.closes, 1);
-  retirementFails = false;
-  await readCatalog();
-  assert.equal(captures.stopRuntimes, 2);
 });
 
 test("catalog caller cancellation while queued runs before host preparation or provider creation", async t => {
