@@ -3292,10 +3292,20 @@ canonical final receipts. Failed native cleanup retains its original retry owner
 Advanced hosts may supply `host.execution` with `start`/`stop`, `host.env`,
 `host.commands.claude` and `host.limits`. The common execution request carries the
 executable, arguments, directory, environment, stream requirement and resource
-limits. The supplied local facility rejects unenforceable resource limits. It
-does not recover ownership of an unknown process after a hard application crash;
-that requires operator cleanup or a host with durable execution ownership. Clean
-runtime shutdown drains its owned processes and preserves native history for resume.
+limits. The supplied local facility rejects unenforceable resource limits. Each
+process it starts leads its own process group, and its processes live and end
+with the server that started them: with its first process group it starts a
+reaper process, which ends every group still held when the server ends in any
+way (a crash, `SIGKILL`, a closed terminal), with `SIGTERM` and then `SIGKILL`
+after the 3-second grace an ordinary stop gives. Each execution id it hands out
+is `<bootId>:<uuid>`, where `bootId` is new for each server process. A
+`stop(id, { allowMissingRecordScopeRecovery: true })` for an id the facility
+does not hold answers `{ ok: true, scopeEmpty: true, stopped: false }` when the
+id is another boot's (the reaper ended that server's groups) or a finished one
+of this boot, and `{ ok: false, scopeEmpty: false }` when another local facility
+in this process still holds it or the id has no boot prefix; without that option
+the stop throws. Clean runtime shutdown drains its owned processes and preserves
+native history for resume.
 
 For account inspection, an explicitly supplied `host.execution.run` receives
 the native status command with `mode: "capture"`, `cwd`, `baseEnv`, `signal`,
@@ -3304,25 +3314,6 @@ finite account-check policy independently of the conversation service policy;
 the status command runs in the credential home. Hosts without this operation
 retain the supplied streaming capture and cleanup path. Applications still use
 the same conversation API.
-
-Advanced execution hosts can use `createConversationProcessIdentity()` from
-`/server/conversation` for the extracted Linux process-group ownership checks.
-Supply the environment variable names carrying the runtime token and command
-hash. `capture()` records the leader's start time; `inspect()` checks the leader
-and marked descendant groups; `stop()` rechecks ownership before signalling and
-escalation. Ambiguous or unreadable ownership does not authorize signalling.
-A process table that cannot be read (`/proc` on Linux, `ps` on macOS), or a
-process in it whose stat or environment read fails for any reason but its
-having gone or belonging to another user, refuses the check: `inspect()` is
-`ambiguous` with `processTableError` naming the error, and `stop()` returns
-it with `processExitVerified: false`. The Codex runtime then neither reuses
-nor replaces its earlier app-server: `ensure` fails with
-`<errorPrefix>codex_app_server_process_identity_unreadable`, retryable. An
-ambiguous group whose table was read, such as one whose members are still
-settling, stays reusable.
-The caller must validate its persisted metadata contract before requesting these
-operations and must retain managed-execution authority where one exists. This
-facility leaves native server sharing and conversation lifetime to their owners.
 
 ### Supplied Codex integration
 
@@ -3339,6 +3330,24 @@ observer connections on a shared server per account/runtime scope. Stopping or
 closing one conversation leaves other consumers' work and shared server intact. The
 former process-per-conversation launcher has been removed.
 
+A Codex app-server lives and ends with the server process that started it, as
+Claude and OpenCode processes do. The runtime reuses only an app-server this
+process started (its `runtime.json`, schema 20, records the `runtimeToken` this
+process gave it). Any other `runtime.json` in the runtime directory, whatever
+its schema, including one an earlier release wrote, is an earlier server's: its
+app-server is retired, never reused. Before a single new launch the runtime
+stops it through `execution.stop(executionId, { allowMissingRecordScopeRecovery: true })`,
+and only an answer of `scopeEmpty: true` proves it gone. An unproven stop
+refuses the launch with `<errorPrefix>codex_app_server_cleanup_required`
+(`cleanupRequired: true`, not retryable); a socket that still answers after a
+proven stop refuses it with `<errorPrefix>codex_app_server_runtime_busy`,
+retryable. An app-server this process started is stopped the same way before it
+is replaced, and an unproven stop refuses with
+`<errorPrefix>codex_app_server_process_identity_unverified`
+(`cleanupRequired: true`, not retryable). `ensure` and `stop` on one runtime
+directory run one after the other in this process; there is no cross-process
+lock, process-identity check or command hash.
+
 Every Codex process this owner launches (the shared app-server in interactive and
 Helper mode, and a local `codexInteractiveArguments()` terminal) starts with
 `-c features.plugins=false -c features.apps=false`. Codex otherwise syncs the
@@ -3350,14 +3359,14 @@ processes pass `-c features.daemon_auto_start=false`, because Codex's terminal
 (on by default in 0.163) otherwise starts a shared app-server daemon whose detached
 updater keeps it running after the terminal closes.
 
-The existing owner preserves per-directory startup serialization, waiter
+The existing owner preserves per-directory serialization of `ensure` and `stop`, waiter
 revalidation, compatibility and liveness checks, verified retirement, helper
 preparation and startup/publication cleanup. Execution and credential facilities
 supply host policy; native threads remain independent.
 The extracted `runCodexAppServerProcess()` leader already owns startup catalogue
 preparation and the combined Codex/history-adapter lifetime. Its caller supplies
 the command, runtime directory, runtime token and offered model definitions;
-the shared runtime coordinates reuse and recovery around this leader.
+the shared runtime coordinates in-process reuse and recovery around this leader.
 
 The existing native connection/thread owner has also moved into
 `CodexAppServerAgentProvider` under `/server/codex-provider`. It consumes that shared
@@ -3500,8 +3509,7 @@ one. When the
 application's `identity.write` returns `supersededRuntimeDir` (the runtime
 directory the session recorded before), the owner removes that directory once
 its runtime has verifiably stopped; a stale runtime still finishing its turn
-keeps no exit proof when it stops. Helper cleanup treats an absent directory as
-retired.
+keeps no exit proof when it stops.
 
 The application owns independently saved orchestrator/provider records and
 validation before publication. This native lifecycle facility copies no keys
@@ -3509,9 +3517,18 @@ and validates no other provider. Changed account fingerprints still require an
 explicit existing replacement/selection operation or another conversation;
 provider retirement does not weaken the native account guard.
 
-A custom Codex execution facility supplies `run()` for capture/detached requests
-and `stop()` with confirmed scope cleanup. The supplied local facility supports
-both. An existing managed native integration may supply `host.codex({ providerId })`
+A custom Codex execution facility supplies `run()` for capture/detached requests,
+`stop(id, options)` with confirmed scope cleanup and an optional `prepare()`,
+which the runtime awaits before it stops or starts an app-server. `stop` must
+accept `allowMissingRecordScopeRecovery: true` for an execution it holds no
+record of, answering `scopeEmpty: true` only when it can prove that execution's
+scope is empty. The supplied local facility supports `run()` and `stop()`.
+`createCodexAppServerRuntime()` throws a `TypeError` naming any removed option
+it is still given: `stopOwned`, `authoritative` or `processGroupIsAlive` on its
+`execution`, or `commandHashEnvironmentName` in its `configuration`.
+`CodexAppServerAgentProvider` throws the same way for `processIdentityInspector`,
+`signalProcessGroup`, `verifyOwnerScope` or `processGroupIsAlive` in its
+`host.parameters`. An existing managed native integration may supply `host.codex({ providerId })`
 with its prepared runtime, parameters, credential-state and execution facilities,
 configuration and native options. This is a host-policy seam for existing managed
 integrations; it supplies no alternative native process or protocol algorithm.
@@ -3629,7 +3646,7 @@ owners. A custom host does not create another sender, monitor or receipt journal
 | `/server/opencode-client` | Preserve and retire authorized native history through the existing shared client. |
 | `/shared/native-providers` | Native provider/model facts; the application still chooses its offerings and permissions. |
 
-The advanced storage, transcript, hook and process-identity helpers already
+The advanced storage, transcript and hook helpers already
 exported by `/server/conversation` support an application's existing storage or
 execution boundary. They are not required beside `createConversationRuntime`
 and a supplied storage adapter. The sections below explain their contracts.
@@ -3820,13 +3837,13 @@ independently and together, and then forgets them. A session that cannot close
 is reported by ID in `failed` (with a combined `error`) while every other session
 still stops.
 Codex stops each scoped conversation through the provider that observes it,
-then retires saved Helper records through the providers it stops, and stops every
-provider of the project's sessions, including one that a Temporary chat or a
-read borrowed and no Main thread names. A conversation
-that cannot be stopped is reported in `failed` while the others still stop. A
-saved Helper record that cannot be restored (for example, one whose account was
-removed) stays on disk for a later connection; the result reports it under
-`helperRestore.failed` with its session and thread instead of failing the stop.
+then stops every provider of the project's sessions, including one that a
+Temporary chat or a read borrowed and no Main thread names. A conversation
+that cannot be stopped is reported in `failed` while the others still stop.
+Helper ledger files that earlier releases wrote under the project's runtime root
+(`codex-helper-thread-ownership/`) are no longer read: they never block closing,
+reconciling or deleting a conversation, and JSKIT leaves them untouched. A host
+may delete them.
 
 `runtime.invalidateNativeRuntimes({ context, input })` uses the same trusted
 server boundary for account changes and shutdown. Its configured host receives
@@ -4116,7 +4133,7 @@ and configured managed execution; application admission, renewal policy and
 terminal/attachment cleanup remain outside that native release sequence.
 The same provider owner releases preserved process-exit proof only after its
 original shared-peer and persisted-runtime checks. It reuses the existing
-disk-locked stop and post-stop existence evidence; authorized lifecycle policy,
+verified stop and post-stop existence evidence; authorized lifecycle policy,
 metadata-to-host preparation and application result/error projection stay with
 the host.
 For supplied provider sessions, output preparation returns identity and lazy runtime
@@ -4139,11 +4156,8 @@ reuses the host's existing terminal snapshot before attaching, records the
 returned terminal ID on that target, and clears matching IDs after the host's
 existing PTY close resolves. The host supplies only its original read, close
 and namespace functions; a thrown close keeps the native attachment retryable.
-Project cleanup closes the scoped native conversations, then restores the same
-Helper records and selects their providers through these existing owners; a
-record it cannot restore is reported rather than keeping providers running.
-Conversation preparation also applies Helper restoration or ordinary-thread
-ledger exclusion before admission. Native activity and plan-usage queries read
+Project cleanup closes the scoped native conversations, then selects and stops
+their providers through these existing owners. Native activity and plan-usage queries read
 the same owned maps; hosts retain authorization and result presentation.
 
 `createOpenCodeConversationPlugin` from `/server/opencode-process` owns the native
@@ -4663,9 +4677,11 @@ Supply the already-configured shared isolation owner once as
 `conversationPreparation.isolation`; the run owner uses that same instance for
 compatibility checks and scoped create/resume/turn execution. The execution
 projection does not return another isolation reference. These preparation
-functions supply policy and application effects, not alternate native algorithms. The `helperThreads` ledger is described below. It is
-required whenever the run owner is given `providerSessions` (the run owner
-refuses to start without it), and otherwise optional.
+functions supply policy and application effects, not alternate native algorithms.
+The run owner has no helper-thread ledger: Codex helpers run as scoped turns
+(`runScopedTurn`). A run owner given a `helperThreads` key, whatever its value,
+throws a `TypeError` naming the fix: remove `helperThreads` and
+`createCodexHelperThreadLedgerOwner` from the run owner.
 
 For a bound Codex conversation, the application's existing `prepareInput`
 projects its final authorized actor into `actorContext`. The driver passes that
@@ -4690,8 +4706,9 @@ reconciliation-task collections. Shutdown retains its cached two-sweep operation
 start invalidation before draining existing work, preserve original error
 priority, then complete the second sweep. The host supplies project inventory,
 authorized preparation and result policy. Its private reconciliation facet owns
-the original batch restoration, concurrent Helper inventory, stale-generation
-pruning and startup unsubscribe/retirement. It uses that same task/generation
+the original stale-generation pruning and startup unsubscribe/retirement; a host
+supplies no helper restoration or helper inventory to it, and its result carries
+no helper fields. It uses that same task/generation
 state. Session and receipt reads, source-write leases and result presentation
 remain supplied by the host; no second native recovery loop is created.
 The run owner's `outputProvider` keeps active-provider reuse ahead of lazy host
@@ -4702,9 +4719,9 @@ retain their distinct configuration timing.
 The existing goal owner also selects first-goal readiness before native acquisition;
 later goal controls retain their authorized pinned command context. The host
 supplies readiness health/storage policy and the stored-goal/result projection.
-The provider-selection facet restores Helper ownership before model discovery or
-account description, retaining supplied-provider reuse, lifecycle gating and the
-original per-connection catalog cache. Authorized scope/account preparation,
+The provider-selection facet performs model discovery and account description,
+retaining supplied-provider reuse, lifecycle gating and the original
+per-connection catalog cache. Authorized scope/account preparation,
 deadlines and result policy remain with the host.
 Provider lifecycle work retains its owner-local FIFO and shutdown task tracking.
 Its shared critical sections serialize only the same native runtime directory;
@@ -4715,37 +4732,25 @@ Rejected work leaves both queues usable, and a settled runtime tail cannot remov
 newer queued work. Peer inventory, exit proof and recovery barriers are unchanged.
 Legacy detached host operations use that same owner's `acquireDetachedThread`,
 `detachedThreadId` and `dispatchDetachedTurn`. The ID projection accepts the
-original native response shapes and requested-thread fallback after either
-ordinary acquisition or retained Helper preparation. Applications retain
-account/profile policy, bounds and result policy around those operations. The run owner's
-`helperThreads` facility (required with `providerSessions`) owns durable native-thread identity, mutation/start and
-cleanup coordination, provider retirement, queued restart restoration and
-isolated Helper inventory. Restoration revalidates the same ledger revision and
-native identity before attachment; failed retirement retains retryable records.
-A managed host supplies its
-codec-bound ledger owner and retains its authorized storage root and selection
-policy; it does not implement another ledger or retirement algorithm.
-The ledger owner supplies `matchesExecutionProfile(recorded, expected)` using its
-canonical profile snapshot. A host can retain its existing shorthand-profile
-policy through that named method. Native control checks ownership,
-lifecycle, provider, workdir and turn identity before invoking that policy.
-The host retains admission/frozen-state projection. Native conversation commands
-call the same Helper owner directly for thread lookup and retirement, without a
-host inspection callback. A returned retirement promise retains the original
-admission-release order; native dispatch remains awaited.
-It also rejects ordinary access to a retained Helper thread and aggregates
-restoration failures without changing their retryability. An unreadable ledger
-or a host notice the host refuses is reported as a restoration failure, not a
-rejection. The host decides when successful restoration is required and supplies
-its authorized storage root; the required-restoration error names the first
-failing session, thread and cause. Closing a session or project reports
-unrestorable records and still stops its live work. Reconciliation continues
-for every session and retires each stale provider independently. Account-change
-invalidation does not restore saved records.
+original native response shapes and requested-thread fallback after ordinary
+acquisition. Applications retain account/profile policy, bounds and result
+policy around those operations. A detached Codex run whose input carries an
+`executionProfile` (any value but `undefined` or `null`) is refused before
+anything is admitted, started or written, with code
+`<errorPrefix>codex_detached_helper_removed` and message code
+`assistant.codex.detachedHelperRemoved`, through the host's
+`conversationPreparation.failure` projection; it never runs as an ordinary turn
+with tools. Run a helper as a scoped turn (`runScopedTurn`) instead.
+Interrupting or deleting a thread goes straight to Codex, with no helper
+inspection first.
+Reconciliation continues for every session and retires each stale provider
+independently.
 Stable-account capture and completion validation also belong to the shared run
-owner, independently of the optional retained Helper ledger. They preserve the
-account check after native resume, and the exact current-turn guard before
-completion changes state. Hosts supply profile/output policy and synchronous
+owner. They preserve the account check after native resume, and the exact
+current-turn guard before completion changes state. A scoped Codex helper turn
+whose account changes before it completes is refused with
+`<errorPrefix>codex_helper_ownership_blocked` (message code
+`assistant.codex.helperAccountChangedBeforeRun`) and returns no output. Hosts supply profile/output policy and synchronous
 application result projection; they do not mutate native completion state.
 
 Internally the retained run owner composes its original journal, message and
@@ -4763,18 +4768,7 @@ host facility interprets native token-usage updates and validates their counts
 and context window. Applications retain current-conversation checks, storage
 and renewal presentation around the returned usage facts.
 
-`createCodexHelperThreadLedgerOwner({ executionProfile, snapshotExecutionProfile,
-errorPrefix })` from `/server/codex-turn` binds the host's strict persisted-profile
-codec. The optional snapshot codec defaults to that codec; use the existing
-normalizer when accepted inputs need normalization before strict persistence.
-The returned `createCodexHelperThreadLedger({ projectRuntimeRoot })` retains the
-original versioned record shape, immutable native identity, revision comparisons,
-atomic writes, file locks and retryable cleanup. Moving this owner does not
-migrate or reinterpret existing records. It uses the shared kernel's
-`tryAcquireExclusiveFileLock` from `/server/support`; `errorCode` retains a host's
-existing failure contract where required. These are advanced host facilities;
-ordinary persistent conversations use the supplied runtime and storage.
-For that advanced integration, `/server/codex-turn` also exposes
+For an advanced integration, `/server/codex-turn` exposes
 `sendPreparedCodexAppServerHelperTurn(provider, prepared, helperIsolation)`.
 The host first validates its policy and supplies `prepared` with `threadId`,
 `input`, `executionProfile` and `turnSettings(cwd)`. The shared operation obtains
