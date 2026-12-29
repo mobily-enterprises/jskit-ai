@@ -214,7 +214,7 @@ test("one logical conversation switches between Codex and API across restart wit
 test("replacement retains the predecessor and blocks a successor until native cleanup is confirmed", async t => {
   const execution = createLocalConversationExecution();
   let allowStop = false;
-  const f = await fixture(t, { execution: { ...execution, authoritative: true, async stop(...args) { if (!allowStop) return { ok: false, scopeEmpty: false }; return { ok: true, ...await execution.stop(...args) }; } } });
+  const f = await fixture(t, { execution: { ...execution, async stop(...args) { if (!allowStop) return { ok: false, scopeEmpty: false }; return { ok: true, ...await execution.stop(...args) }; } } });
   t.after(() => execution.close());
   await f.conversation.send(input);
   const state = await f.conversation.wait();

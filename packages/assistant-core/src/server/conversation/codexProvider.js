@@ -11,6 +11,7 @@ import { createCodexProviderTurns } from "./codexProviderTurns.js";
 import { isRecord } from "@jskit-ai/kernel/shared/support/normalize";
 import { normalizeNullableText as normalizeAgentText } from "./normalize.js";
 import path from "node:path";
+import { assertNoRemovedCodexRuntimeOptions } from "./codexRuntime.js";
 
 const CODEX_APP_SERVER_HELPER_MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
 
@@ -67,6 +68,7 @@ export class CodexAppServerAgentProvider {
    * @param {object} host The native host: credentials, runtime, launch parameters, execution and configuration.
    */
   constructor(options, host) {
+    assertNoRemovedCodexRuntimeOptions("parameters", host.parameters);
     this.host = host;
     this.credentials = host.credentials;
     this.configuration = {
@@ -414,8 +416,7 @@ export class CodexAppServerAgentProvider {
       const cleanup = await this.host.runtime.cleanupFailedStart(runtime.runtimeDir, {
         helper,
         executionId: runtime.executionId,
-        pid: runtime.pid,
-        processIdentity: runtime.processIdentity
+        pid: runtime.pid
       }, this.host.parameters);
       this.runtimeStopOwner = cleanup.processExitVerified === true
         ? {

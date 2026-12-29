@@ -14,8 +14,8 @@ import {
   CODEX_APP_SERVER_PROVIDER_ID, CODEX_APP_SERVER_READY_TIMEOUT_MS, CODEX_APP_SERVER_TRANSPORT,
   CODEX_APP_SERVER_UNIX_SOCKET_PATH_MAX_BYTES, assertExistingDirectory, codexAppServerCommandBaseEnv,
   codexAppServerCredentialHome, codexAppServerExecutionMode, codexAppServerHelperCommandBaseEnv,
-  codexAppServerHelperHomeDir, codexAppServerHelperWorkspaceDir, codexAppServerLogPath, codexAppServerProcessCommandHash,
-  codexAppServerProcessCwd, codexAppServerProjectTrustOverride, codexAppServerSocketPath, codexAppServerSocketPathBytes,
+  codexAppServerHelperHomeDir, codexAppServerHelperWorkspaceDir, codexAppServerLogPath, codexAppServerProcessCwd,
+  codexAppServerProjectTrustOverride, codexAppServerSocketPath, codexAppServerSocketPathBytes,
   codexAppServerSocketPathTooLong, codexAppServerTerminalEnvHash, codexAppServerUnixEndpoint, codexCommandHookDefinition, codexReadHookDefinition,
   codexHistoryAdapterUrlIsValid, ensureWritablePrivateDirectory, fileExists, normalizeCodexAppServerTerminalEnv,
   stableHash, tailTextFile
@@ -37,7 +37,6 @@ function tomlInlineValue(value) {
  * @param {object} dependencies
  * @param {import("./codexRuntime.js").CodexRuntimeExecution} dependencies.execution
  * @param {import("./codexRuntime.js").CodexRuntimeCredentials} dependencies.credentials
- * @param {import("./codexRuntime.js").CodexProcessIdentity} dependencies.codexProcessIdentity
  * @param {import("./codexRuntimeStop.js").CodexRuntimeStop} dependencies.runtimeStop
  * @param {(endpoint: string, options: object) => Promise<{ status: string }>} dependencies.codexAppServerEndpointStatus
  * @param {(endpoint: string, options: object) => Promise<boolean>} dependencies.waitForCodexAppServer
@@ -46,7 +45,6 @@ function tomlInlineValue(value) {
 export function createCodexAppServerProcessStart({
   execution,
   credentials,
-  codexProcessIdentity,
   runtimeStop,
   codexAppServerEndpointStatus,
   waitForCodexAppServer,
@@ -60,7 +58,6 @@ export function createCodexAppServerProcessStart({
     processLabel,
     processPath,
     runtimeTokenEnvironmentName,
-    commandHashEnvironmentName,
     socketPathHelp,
     umask
   } = settings;
@@ -89,7 +86,7 @@ export function createCodexAppServerProcessStart({
     "exec /usr/bin/env -i \\",
     '  HOME="$HOME" LOGNAME="$LOGNAME" USER="$USER" PATH="$PATH" \\',
     '  CODEX_HOME="$CODEX_HOME" LANG="$LANG" LC_ALL="$LC_ALL" LC_CTYPE="$LC_CTYPE" \\',
-    `  ${runtimeTokenEnvironmentName}="$${runtimeTokenEnvironmentName}" ${commandHashEnvironmentName}="$${commandHashEnvironmentName}" \\`,
+    `  ${runtimeTokenEnvironmentName}="$${runtimeTokenEnvironmentName}" \\`,
     '  SSL_CERT_DIR="$SSL_CERT_DIR" SSL_CERT_FILE="$SSL_CERT_FILE" TERM="$TERM" TMPDIR="$TMPDIR" TZ="$TZ" \\',
     '  "$@"'
   ].join("\n");
@@ -121,11 +118,9 @@ export function createCodexAppServerProcessStart({
     executionRoot = "",
     executionMode = CODEX_APP_SERVER_EXECUTION_MODES.INTERACTIVE,
     killTimeoutMs = 0,
-    processIdentityInspector,
     readyTimeoutMs = CODEX_APP_SERVER_READY_TIMEOUT_MS,
     // The pause between readiness checks; unset keeps waitForCodexAppServerEndpoint's 100 ms.
     readyPollMs,
-    signalProcessGroup,
     stopExecution,
     terminalEnv = {},
     termTimeoutMs = 0,
@@ -140,8 +135,6 @@ export function createCodexAppServerProcessStart({
     if (!env) throw new TypeError("The Codex app-server runtime start requires the application's environment, such as process.env.");
     const processLifecycleOptions = {
       killTimeoutMs,
-      processIdentityInspector,
-      signalProcessGroup,
       stopExecution,
       termTimeoutMs
     };
@@ -272,19 +265,11 @@ export function createCodexAppServerProcessStart({
       ...helperCatalogArguments
     ];
     const runtimeToken = randomUUID();
-    const commandHash = codexAppServerProcessCommandHash({
-      codexArgs,
-      codexCommand,
-      executionMode,
-      processCwd,
-      runtimeDir
-    });
     const baseEnv = {
       ...commandBaseEnv,
       // A curated provider home contains a provider-only static catalogue. Use
       // the binary's native definitions as the base for its shared runtime.
       [modelCatalogEnvironmentName]: providerHome ? "bundled" : "native",
-      [commandHashEnvironmentName]: commandHash,
       [runtimeTokenEnvironmentName]: runtimeToken
     };
     const profileBinary = path.isAbsolute(codexCommand) ? await stat(codexCommand).catch(() => null) : null;
@@ -324,18 +309,11 @@ export function createCodexAppServerProcessStart({
       timeout: readyTimeoutMs
     });
     if (!startResult.ok) {
-      const failedProcessIdentity = await codexProcessIdentity.capture({
-        commandHash,
-        pid: startResult.pid,
-        reportedIdentity: startResult.processIdentity,
-        runtimeToken
-      }).catch(() => null);
       const cleanup = await runtimeStop.cleanupFailedStart(runtimeDir, {
         helper,
         executionId: startResult.execution?.id,
         neverStarted: !Number.isSafeInteger(Number(startResult.pid)),
-        pid: startResult.pid,
-        processIdentity: failedProcessIdentity
+        pid: startResult.pid
       }, processLifecycleOptions);
       const error = new Error(
         startResult.output || startResult.error ||
@@ -354,31 +332,6 @@ export function createCodexAppServerProcessStart({
       throw error;
     }
 
-    let processIdentity;
-    try {
-      processIdentity = await codexProcessIdentity.capture({
-        commandHash,
-        pid: startResult.pid,
-        reportedIdentity: startResult.processIdentity,
-        runtimeToken
-      });
-    } catch (cause) {
-      const cleanup = await runtimeStop.cleanupFailedStart(runtimeDir, {
-        helper,
-        executionId: startResult.execution?.id,
-        pid: startResult.pid,
-        processIdentity: startResult.processIdentity
-      }, processLifecycleOptions);
-      const error = new Error("Codex app-server process ownership could not be recorded.", {
-        cause
-      });
-      error.code = cleanup.cleanupFailed
-        ? `${errorPrefix}codex_app_server_cleanup_required`
-        : `${errorPrefix}codex_app_server_process_identity_unavailable`;
-      error.cleanupRequired = cleanup.cleanupFailed;
-      throw error;
-    }
-
     const ready = await waitForCodexAppServer(endpoint, {
       timeoutMs: readyTimeoutMs,
       pollMs: readyPollMs,
@@ -389,8 +342,7 @@ export function createCodexAppServerProcessStart({
       const cleanup = await runtimeStop.cleanupFailedStart(runtimeDir, {
         helper,
         executionId: startResult.execution?.id,
-        pid: startResult.pid,
-        processIdentity
+        pid: startResult.pid
       }, processLifecycleOptions);
       if (!cleanup.cleanupFailed && !helper) {
         await credentials.observeFailure(logTail);
@@ -427,8 +379,7 @@ export function createCodexAppServerProcessStart({
       const cleanup = await runtimeStop.cleanupFailedStart(runtimeDir, {
         helper,
         executionId: startResult.execution?.id,
-        pid: startResult.pid,
-        processIdentity
+        pid: startResult.pid
       }, processLifecycleOptions);
       if (cleanup.cleanupFailed) {
         const error = new Error("Codex app-server authentication changed and its execution could not be drained.", {
@@ -457,11 +408,11 @@ export function createCodexAppServerProcessStart({
       logPath,
       pid: Number.isSafeInteger(Number(startResult.pid)) ? Number(startResult.pid) : null,
       processCwd,
-      processIdentity,
       processState: CODEX_APP_SERVER_PROCESS_STATE.RUNNING,
       provider: CODEX_APP_SERVER_PROVIDER_ID,
       readyz: "",
       runtimeDir,
+      runtimeToken,
       runtimesHash: compatibility.runtimesHash,
       schemaVersion: CODEX_APP_SERVER_METADATA_SCHEMA_VERSION,
       socketPath,
