@@ -304,6 +304,47 @@ test("each removed cross-process option passed to a runtime call throws a TypeEr
   assert.equal((await runtime.stop({ runtimeDir })).processExitVerified, true);
 });
 
+const HELPER_MODE_REMOVED = "Codex helpers run as scoped turns (`runScopedTurn`) on the interactive app-server";
+
+test("the removed `executionMode` throws a TypeError naming itself and where to remove it from, whatever its value", () => {
+  const removed = (where) => ({ name: "TypeError",
+    message: `\`executionMode\` was removed: ${HELPER_MODE_REMOVED}; remove it from the ${where} (see the assistant-core CHANGELOG).` });
+  for (const executionMode of ["helper", "interactive", "", undefined]) {
+    assert.throws(() => new CodexAppServerAgentProvider({ executionMode }, { credentials: {}, parameters: { runtimeDir: "/tmp/runtime" } }),
+      removed("Codex provider options"), String(executionMode));
+    assert.throws(() => new CodexAppServerAgentProvider({}, { credentials: {}, parameters: { runtimeDir: "/tmp/runtime", executionMode } }),
+      removed("runtime parameters"), String(executionMode));
+  }
+  assert.doesNotThrow(() => new CodexAppServerAgentProvider({ helperWorkdir: "/tmp/helper" }, { credentials: {}, parameters: { runtimeDir: "/tmp/runtime" } }));
+});
+
+test("the removed `executionMode` passed to a runtime call, and `helper` in the started runtime a failed start's cleanup gets, throw before anything runs", async (t) => {
+  const runtimeDir = await runtimeDirectory(t, "codex-app-server");
+  const used = [];
+  const runtime = standInRuntime({
+    async run(request) { used.push(["run", request]); return { ok: false }; },
+    async stop(executionId) { used.push(["stop", executionId]); return { ok: true, scopeEmpty: true }; }
+  });
+  const removed = (call) => ({ name: "TypeError",
+    message: `\`executionMode\` was removed: ${HELPER_MODE_REMOVED}; remove it from the runtime \`${call}\` options (see the assistant-core CHANGELOG).` });
+  for (const executionMode of ["helper", undefined]) {
+    const options = { runtimeDir, env: TEST_ENV, executionMode };
+    await assert.rejects(runtime.ensure(options), removed("ensure"));
+    await assert.rejects(runtime.start(options), removed("start"));
+    await assert.rejects(runtime.stop(options), removed("stop"));
+    await assert.rejects(runtime.isLive({}, options), removed("isLive"));
+    await assert.rejects(runtime.cleanupFailedStart(runtimeDir, { executionId: "execution" }, options), removed("cleanupFailedStart"));
+  }
+  for (const helper of [true, false]) {
+    await assert.rejects(runtime.cleanupFailedStart(runtimeDir, { executionId: "execution", helper }, { runtimeDir, env: TEST_ENV }), {
+      name: "TypeError",
+      message: `\`helper\` was removed: ${HELPER_MODE_REMOVED}; remove it from the started runtime given to \`cleanupFailedStart\` (see the assistant-core CHANGELOG).`
+    });
+  }
+  assert.deepEqual(used, []);
+  assert.deepEqual(await readdir(runtimeDir), [], "nothing written in the runtime directory");
+});
+
 test("the Codex sign-in check names itself to the execution host", async () => {
   let request;
   const execution = { async run(value) { request = value; return { ok: true, exitCode: 0, output: "{}" }; } };
