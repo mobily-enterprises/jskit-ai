@@ -196,16 +196,85 @@ function validateConversationRuntimeState(runtime, warnings) {
   }
 }
 
-/** Pure offline transform. The application owns enumeration, backups and publication. */
-export function upgradeConversationRuntimeState({ metadata, conversationLog, retirement }) {
+// The native delivery fields a version 3 request carries beside its authored ones.
+const nativeRequestFields = ["message", "displayMessage", "displayAttachments", "attachmentIds", "attempted", "threadId", "turnMetadata",
+  "inspectionOnly", "contextText", "contextAttachments", "seen", "seenThrough"];
+const changeoverStatuses = new Set(["preparing", "ready", "accepted"]);
+
+// A version 3 request's pending prompt, as the changeover reads it: a frozen prompt, or a receipt to inspect.
+function pendingPrompt(request) {
+  if (typeof request?.message !== "string" && !request?.inspectionOnly) return undefined;
+  return structuredClone({ ...request,
+    ...(request.inspectionOnly ? { attempted: true, displayMessage: request.text, displayAttachments: request.attachments } : {}) });
+}
+
+/** Version 3 to 4: stores the changeover projection version 3 records left to every read, and keeps the registry. */
+function convertToVersion4(runtime) {
+  const readyPredecessors = runtime.engine === "api" ? [] : runtime.predecessors.filter(segment => segment.successorId === runtime.segmentId &&
+    segment.segmentId !== runtime.segmentId && segment.replacement?.operation === "replace" && !segment.acceptedAt);
+  const preparing = runtime.replacement?.request?.operation === "replace" ? runtime.replacement : null;
+  if (readyPredecessors.length > 1 || preparing && readyPredecessors.length) {
+    invalid("This conversation has more than one unfinished replacement. Inspect which one its native engine accepted before upgrading.");
+  }
+  const [predecessor] = readyPredecessors;
+  // The latest retained segment of each engine; a segment saved twice counts once, as its latest copy.
+  const retained = [...new Map([...runtime.predecessors, runtime].map(segment => [segment.segmentId, segment])).values()];
+  const engines = Object.fromEntries(retained.map(segment => {
+    const pending = segment.engine === "api" ? undefined : pendingPrompt(segment.request);
+    return [segment.engine, { seen: structuredClone(segment.seen), ...cursorOf(segment), ...(pending ? { pending } : {}) }];
+  }));
+  const retiredConversations = runtime.predecessors.filter(segment => segment.acceptedAt).map(segment => ({
+    engineId: segment.engine, conversationId: conversationNativeIdentity(segment), operationId: segment.replacement?.operationId,
+    successorConversationId: segment.successorConversationId, acceptedAt: segment.acceptedAt }));
+  const changeover = { lastEngine: runtime.lastEngine, engines,
+    ...(preparing ? { replacement: { engineId: preparing.engine, status: "preparing",
+      operationId: preparing.request.operationId, handover: preparing.request.briefing || "",
+      bindingNames: ["binding"], previous: { engineId: runtime.engine, conversationId: conversationNativeIdentity(runtime) },
+      ...(preparing.preparedAt ? { preparedAt: preparing.preparedAt } : {}) } }
+      : predecessor ? { replacement: { engineId: runtime.engine, status: "ready",
+        operationId: predecessor.replacement.operationId, handover: predecessor.replacement.briefing || "",
+        previous: { engineId: predecessor.engine, conversationId: conversationNativeIdentity(predecessor) },
+        ...(predecessor.preparedAt ? { preparedAt: predecessor.preparedAt } : {}) } } : {}),
+    ...(retiredConversations.length ? { retiredConversations } : {}) };
+  if (engines[runtime.engine]?.pending) {
+    for (const name of nativeRequestFields) delete runtime.request[name];
+  }
+  delete runtime.seen;
+  delete runtime.seenThrough;
+  delete runtime.lastEngine;
+  runtime.version = 4;
+  runtime.changeover = changeover;
+}
+
+function validateVersion4(runtime) {
+  const changeover = runtime.changeover;
+  if (!Array.isArray(runtime.predecessors) || !object(changeover) || typeof changeover.lastEngine !== "string" ||
+      !object(changeover.engines) || Object.values(changeover.engines).some(value => !object(value)) ||
+      changeover.replacement !== undefined && (!object(changeover.replacement) || !changeoverStatuses.has(changeover.replacement.status)) ||
+      changeover.retiredConversations !== undefined && !Array.isArray(changeover.retiredConversations)) {
+    invalid("A version 4 conversation runtime has an unsupported changeover record. Inspect it before opening it.");
+  }
+}
+
+/** Pure offline transform. The application owns enumeration, backups and publication.
+ * `targetVersion` 4 also converts version 2 and 3 records to version 4 and returns version 4 records unchanged. */
+export function upgradeConversationRuntimeState({ metadata, conversationLog, retirement, targetVersion = 3 }) {
   if (!object(metadata) || !Array.isArray(conversationLog)) {
     invalid("Conversation runtime upgrade requires metadata and the complete stored transcript.");
+  }
+  if (![3, 4].includes(targetVersion)) invalid("Conversation runtime upgrade targets version 3 or 4.");
+  if (targetVersion === 4 && retirement !== undefined) {
+    invalid("Offline Codex retirement does not produce version 4 records yet. Retire the conversation before its version 4 upgrade.");
   }
   if (metadata.runtime === undefined) {
     if (retirement !== undefined) invalid("Offline native retirement requires the exact saved runtime; it cannot create a historical binding.");
     return { metadata, changed: false, warnings: [] };
   }
   const source = metadata.runtime;
+  if (targetVersion === 4 && source?.version === 4) {
+    validateVersion4(source);
+    return { metadata, changed: false, warnings: [] };
+  }
   const runtime = structuredClone(source);
   const warnings = [];
   validateConversationRuntimeState(runtime, warnings);
@@ -213,7 +282,14 @@ export function upgradeConversationRuntimeState({ metadata, conversationLog, ret
     retireCodexBinding(runtime, retirement);
     return { metadata: { ...metadata, runtime }, changed: true, warnings };
   }
-  if (source.version === 3) return { metadata, changed: false, warnings: [] };
+  if (targetVersion === 4 && Object.hasOwn(source, "changeover")) {
+    invalid("A version 3 conversation runtime already has a changeover record. Inspect which one is current before upgrading.");
+  }
+  if (source.version === 3) {
+    if (targetVersion === 3) return { metadata, changed: false, warnings: [] };
+    convertToVersion4(runtime);
+    return { metadata: { ...metadata, runtime }, changed: true, warnings };
+  }
   let lastEngine = "";
   for (const turn of conversationLog) {
     if (!object(turn) || !Array.isArray(turn.messages)) invalid("Conversation history has an unsupported turn. Inspect it before upgrading.");
@@ -224,6 +300,7 @@ export function upgradeConversationRuntimeState({ metadata, conversationLog, ret
   }
   runtime.version = 3;
   runtime.lastEngine = lastEngine;
+  if (targetVersion === 4) convertToVersion4(runtime);
   return { metadata: { ...metadata, runtime }, changed: true, warnings };
 }
 
