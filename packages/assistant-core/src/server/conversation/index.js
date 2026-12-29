@@ -1,6 +1,6 @@
 export { createConversationTranscript } from "./transcript.js";
 export { conversationMessageIdentity, conversationMessageVersion, conversationHistoryVersions, createConversationChangeover, conversationRequestText,
-  storedConversationHistory } from "./continuity.js";
+  storedConversationHistory, conversationNativeMessages } from "./continuity.js";
 export { changeoverPending, changeoverPendingMessages, changeoverCaughtUp, changeoverReplacement, changeoverBriefingPending,
   changeoverRetiredConversations } from "./changeoverRecord.js";
 export { createMemoryConversationStorage } from "./memoryStorage.js";

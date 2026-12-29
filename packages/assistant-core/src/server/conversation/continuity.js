@@ -460,21 +460,42 @@ export function createConversationChangeover({ state, transcript, agent, identit
   });
 }
 
-function writtenMessages(history, native = false) {
+/**
+ * How a host's saved conversation is read as native history. The defaults read JSKIT's own turns.
+ * @typedef {object} ConversationHistoryOptions
+ * @property {(turn: object) => string | undefined} [engineOf] The engine that wrote a turn's replies.
+ * @property {boolean} [receipts] Keep `receipt: false` on a message still waiting for its native receipt.
+ * @property {boolean} [data] Give each message its `data`, and hash it into the version. A host whose saved
+ *   versions hash messages without `data` reads with `data: false`, so the versions it saved still match.
+ */
+
+/**
+ * @param {object[]} history
+ * @param {boolean} [native]
+ * @param {ConversationHistoryOptions} [options]
+ */
+function writtenMessages(history, native = false,
+  { engineOf = turn => turn.metadata?.runtime?.engine, receipts = false, data = true } = {}) {
   return history.filter(turn => !isCompletedEnvelopeTurn(turn)).flatMap(turn => (turn.messages || []).filter(message => message.role !== "thinking")
     .map(message => ({ id: conversationMessageIdentity(turn.turnId, message),
       role: message.role === "system" && turn.metadata?.runtime?.origin === "application" ? "application" : message.role,
       messageId: message.messageId, text: message.text,
-      ...(message.data !== undefined ? { data: message.data } : {}),
+      ...(data && message.data !== undefined ? { data: message.data } : {}),
       ...(message.attachments?.length ? { attachments: message.attachments } : {}),
-      ...(native ? { engineId: turn.metadata?.runtime?.engine,
+      ...(receipts && message.receipt === false ? { receipt: false } : {}),
+      ...(native ? { engineId: engineOf(turn),
         originalVersion: turn.metadata?.nativeMessageVersions?.[conversationMessageIdentity(turn.turnId, message)] } : {}),
       // A turn read with its revision stamps (readChangesAfter) gives each message's.
       ...(message.transcriptRevision ? { addedSequence: message.transcriptRevision.added, changedSequence: message.transcriptRevision.changed } : {}),
-      version: conversationMessageVersion(message, { includeData: true }) })));
+      version: conversationMessageVersion(message, { includeData: data }) })));
 }
 
-export const conversationNativeMessages = history => writtenMessages(history, true);
+/**
+ * A conversation's turns as the changeover's list of messages.
+ * @param {object[]} history
+ * @param {ConversationHistoryOptions} [options]
+ */
+export const conversationNativeMessages = (history, options) => writtenMessages(history, true, options);
 
 /**
  * @typedef {object} ConversationHistoryReader
@@ -494,10 +515,11 @@ export const conversationNativeMessages = history => writtenMessages(history, tr
  * readRevision(), readChangesAfter() and findMessageTurnId(), as createConversationStorage's do.
  * @param {(operation: (transaction: object) => Promise<any>) => Promise<any>} read Runs a read of the conversation.
  * @param {(turn: object) => boolean} [shown] Whether a saved turn is part of the history.
+ * @param {ConversationHistoryOptions} [options] How its turns are read; message ids are the same whatever they are.
  * @returns {ConversationHistoryReader}
  */
-export function storedConversationHistory(read, shown = () => true) {
-  const messagesOf = turn => shown(turn) ? distinctMessages(writtenMessages([turn], true)) : [];
+export function storedConversationHistory(read, shown = () => true, options = {}) {
+  const messagesOf = turn => shown(turn) ? distinctMessages(writtenMessages([turn], true, options)) : [];
   return Object.freeze({
     readChangesAfter: after => read(async transaction => {
       const { revision, turns } = await transaction.readChangesAfter(after);
@@ -507,7 +529,7 @@ export function storedConversationHistory(read, shown = () => true) {
         if (isCompletedEnvelopeTurn(turn)) continue;
         if (!shown(turn)) {
           // A turn the application took out of the history (supersededBy) takes all its messages out with it.
-          for (const { id, addedSequence = 0 } of distinctMessages(writtenMessages([turn], true))) removed.push({ id, addedSequence });
+          for (const { id, addedSequence = 0 } of distinctMessages(writtenMessages([turn], true, options))) removed.push({ id, addedSequence });
           continue;
         }
         for (const { changedSequence = 0, addedSequence = 0, ...message } of messagesOf(turn)) {
