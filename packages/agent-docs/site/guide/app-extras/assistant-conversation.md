@@ -2042,7 +2042,30 @@ application hid (`metadata.runtime.supersededBy`) before a delivery are reported
 removed again if that turn changes later. A storage without the revision reads,
 and a bound conversation whose transcript does not offer the changeover's
 `readChangesAfter`, `readRecentMessages` and `readMessage`, keep the list of
-versions and read the whole history at each send, as before. All
+versions and read the whole history at each send, as before.
+
+The changeover's history reader over storage that keeps revisions (its
+transactions offer `readRevision()`, `readChangesAfter()` and
+`findMessageTurnId()`, as `createConversationStorage`'s do) is
+`storedConversationHistory(read, shown, options)`, and
+`conversationNativeMessages(history, options)` turns a list of saved turns into
+the changeover's list of messages. Both are exported from
+`@jskit-ai/assistant-core/server/conversation`, so a host that keeps its own
+transcript reads it the way JSKIT does instead of copying the reader. `options`
+(the `ConversationHistoryOptions` type) says how turns are read, and the defaults
+read JSKIT's own turns:
+
+- `engineOf(turn)` names the engine that wrote a turn's replies. The default reads
+  `turn.metadata.runtime.engine`.
+- `receipts: true` keeps `receipt: false` on a message still waiting for its
+  native receipt. The default, `false`, leaves that field out.
+- `data: false` leaves each message's `data` out of the message and out of its
+  version hash. A host whose saved versions were hashed without `data` reads with
+  `data: false`, so the versions it saved still match and nothing is delivered
+  again. The default, `true`, gives each message its `data` and hashes it.
+
+Message ids are the same whatever the options, and with the defaults the ids and
+versions are exactly those the reader produced before these options existed. All
 corrections are included, even outside the recent-history window; if they exceed
 `maxContinuityCharacters`, delivery fails with an instruction to renew the context
 with a briefing. Nothing is silently dropped. The application remains responsible
@@ -2062,9 +2085,40 @@ truncate a returning engine's missed/edited messages. Attachment references and
 removed-message identities retain their existing delivery ownership. The direct
 API's initial continuity policy is separate and is unchanged by these limits.
 
-The lower-level `createConversationChangeover()` owner additionally accepts
-`maximumHistoryBytes`, a positive UTF-8 byte limit on the quoted history JSON.
-This includes message metadata, escaped text, attachment references and removed
+The lower-level `createConversationChangeover()` owner's
+`remember({ engineId, messages })` (or `{ engineId, history }` with a history
+reader) records, after a turn, the replies the conversation's last engine wrote,
+so that engine is not sent its own replies again as missed messages. It records
+them for the record's `lastEngine` whatever engine key it is given: only the last
+engine can have replies it was not sent. A record with no last engine (a
+fresh or replaced conversation) is written back unchanged. When the last engine
+has no entry in the record yet, `remember` starts one. With no saved record it
+starts one for the named engine, holding the current history as already seen.
+
+The record `createConversationChangeover()` reads and writes (the host's
+changeover record) has readers exported from
+`@jskit-ai/assistant-core/server/conversation`, so a host does not parse its
+fields itself. Each takes the parsed record, or `null` or `undefined` when none is
+stored, reads records shaped as earlier releases stored them (no `seenThrough`, a
+completed `rewind`, no `replacement`) the same way, and throws a `TypeError` for
+any other value, an array included:
+
+- `changeoverPending(record, engineId)`: the delivery attempt that engine has not
+  yet confirmed, or `null`.
+- `changeoverPendingMessages(record)`: every engine's unconfirmed delivery
+  attempt, each with its `engineId`.
+- `changeoverCaughtUp(record, engineId)`: whether that engine is the record's
+  last engine, so it needs no catch-up; `true` when no record is stored.
+- `changeoverReplacement(record)`: the native conversation replacement in
+  progress or last accepted, or `null`.
+- `changeoverBriefingPending(record)`: whether a prepared replacement (status
+  `"ready"`) still waits for its briefing to be delivered.
+- `changeoverRetiredConversations(record)`: a copy of the list of native
+  conversations that replacements retired.
+
+That owner additionally accepts `maximumHistoryBytes`, a positive UTF-8 byte
+limit on the quoted history JSON. This includes message metadata, escaped text,
+attachment references and removed
 message IDs. It bounds both initial history and returning missed/corrected
 messages, dropping complete oldest messages until the remainder fits. Set
 `maximumInitialMessages: Infinity` together with a finite byte budget to select
@@ -2152,6 +2206,18 @@ await conversation.replace({
 await conversation.send({ messageId: nextMessageId, text: "Continue." });
 ```
 
+A host-bound native conversation (one whose `transcript`, `state` and native
+owners the host supplies; a logical conversation with its own `commands` and a
+scoped one keep their own rules) keeps its engine and settings in the host's
+hands, so its `replace()` accepts only `reason: "renewal"`, with no `engine` or
+`configuration`; any other reason, or either field, is refused with
+`conversation_replacement_request_invalid` (HTTP 400, message code
+`assistant.conversation.hostReplacementRenewalOnly`). A renewal still needs its
+`briefing`. `select()` and `configure()` on such a conversation always refuse
+with `conversation_host_selection_required` (HTTP 409); the host changes its
+engine or settings through its own authorized operation. The runtime no longer
+reads a host `selection` field.
+
 Replacement performs no inference. It saves the operation, confirms predecessor
 cleanup, retains the predecessor's native binding and installs the successor.
 The first native submission carries the saved briefing and bounded recent written
@@ -2172,9 +2238,10 @@ changes on the current native history; it does not silently replace that history
 
 Conversation Undo/rewind is not exposed. Completed historical branch markers
 remain readable, and their admission receipts remain reserved. An unfinished
-historical Undo blocks opening or replacing the conversation and fails offline
-preflight without changing its saved state. Complete that operation with the
-previous release before upgrading; the runtime does not guess a new boundary.
+historical Undo blocks opening the conversation and fails offline preflight
+without changing its saved state; `replace()` does not check for one again,
+since a conversation it can replace is already open. Complete that operation
+with the previous release before upgrading; the runtime does not guess a new boundary.
 Application checkpoints and file restoration remain separate application actions.
 
 The pure `upgradeConversationRuntimeState({ metadata, conversationLog, retirement })`
