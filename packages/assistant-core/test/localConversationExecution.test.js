@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { test } from "node:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -79,7 +80,47 @@ test("native command requests use the same execution owner and retain bounded ca
   assert.equal(await readFile(logPath, "utf8"), "ready");
   assert.deepEqual(await execution.stop(child.execution.id), { scopeEmpty: true });
   assert.deepEqual(await execution.stop(child.execution.id, { allowMissingRecordScopeRecovery: true }),
-    { ok: false, scopeEmpty: false });
+    { ok: true, scopeEmpty: true, stopped: false });
+});
+
+const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const BOOT_PREFIXED_ID = new RegExp(`^(${UUID}):${UUID}$`);
+const recovery = { allowMissingRecordScopeRecovery: true };
+
+test("execution ids carry this server's boot id, shared by every local host in the process", options, async (t) => {
+  const first = await host(t).start(spec('setInterval(() => {}, 1000);'));
+  const second = await host(t).start(spec('setInterval(() => {}, 1000);'));
+  assert.match(first.id, BOOT_PREFIXED_ID);
+  assert.match(second.id, BOOT_PREFIXED_ID);
+  assert.equal(first.id.match(BOOT_PREFIXED_ID)[1], second.id.match(BOOT_PREFIXED_ID)[1]);
+  assert.notEqual(first.id, second.id);
+});
+
+test("an unknown execution from another server boot answers scope empty without signalling", options, async (t) => {
+  const execution = host(t);
+  const own = await execution.start(spec('setInterval(() => {}, 1000);'));
+  const [, ownBoot] = own.id.match(BOOT_PREFIXED_ID);
+  const earlierBoot = `${randomUUID()}:${randomUUID()}`;
+  assert.notEqual(earlierBoot.split(":")[0], ownBoot);
+  assert.deepEqual(await execution.stop(earlierBoot, recovery), { ok: true, scopeEmpty: true, stopped: false });
+  await assert.rejects(execution.stop(earlierBoot), /does not own/);
+  assert.equal(own.running, true);
+});
+
+test("this boot's execution still running under another local host stays unproven", options, async (t) => {
+  const owner = host(t);
+  const other = host(t);
+  const child = await owner.start(spec('setInterval(() => {}, 1000);'));
+  assert.deepEqual(await other.stop(child.id, recovery), { ok: false, scopeEmpty: false });
+  assert.equal(child.running, true);
+  assert.deepEqual(await owner.stop(child.id), { scopeEmpty: true });
+  assert.deepEqual(await other.stop(child.id, recovery), { ok: true, scopeEmpty: true, stopped: false });
+});
+
+test("an execution id without a boot prefix, as earlier releases wrote it, stays unproven", options, async (t) => {
+  const execution = host(t);
+  assert.deepEqual(await execution.stop(randomUUID(), recovery), { ok: false, scopeEmpty: false });
+  assert.deepEqual(await execution.stop(`not-a-boot:${randomUUID()}`, recovery), { ok: false, scopeEmpty: false });
 });
 
 test("native capture timeout drains its execution before returning", options, async (t) => {
