@@ -1842,8 +1842,6 @@ replacement. The common driver retains the original admitted-turn notification
 gate and originating message's executor across steering. Foreign, stale and
 retired calls are refused without interrupting a current turn or peer. An owned
 executor or observation failure uses the original thread's interrupt and drain.
-Helper authentication refresh and isolated Helper request refusal retain their
-original precedence.
 
 For managed providers, the existing preparation's `runInContext(operation)` is
 also retained by each registered thread handler. The host supplies an admitted
@@ -3460,8 +3458,8 @@ is replaced, and an unproven stop refuses with
 directory run one after the other in this process; there is no cross-process
 lock, process-identity check or command hash.
 
-Every Codex process this owner launches (the shared app-server in interactive and
-Helper mode, and a local `codexInteractiveArguments()` terminal) starts with
+Every Codex process this owner launches (the shared app-server and a local
+`codexInteractiveArguments()` terminal) starts with
 `-c features.plugins=false -c features.apps=false`. Codex otherwise syncs the
 openai/plugins repository into `<CODEX_HOME>/.tmp/plugins` and downloads plugin,
 app and connector catalogues into `<CODEX_HOME>/cache` at start, roughly 100-250 MB
@@ -3640,7 +3638,13 @@ it is still given: `stopOwned`, `authoritative` or `processGroupIsAlive` on its
 `execution`, or `commandHashEnvironmentName` in its `configuration`.
 `CodexAppServerAgentProvider` throws the same way for `processIdentityInspector`,
 `signalProcessGroup`, `verifyOwnerScope` or `processGroupIsAlive` in its
-`host.parameters`. An existing managed native integration may supply `host.codex({ providerId })`
+`host.parameters`. There is no Helper execution mode or separate helper runtime:
+Codex helpers run as scoped turns (`runScopedTurn`) on the interactive
+app-server. `executionMode`, whatever its value, throws a `TypeError` naming
+itself and where to remove it from: in the options of
+`CodexAppServerAgentProvider`, in its `host.parameters`, or in the options of a
+runtime call (`ensure`, `start`, `stop`, `isLive` or `cleanupFailedStart`); so
+does `helper` in the started runtime `cleanupFailedStart` gets. An existing managed native integration may supply `host.codex({ providerId })`
 with its prepared runtime, parameters, credential-state and execution facilities,
 configuration and native options. This is a host-policy seam for existing managed
 integrations; it supplies no alternative native process or protocol algorithm.
@@ -4715,19 +4719,7 @@ Every app-server start passes its exported catalogue as its last
 `-c model_catalog_json=...`; without one, Codex's model manager fetches the
 provider's model list (chatgpt.com for OpenAI) before each `turn/start` and
 `thread/resume`. A managed start's leader (`runCodexAppServerProcess`) exports
-it. A Helper start, which has no leader, exports the binary's bundled
-definitions, which fetch nothing, with a copied provider home's rows, in the
-Helper's own home and environment and with that home as its working directory,
-so the export reads no project's configuration from wherever the server runs,
-and refuses to start (`codex_helper_runtime_start_failed`) when that export
-fails. A Helper's files (its home, which holds the copied provider home, its
-workspace and log, `models.json` and `models.revision`) last only as long as
-its runtime. Its stop removes the runtime directory. A start whose Helper home
-or workspace cannot be created, whose provider home cannot be copied or whose
-export fails removes them, never the socket or metadata, and sets the refusal's
-`cleanupRequired` when it could not. A start that fails after its launch
-removes them once its process is proved gone. A managed runtime keeps its
-catalogue for its next start. Every start checks the
+it. A managed runtime keeps its catalogue for its next start. Every start checks the
 runtime's socket before it changes anything in the runtime directory: a socket
 whose owner it has not proved gone refuses the start
 (`codex_app_server_socket_owner_unverified`) and leaves that owner's files as
@@ -4886,7 +4878,12 @@ For an advanced integration, `/server/codex-turn` exposes
 The host first validates its policy and supplies `prepared` with `threadId`,
 `input`, `executionProfile` and `turnSettings(cwd)`. The shared operation obtains
 the existing isolation facility's execution context, sends the native turn and
-returns the frozen `{ executionProfile, input, turn }` result. Scoped runtime
+returns the frozen `{ executionProfile, input, turn }` result. The Codex
+provider's `currentHelperExecutionContext()` reports that context on the
+interactive app-server: the selected account's identity, the working directory
+(the provider's `helperWorkdir` option, or `<runtimeDir>/workspace` without one)
+and `executionMode: "helper"`, which the isolation facility requires of any
+context it runs a helper turn in. Scoped runtime
 work uses the same native statement. Ordinary applications use the conversation
 runtime and do not need this host facility.
 The same run owner recovers an abandoned starting claim before native turn
