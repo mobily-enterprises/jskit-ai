@@ -412,6 +412,7 @@
       "codex": {
         "helperThreadUnavailable": "This low-cost assistant thread is no longer available. Start the background task again instead of reusing another assistant conversation.",
         "helperOwnershipBlocked": "{applicationName} could not prove ownership of a persisted low-cost assistant thread.",
+        "detachedHelperRemoved": "Detached Codex helper turns were removed. Run a helper as a scoped turn (runScopedTurn).",
         "threadDeleteUnavailable": "Codex app-server thread deletion is not available.",
         "goalActionInvalid": "Choose set, pause, resume, or cancel.",
         "goalObjectiveInvalid": "Enter a goal objective and an optional positive whole-number token budget.",
