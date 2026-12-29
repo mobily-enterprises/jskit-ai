@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import { createCodexConversationCommands } from "../src/server/conversation/codexConversations.js";
 import { createCodexRuntimeLifecycle } from "../src/server/conversation/codexRuntimeLifecycle.js";
@@ -84,6 +88,8 @@ test("closing a Codex project stops its sessions' live work, then its providers"
 function conversationCommands({ context = async () => ({ result: { ok: false, code: "vibe64_session_closing", error: "The session is closing." } }),
   scope = context,
   ensureSessionProvider = async () => assert.fail("closing or deleting must not open a Codex provider"),
+  ensureCodexAppServerProviderForActiveTurn = async () => null,
+  borrowSessionProvider = async () => assert.fail("closing or deleting must not borrow a Codex provider"),
   providerSessions = {} } = {}) {
   return createCodexConversationCommands({
     checkpoint: async () => {},
@@ -96,12 +102,15 @@ function conversationCommands({ context = async () => ({ result: { ok: false, co
         return { admission: { release() {} }, threadId: String(input.threadId || ""), turnId: "", unavailable: () => null };
       },
       failure(error) { return { ok: false, error: error.message }; },
+      admissionError: () => null,
       isolation: { assertCompatibility() {} }
     },
     errorPrefix: "vibe64_",
     namespace: (sessionId) => `codex:${String(sessionId || "").trim()}`,
     providerSessions,
     ensureSessionProvider,
+    ensureCodexAppServerProviderForActiveTurn,
+    borrowSessionProvider,
     turnOutcomes: { USER_CANCELLED: "cancelled" }
   });
 }
@@ -368,4 +377,111 @@ test("an older reconciliation that ends after a newer one started does not prune
   // The newest reconciliation alone prunes: one that keeps nothing retires the stale provider.
   await reconciliation.reconcileSessions(["session-old"], {}, reconcilePreparation(session));
   assert.deepEqual(retired, ["provider-new"]);
+});
+
+// Earlier releases kept a Helper ledger: one record per helper thread at
+// <projectRuntimeRoot>/codex-helper-thread-ownership/<id>.json, with its lock under `.locks`.
+async function writeEarlierReleaseLedger(root) {
+  const ledgerRoot = path.join(root, "codex-helper-thread-ownership");
+  const recordId = crypto.createHash("sha256").update([root, "session-1", "thread-1"].join("\0")).digest("hex");
+  const now = new Date().toISOString();
+  const record = {
+    createdAt: now,
+    executionProfile: helperProfile(),
+    identity: {
+      providerId: "codex",
+      providerKeyFingerprint: `sha256:${"c".repeat(64)}`,
+      runtime: {
+        accountIdentitySignature: `sha256:${"a".repeat(64)}`,
+        authStateSignature: `v1:${"b".repeat(24)}`,
+        endpoint: `unix://${path.join(root, "codex.sock")}`,
+        executionMode: "helper",
+        executionContextHash: "c".repeat(12),
+        provider: "codex_app_server",
+        runtimeDir: path.join(root, "codex-runtime"),
+        runtimesHash: "d".repeat(12),
+        terminalEnvHash: "e".repeat(12),
+        toolHomeSource: "",
+        transport: "unix"
+      },
+      server: { userAgent: "jskit/0.2.2 (lifecycle unit test)" },
+      transportId: "codex_app_server"
+    },
+    lifecycle: "cleanup_required",
+    ownershipId: "ownership-1",
+    projectContextRoot: path.join(root, "authority"),
+    projectRuntimeRoot: root,
+    revision: 1,
+    schemaVersion: 1,
+    sessionId: "session-1",
+    threadId: "thread-1",
+    turnId: "",
+    updatedAt: now,
+    workdir: path.join(root, "sessions", "active", "session-1", "source")
+  };
+  await mkdir(path.join(ledgerRoot, ".locks"), { recursive: true });
+  await writeFile(path.join(ledgerRoot, `${recordId}.json`), `${JSON.stringify(record, null, 2)}\n`);
+  await writeFile(path.join(ledgerRoot, ".locks", `${recordId}.lock`),
+    `${JSON.stringify({ createdAt: now, pid: process.pid, processId: crypto.randomUUID(), token: crypto.randomUUID() })}\n`);
+  return ledgerRoot;
+}
+
+// Every file under a directory, by relative path, with its bytes.
+async function directoryBytes(directory) {
+  const entries = await readdir(directory, { recursive: true, withFileTypes: true });
+  const files = entries.filter((entry) => entry.isFile())
+    .map((entry) => path.relative(directory, path.join(entry.parentPath, entry.name))).sort();
+  return Object.fromEntries(await Promise.all(files.map(async (file) =>
+    [file, (await readFile(path.join(directory, file))).toString("base64")])));
+}
+
+test("an earlier release's Helper ledger files block no close, reconcile or delete, and stay untouched", async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "jskit-codex-lifecycle-"));
+  t.after(() => rm(root, { force: true, recursive: true }));
+  const ledgerRoot = await writeEarlierReleaseLedger(root);
+  const before = await directoryBytes(ledgerRoot);
+  assert.equal(Object.keys(before).length, 2, "the record and its lock are on disk");
+
+  const cleanup = createCodexSessionCleanup({
+    namespace: (id) => `codex:${id}`,
+    runOwner: {},
+    providerSessions: { managed: new Map(), keyFields: () => ({}), owner: {
+      async stopProvidersForProject(input) {
+        return { failed: [], ok: true, projectContextRoot: input.projectContextRoot, providerCount: 0, results: [], stopped: 0 };
+      }
+    } },
+    sessionClosures: new Map(),
+    journal: { clearSessionRecoveryTimers() {} },
+    conversations: { codexAppServerConversations: new Map(), async closeCodexAppServerConversations() {} },
+    debugLog() {},
+    debugError: (error) => error?.message
+  });
+  const closed = await cleanup.closeProject({ projectContextRoot: path.join(root, "authority"), projectRuntimeRoot: root }, {});
+  assert.equal(closed.ok, true, JSON.stringify(closed));
+  assert.deepEqual(closed.failed, []);
+
+  const reconciliation = projectReconciliation({
+    managed: new Map([["provider-1", { sessionId: "session-1", projectContext: { targetRoot: root } }]]) });
+  const reconciled = await reconciliation.reconcileSessions(["session-1"], { projectRuntimeRoot: root }, reconcilePreparation(
+    async (sessionId) => ({ context: { projectRuntimeRoot: root, session: { sessionId } }, thread: {} })));
+  assert.equal(reconciled.ok, true, JSON.stringify(reconciled));
+  assert.deepEqual(reconciled.failed, []);
+
+  const deleted = [];
+  const commands = conversationCommands({
+    context: async (sessionId) => ({
+      context: { projectRuntimeRoot: root, session: { sessionId } },
+      managedIdentity: {},
+      providerOptions: { projectRuntimeRoot: root },
+      project: (provider) => ({ provider })
+    }),
+    borrowSessionProvider: async () => ({ release() {},
+      provider: { async deleteThread(threadId) { deleted.push(threadId); return {}; } } })
+  });
+  const removed = await commands.deleteScopedCodexAppServerConversation("session-1", { conversationId: "chat-1" }, {});
+  assert.equal(removed.ok, true, JSON.stringify(removed));
+  assert.equal(removed.status, "deleted");
+  assert.deepEqual(deleted, ["chat-1"]);
+
+  assert.deepEqual(await directoryBytes(ledgerRoot), before, "the earlier release's files remain byte-identical");
 });
