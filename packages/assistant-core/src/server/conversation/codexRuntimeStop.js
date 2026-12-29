@@ -1,4 +1,5 @@
 import { rm } from "node:fs/promises";
+import path from "node:path";
 import { normalizeNullableText } from "./normalize.js";
 import { codexModelCatalogPaths } from "./codexConfiguration.js";
 import {
@@ -17,8 +18,12 @@ import {
  * @param {import("./codexRuntime.js").CodexRuntimeExecution} dependencies.execution
  * @param {import("./codexRuntime.js").CodexProcessIdentity} dependencies.codexProcessIdentity
  * @param {string} dependencies.errorPrefix
+ * @param {<T>(runtimeDir: string, operation: () => Promise<T>) => Promise<T>} dependencies.runtimeQueue runs each
+ *   operation on one runtime directory after the one before it, shared with the runtime's ensure
+ * @param {Map<string, string>} dependencies.startedRuntimes each runtime directory's runtime token, of the app-servers
+ *   this process started; a verified stop forgets its directory's
  */
-export function createCodexAppServerRuntimeStop({ execution, codexProcessIdentity, errorPrefix }) {
+export function createCodexAppServerRuntimeStop({ execution, codexProcessIdentity, errorPrefix, runtimeQueue, startedRuntimes }) {
 
   async function acquireRuntimeLock(runtimeDir = "", options = {}) {
     // readable-check: allow optional-call - optional operation: managed execution hosts add prepare; the local one has none
@@ -69,11 +74,12 @@ export function createCodexAppServerRuntimeStop({ execution, codexProcessIdentit
   }
 
   async function stopOwnedCodexAppServerExecution(metadata = {}, options = {}) {
+    // Its exit was already verified when it was recorded as stopped: nothing is checked a second time.
     if (
       metadata.processState === CODEX_APP_SERVER_PROCESS_STATE.STOPPED &&
       metadata.processExitVerifiedAt
     ) {
-      return stopCodexAppServerProcessGroup(metadata, options);
+      return { processExitVerified: true, stopped: false };
     }
     const executionId = normalizeNullableText(metadata.executionId);
     if (executionId) {
@@ -95,7 +101,7 @@ export function createCodexAppServerRuntimeStop({ execution, codexProcessIdentit
           stopped: false
         };
       }
-      if (executionStop?.ok === true && executionStop?.scopeEmpty === true) {
+      if (executionStop?.scopeEmpty === true) {
         return {
           ...executionStop,
           executionId,
@@ -103,18 +109,34 @@ export function createCodexAppServerRuntimeStop({ execution, codexProcessIdentit
           stopped: executionStop.stopped === true
         };
       }
-      // A runtime caller's own execution stop is authoritative for its scope, as an authoritative facility is.
-      if (stopExecution !== execution.stop || execution.authoritative) {
-        return {
-          ...(executionStop && typeof executionStop === "object" ? executionStop : {}),
-          executionId,
-          processExitVerified: false,
-          scopeEmpty: false,
-          stopped: false
-        };
-      }
+      // Any other answer leaves the execution unproven gone.
+      return {
+        ...(executionStop && typeof executionStop === "object" ? executionStop : {}),
+        executionId,
+        processExitVerified: false,
+        scopeEmpty: false,
+        stopped: false
+      };
     }
     return stopCodexAppServerProcessGroup(metadata, options);
+  }
+
+  // An app-server an earlier server started, whatever schema its runtime.json has: only its execution's stop, with
+  // the record's scope recovered when the host has no record of it, proves it gone.
+  async function stopEarlierServerCodexAppServer(metadata = {}, options = {}) {
+    if (!normalizeNullableText(metadata.executionId) && metadata.processState !== CODEX_APP_SERVER_PROCESS_STATE.STOPPED) {
+      return { processExitVerified: false, scopeEmpty: false, stopped: false };
+    }
+    return stopOwnedCodexAppServerExecution(metadata, options);
+  }
+
+  // What an earlier server's app-server, proved stopped, leaves for a new launch to replace.
+  async function removeEarlierServerFiles(runtimeDir = "") {
+    await Promise.all([
+      rm(codexAppServerSocketPath(runtimeDir), { force: true }),
+      rm(codexAppServerMetadataPath(runtimeDir), { force: true }),
+      removeCodexAppServerMetadataTemps(runtimeDir)
+    ]);
   }
 
   async function stopCodexAppServerProcess(runtimeDir = "", options = {}) {
@@ -206,7 +228,6 @@ export function createCodexAppServerRuntimeStop({ execution, codexProcessIdentit
 
   async function stopCodexAppServerRuntime(options = {}) {
     const runtimeDir = normalizeNullableText(options.runtimeDir);
-    const preserveProcessExitProof = options.preserveProcessExitProof === true;
     if (!runtimeDir || !codexAppServerRuntimeDirIsManaged(runtimeDir)) {
       return {
         processExitVerified: false,
@@ -215,6 +236,20 @@ export function createCodexAppServerRuntimeStop({ execution, codexProcessIdentit
         stopped: false
       };
     }
+    return runtimeQueue(path.resolve(runtimeDir), () => stopQueuedCodexAppServerRuntime(runtimeDir, options));
+  }
+
+  // A runtime this process started, once proved stopped, is no longer one it may reuse.
+  function forgetStartedRuntime(runtimeDir, metadata, processStop) {
+    const key = path.resolve(runtimeDir);
+    if (processStop.processExitVerified === true && startedRuntimes.get(key) === metadata?.processIdentity?.runtimeToken) {
+      startedRuntimes.delete(key);
+    }
+    return processStop;
+  }
+
+  async function stopQueuedCodexAppServerRuntime(runtimeDir, options) {
+    const preserveProcessExitProof = options.preserveProcessExitProof === true;
     let releaseLock;
     try {
       releaseLock = await acquireRuntimeLock(runtimeDir, options);
@@ -252,7 +287,7 @@ export function createCodexAppServerRuntimeStop({ execution, codexProcessIdentit
         // Another owner may already have removed or replaced the shared runtime.
         // Prove this provider's exact execution stopped without touching its successor.
         return {
-          ...await stopOwnedCodexAppServerExecution(ownedRuntime, options),
+          ...forgetStartedRuntime(runtimeDir, ownedRuntime, await stopOwnedCodexAppServerExecution(ownedRuntime, options)),
           runtimeDirPreserved: Boolean(existing),
           runtimeDirRemoved: false
         };
@@ -289,7 +324,7 @@ export function createCodexAppServerRuntimeStop({ execution, codexProcessIdentit
           return { ownershipSuperseded: true, processExitVerified: false, runtimeDirRemoved: false, stopped: false };
         }
       }
-      processStop = await stopCodexAppServerProcess(runtimeDir, options);
+      processStop = forgetStartedRuntime(runtimeDir, existing, await stopCodexAppServerProcess(runtimeDir, options));
       if (processStop.processExitVerified === true && preserveProcessExitProof) {
         const metadata = await readCodexAppServerMetadata(runtimeDir);
         if (!codexAppServerProcessMetadataIsIdentifiable(metadata, runtimeDir)) {
@@ -332,6 +367,8 @@ export function createCodexAppServerRuntimeStop({ execution, codexProcessIdentit
   return Object.freeze({
     acquireRuntimeLock,
     processMetadataIsIdentifiable: codexAppServerProcessMetadataIsIdentifiable,
+    stopEarlierServer: stopEarlierServerCodexAppServer,
+    removeEarlierServerFiles,
     inspectProcessIdentity: inspectCodexAppServerProcessIdentity,
     stopProcess: stopCodexAppServerProcess,
     cleanupFailedStart: cleanupFailedCodexAppServerStart,

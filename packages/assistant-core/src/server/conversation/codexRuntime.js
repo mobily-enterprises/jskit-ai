@@ -9,7 +9,8 @@ import {
   CODEX_APP_SERVER_DEFAULT_ENVIRONMENT, CODEX_APP_SERVER_ENDPOINT_STATUS, CODEX_APP_SERVER_EXECUTION_MODES,
   CODEX_APP_SERVER_LIVENESS_TIMEOUT_MS, CODEX_APP_SERVER_METADATA_SCHEMA_VERSION, CODEX_APP_SERVER_PROCESS_IDENTITY_STATUS,
   CODEX_APP_SERVER_PROCESS_STATE, CODEX_APP_SERVER_PROVIDER_ID, CODEX_APP_SERVER_READY_TIMEOUT_MS,
-  CODEX_APP_SERVER_RUNTIME_STATUS, CODEX_APP_SERVER_TRANSPORT, codexAppServerExecutionMode,
+  CODEX_APP_SERVER_RUNTIME_STATUS, CODEX_APP_SERVER_TRANSPORT, codexAppServerExecutionMode, codexAppServerSocketPath,
+  codexAppServerUnixEndpoint,
   codexAppServerHelperWorkspaceDir, codexAppServerIsHelper, codexAppServerLivenessTimeoutMs,
   codexAppServerTerminalEnvHash, codexHistoryAdapterUrlIsValid, ensureWritablePrivateDirectory, fileExists,
   normalizeCodexAppServerMetadata, readCodexAppServerMetadata, writeCodexAppServerMetadata
@@ -54,10 +55,33 @@ import { createConversationProcessIdentity } from "./processIdentity.js";
  * @property {string | null} umask
  */
 
-// One preparation at a time per runtime directory, across every runtime in this
-// process: a second start would race the first for the same socket and lock.
-// readable-check: allow no-process-state - per-process: one preparation at a time per runtime directory's socket and lock on this machine
-const codexAppServerRuntimePreparations = new Map();
+// One ensure or stop at a time per runtime directory, across every runtime in this process, in the order they were
+// asked for: a second would race the first for the same socket and runtime.json.
+// readable-check: allow no-process-state - per-process: one operation at a time per runtime directory's socket on this machine
+const codexAppServerRuntimeQueues = new Map();
+
+// The runtime token of each app-server this process started, by runtime directory: only these are ever reused. Any
+// other runtime.json is an earlier server's, whose app-server is stopped before a new one starts.
+// readable-check: allow no-process-state - per-process: an app-server lives and ends with the server process that started it
+const startedCodexAppServerRuntimes = new Map();
+
+/** Runs `operation` once every operation queued before it on `runtimeDir` has settled, whatever their outcome. */
+function inCodexAppServerRuntimeQueue(runtimeDir, operation) {
+  const previous = codexAppServerRuntimeQueues.get(runtimeDir) ?? Promise.resolve();
+  const current = previous.then(operation);
+  const settled = current.then(() => {}, () => {});
+  codexAppServerRuntimeQueues.set(runtimeDir, settled);
+  settled.then(() => {
+    if (codexAppServerRuntimeQueues.get(runtimeDir) === settled) codexAppServerRuntimeQueues.delete(runtimeDir);
+  });
+  return current;
+}
+
+/** Whether this process started the app-server `metadata` records in `runtimeDir`. */
+function codexAppServerStartedHere(metadata, runtimeDir) {
+  const runtimeToken = startedCodexAppServerRuntimes.get(path.resolve(runtimeDir || metadata?.runtimeDir || ""));
+  return Boolean(runtimeToken) && metadata?.processIdentity?.runtimeToken === runtimeToken;
+}
 
 // The process identity a runtime caller's own liveness check reports for the process group.
 function codexAppServerLivenessIdentity(pid, alive) {
@@ -122,7 +146,11 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
     label: "Codex app-server",
     unavailableCode: `${errorPrefix}codex_app_server_process_identity_unavailable`
   });
-  const runtimeStop = createCodexAppServerRuntimeStop({ execution, codexProcessIdentity, errorPrefix });
+  const runtimeStop = createCodexAppServerRuntimeStop({
+    execution, codexProcessIdentity, errorPrefix,
+    runtimeQueue: inCodexAppServerRuntimeQueue,
+    startedRuntimes: startedCodexAppServerRuntimes
+  });
   const processStart = createCodexAppServerProcessStart({
     execution,
     credentials,
@@ -244,7 +272,7 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
         status: CODEX_APP_SERVER_RUNTIME_STATUS.EXITED
       };
     }
-    if (!codexAppServerMetadataIsWellFormed(normalized, options)) {
+    if (!codexAppServerStartedHere(normalized, options.runtimeDir) || !codexAppServerMetadataIsWellFormed(normalized, options)) {
       return {
         metadata: normalized,
         replace: true,
@@ -350,18 +378,37 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
 
   async function ensureCodexAppServerRuntime(options = {}) {
     const runtimeDir = path.resolve(options.runtimeDir);
-    while (codexAppServerRuntimePreparations.has(runtimeDir)) {
-      // Another caller's failure is its own (its credentials, its options): the waiter then prepares for itself.
-      await codexAppServerRuntimePreparations.get(runtimeDir).catch(() => null);
+    // Another caller's failure is its own (its credentials, its options): each queued caller rechecks its own auth and
+    // runtime configuration after the one before it.
+    return inCodexAppServerRuntimeQueue(runtimeDir, () => prepareCodexAppServerRuntime({ ...options, runtimeDir }));
+  }
+
+  // An earlier server's app-server is never reused: its execution's stop must prove it gone, and its socket must no
+  // longer answer, before its files are removed for one new launch.
+  async function retireEarlierServerRuntime(runtimeDir, metadata, runtimeOptions) {
+    const stopped = await runtimeStop.stopEarlierServer(metadata, runtimeOptions);
+    if (stopped.processExitVerified !== true) {
+      const error = new Error(
+        `${clientInfo.title} found a Codex app-server an earlier server started and could not prove that its execution was stopped. It refused to start a replacement because two assistant processes could damage the session or worsen resource pressure.`
+      );
+      error.code = `${errorPrefix}codex_app_server_cleanup_required`;
+      error.cleanupRequired = true;
+      error.retryable = false;
+      throw error;
     }
-    // Each waiter rechecks its own auth and runtime configuration after startup.
-    const operation = prepareCodexAppServerRuntime({ ...options, runtimeDir });
-    codexAppServerRuntimePreparations.set(runtimeDir, operation);
-    try {
-      return await operation;
-    } finally {
-      codexAppServerRuntimePreparations.delete(runtimeDir);
+    const endpoint = await codexAppServerEndpointStatus(codexAppServerUnixEndpoint(codexAppServerSocketPath(runtimeDir)), {
+      timeoutMs: codexAppServerLivenessTimeoutMs(runtimeOptions),
+      WebSocketImpl: runtimeOptions.WebSocketImpl
+    });
+    if (endpoint.status === CODEX_APP_SERVER_ENDPOINT_STATUS.RESPONSIVE || endpoint.status === CODEX_APP_SERVER_ENDPOINT_STATUS.TIMEOUT) {
+      const error = Object.assign(new Error(
+        "Codex is still reconnecting: an earlier server's app-server still answers on its socket. Please try again shortly."
+      ), { messageCode: "assistant.codex.stillReconnecting", messageParams: {} });
+      error.code = `${errorPrefix}codex_app_server_runtime_busy`;
+      error.retryable = true;
+      throw error;
     }
+    await runtimeStop.removeEarlierServerFiles(runtimeDir);
   }
 
   async function prepareCodexAppServerRuntime(options) {
@@ -392,7 +439,8 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
     try {
       let socketOwnerDrained = false;
       const afterLock = await readCodexAppServerMetadata(runtimeDir);
-      const afterLockStatus = afterLock ? await codexAppServerRuntimeStatus(afterLock, runtimeOptions) : null;
+      const earlierServer = afterLock && !codexAppServerStartedHere(afterLock, runtimeDir);
+      const afterLockStatus = afterLock && !earlierServer ? await codexAppServerRuntimeStatus(afterLock, runtimeOptions) : null;
       if (afterLockStatus?.reusable) {
         return {
           ...afterLockStatus.metadata,
@@ -409,7 +457,10 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
         throw error;
       }
 
-      if (afterLock && (!afterLockStatus || afterLockStatus.replace !== false)) {
+      if (earlierServer) {
+        await retireEarlierServerRuntime(runtimeDir, afterLock, runtimeOptions);
+        socketOwnerDrained = true;
+      } else if (afterLock && afterLockStatus.replace !== false) {
         const stopped = await runtimeStop.stopProcess(runtimeDir, runtimeOptions);
         if (stopped.processExitVerified !== true) {
           const unreadable = stopped.processTableError
@@ -460,6 +511,7 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
         failure.retryable = false;
         throw failure;
       }
+      startedCodexAppServerRuntimes.set(runtimeDir, started.processIdentity?.runtimeToken);
       return {
         ...started,
         reused: false

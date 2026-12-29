@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { assertCodexAuthPreflightReady } from "../src/server/conversation/codexAuthPreflight.js";
 import { CODEX_APP_SERVER_DEFAULT_ENVIRONMENT, CODEX_APP_SERVER_METADATA_SCHEMA_VERSION, CODEX_APP_SERVER_PROVIDER_ID, acquireCodexRuntimeLock,
-  codexAppServerHelperHomeDir, codexAppServerHelperWorkspaceDir, codexAppServerMetadataPath, codexAppServerSocketPath, tailTextFile,
+  codexAppServerHelperHomeDir, codexAppServerHelperWorkspaceDir, codexAppServerMetadataPath, codexAppServerSocketPath, codexAppServerTerminalEnvHash, tailTextFile,
   writeCodexAppServerMetadata } from "../src/server/conversation/codexProcess.js";
 import { createCodexAppServerRuntime } from "../src/server/conversation/codexRuntime.js";
 import { WebSocketServer } from "ws";
@@ -399,50 +399,68 @@ async function runtimeDirectory(t, name = "runtime") {
   return runtimeDir;
 }
 
+/** Answers initialize on `socketPath` as a Codex app-server does, until the returned close (also run after the test). */
+async function answerInitialize(t, socketPath) {
+  const server = createHttpServer();
+  const sockets = new WebSocketServer({ server });
+  sockets.on("connection", (socket) => socket.on("message", (data) => {
+    const { id, method } = JSON.parse(data);
+    if (method === "initialize") socket.send(JSON.stringify({ id, result: {} }));
+  }));
+  await new Promise((resolve) => server.listen(socketPath, resolve));
+  let closed = null;
+  const close = () => {
+    closed ??= (async () => {
+      for (const socket of sockets.clients) socket.terminate();
+      await new Promise((resolve) => server.close(resolve));
+    })();
+    return closed;
+  };
+  t.after(close);
+  return close;
+}
+
 /**
  * An authoritative execution host whose launch stands in for a Codex app-server in `runtimeDir`: it reports the
  * launch's process identity from the start's own runtime token, answers initialize on the runtime's socket unless
  * `serve` is false, and writes the history adapter's descriptor for `adapterToken(runtimeToken)`, as the leader does.
- * It writes `log` to the launch's log. Its stop ends that stand-in and proves its exit unless `stopProves` is false.
+ * It writes `log` to the launch's log. Its stop ends that stand-in, and runs `alsoStops` (an earlier server's
+ * app-server it ends too), and proves its exit unless `stopProves` is false. `events` records each launch and stop.
  */
-function standInExecution(t, runtimeDir, { serve = true, adapterToken = (token) => token, stopProves = true, reportIdentity = true, log = "" } = {}) {
+function standInExecution(t, runtimeDir, {
+  serve = true, adapterToken = (token) => token, stopProves = true, reportIdentity = true, log = "", alsoStops = async () => {}
+} = {}) {
   const launches = [];
   const stops = [];
+  const stopOptions = [];
+  const events = [];
   let close = async () => {};
-  t.after(() => close());
   const execution = {
     authoritative: true,
     async run(request) {
+      events.push("launch");
       launches.push(request);
       if (log) await writeFile(request.logPath, log);
       const runtimeToken = request.baseEnv[CODEX_APP_SERVER_DEFAULT_ENVIRONMENT.runtimeToken];
       const commandHash = request.baseEnv[CODEX_APP_SERVER_DEFAULT_ENVIRONMENT.commandHash];
-      if (serve) {
-        const server = createHttpServer();
-        const sockets = new WebSocketServer({ server });
-        sockets.on("connection", (socket) => socket.on("message", (data) => {
-          const { id, method } = JSON.parse(data);
-          if (method === "initialize") socket.send(JSON.stringify({ id, result: {} }));
-        }));
-        await new Promise((resolve) => server.listen(codexAppServerSocketPath(runtimeDir), resolve));
-        close = async () => {
-          close = async () => {};
-          for (const socket of sockets.clients) socket.terminate();
-          await new Promise((resolve) => server.close(resolve));
-        };
-      }
+      if (serve) close = await answerInitialize(t, codexAppServerSocketPath(runtimeDir));
       const token = adapterToken(runtimeToken);
       await writeFile(join(runtimeDir, "history-adapter.json"), JSON.stringify({ runtimeToken: token, baseUrl: `http://127.0.0.1:4100/${token}/v2` }));
       return { ok: true, pid: NO_PROCESS, execution: { id: "launched" },
         processIdentity: reportIdentity ? { version: 1, platform: "linux-proc", commandHash, runtimeToken, startTimeTicks: "1" } : null };
     },
-    async stop(id) {
+    async stop(id, options) {
+      events.push(`stop ${id}`);
       stops.push(id);
-      if (stopProves) await close();
+      stopOptions.push(options);
+      if (stopProves) {
+        await close();
+        await alsoStops();
+      }
       return { ok: true, scopeEmpty: stopProves };
     }
   };
-  return { execution, launches, stops };
+  return { execution, launches, stops, stopOptions, events };
 }
 
 function standInRuntime(execution, credentials = {}) {
@@ -527,19 +545,107 @@ test("a started runtime whose metadata cannot be published is stopped and refuse
   }
 });
 
-test("a runtime whose earlier app-server cannot be proved stopped refuses to start a replacement", async (t) => {
+/**
+ * A runtime.json as 0.2.174 wrote it, of an earlier server's app-server in `runtimeDir` under the execution
+ * `earlier`: schema 19, its process identity with a command hash, running, and well-formed for this runtime's options,
+ * so only who started it keeps it from being reused.
+ */
+function earlierServerRuntime(runtimeDir) {
+  const runtimeToken = randomUUID();
+  const socketPath = codexAppServerSocketPath(runtimeDir);
+  return {
+    accountIdentitySignature: "account", attachmentHostRoot: "", authStateSignature: "generation", endpoint: `unix://${socketPath}`,
+    executionContextHash: "", executionId: "earlier", executionMode: "interactive", healthz: "",
+    historyAdapterBaseUrl: `http://127.0.0.1:4100/${runtimeToken}/v2`, logPath: join(runtimeDir, "app-server.log"), pid: NO_PROCESS,
+    processCwd: runtimeDir, processIdentity: { version: 1, platform: "linux-proc", commandHash: "0123456789ab", runtimeToken, startTimeTicks: "1" },
+    processState: "running", provider: CODEX_APP_SERVER_PROVIDER_ID, readyz: "", runtimeDir, runtimesHash: "", schemaVersion: 19, socketPath,
+    startedAt: "2026-11-30T09:00:00.000Z", terminalEnvHash: codexAppServerTerminalEnvHash(), toolHomeSource: "", transport: "unix"
+  };
+}
+
+// Each process group reads as alive, so a runtime's liveness turns on its socket alone.
+const groupAlive = () => true;
+
+test("a runtime.json an earlier server wrote is never reused: its execution is stopped before one launch replaces it", async (t) => {
   const runtimeDir = await runtimeDirectory(t);
-  // An earlier app-server of another sign-in, still recorded as running under its execution.
-  const earlier = { schemaVersion: CODEX_APP_SERVER_METADATA_SCHEMA_VERSION, provider: CODEX_APP_SERVER_PROVIDER_ID, pid: NO_PROCESS, runtimeDir,
-    processIdentity: { version: 1, platform: "linux-proc", commandHash: "0123456789ab", runtimeToken: randomUUID(), startTimeTicks: "1" },
-    processState: "running", executionId: "earlier", authStateSignature: "earlier-generation" };
+  const earlier = earlierServerRuntime(runtimeDir);
   await writeCodexAppServerMetadata(runtimeDir, earlier);
+  const closeEarlier = await answerInitialize(t, earlier.socketPath);
+  const { execution, launches, stopOptions, events } = standInExecution(t, runtimeDir, { alsoStops: closeEarlier });
+  const ensured = await standInRuntime(execution).ensure({ codexCommand: "codex", env: TEST_ENV, runtimeDir, compatibility,
+    processGroupIsAlive: groupAlive });
+  assert.equal(ensured.reused, false, "the earlier server's app-server answered on its socket and was not reused");
+  assert.deepEqual(events, ["stop earlier", "launch"]);
+  assert.equal(stopOptions[0].allowMissingRecordScopeRecovery, true);
+  assert.equal(launches.length, 1);
+  const replaced = JSON.parse(await readFile(codexAppServerMetadataPath(runtimeDir), "utf8"));
+  assert.equal(replaced.schemaVersion, CODEX_APP_SERVER_METADATA_SCHEMA_VERSION);
+  assert.equal(replaced.executionId, "launched");
+  assert.notEqual(replaced.processIdentity.runtimeToken, earlier.processIdentity.runtimeToken);
+});
+
+test("a runtime whose earlier server's app-server cannot be proved stopped refuses to start a replacement", async (t) => {
+  const runtimeDir = await runtimeDirectory(t);
+  const earlier = earlierServerRuntime(runtimeDir);
+  await writeCodexAppServerMetadata(runtimeDir, earlier);
+  await answerInitialize(t, earlier.socketPath);
   const { execution, launches, stops } = standInExecution(t, runtimeDir, { stopProves: false });
-  await assert.rejects(standInRuntime(execution).ensure({ codexCommand: "codex", env: TEST_ENV, runtimeDir, compatibility }), {
-    code: "codex_app_server_process_identity_unverified", cleanupRequired: true, retryable: false,
-    message: "JSKIT found an earlier Codex app-server but could not prove that its owned execution was stopped. It refused to start a replacement because two assistant processes could damage the session or worsen resource pressure."
+  await assert.rejects(standInRuntime(execution).ensure({ codexCommand: "codex", env: TEST_ENV, runtimeDir, compatibility,
+    processGroupIsAlive: groupAlive }), {
+    code: "codex_app_server_cleanup_required", cleanupRequired: true, retryable: false,
+    message: "JSKIT found a Codex app-server an earlier server started and could not prove that its execution was stopped. It refused to start a replacement because two assistant processes could damage the session or worsen resource pressure."
   });
   assert.deepEqual(stops, ["earlier"]);
   assert.deepEqual(launches, [], "No replacement is launched");
   assert.deepEqual(JSON.parse(await readFile(codexAppServerMetadataPath(runtimeDir), "utf8")), earlier, "The earlier runtime.json is kept");
+});
+
+test("an earlier server's app-server whose stop empties its scope but whose socket still answers is busy, retryable, with nothing launched", async (t) => {
+  const runtimeDir = await runtimeDirectory(t);
+  const earlier = earlierServerRuntime(runtimeDir);
+  await writeCodexAppServerMetadata(runtimeDir, earlier);
+  await answerInitialize(t, earlier.socketPath);
+  // Its stop proves the scope empty, yet something still answers on the socket.
+  const { execution, launches, stops } = standInExecution(t, runtimeDir);
+  await assert.rejects(standInRuntime(execution).ensure({ codexCommand: "codex", env: TEST_ENV, runtimeDir, compatibility,
+    processGroupIsAlive: groupAlive }), {
+    code: "codex_app_server_runtime_busy", retryable: true, messageCode: "assistant.codex.stillReconnecting"
+  });
+  assert.deepEqual(stops, ["earlier"]);
+  assert.deepEqual(launches, []);
+  assert.deepEqual(JSON.parse(await readFile(codexAppServerMetadataPath(runtimeDir), "utf8")), earlier);
+});
+
+test("a runtime this process started is reused in process, launching once", async (t) => {
+  const runtimeDir = await runtimeDirectory(t);
+  const { execution, launches, stops } = standInExecution(t, runtimeDir);
+  const runtime = standInRuntime(execution);
+  const ensure = () => runtime.ensure({ codexCommand: "codex", env: TEST_ENV, runtimeDir, compatibility, processGroupIsAlive: groupAlive });
+  const first = await ensure();
+  const second = await ensure();
+  assert.deepEqual([first.reused, second.reused], [false, true]);
+  assert.equal(second.processIdentity.runtimeToken, first.processIdentity.runtimeToken);
+  // Another runtime of this process reuses it too: what counts is the process that started it.
+  assert.equal((await standInRuntime(execution).ensure({ codexCommand: "codex", env: TEST_ENV, runtimeDir, compatibility,
+    processGroupIsAlive: groupAlive })).reused, true);
+  assert.equal(launches.length, 1);
+  assert.deepEqual(stops, []);
+});
+
+test("an ensure and a stop on one runtime directory run one after the other", async (t) => {
+  const runtimeDir = await runtimeDirectory(t, "codex-app-server");
+  const { execution, events } = standInExecution(t, runtimeDir);
+  execution.prepare = async () => { events.push("prepare"); };
+  const identity = Promise.withResolvers();
+  const runtime = standInRuntime(execution, { identity: () => { events.push("ensure"); return identity.promise; } });
+  const ensuring = runtime.ensure({ codexCommand: "codex", env: TEST_ENV, runtimeDir, compatibility, processGroupIsAlive: groupAlive });
+  const stopping = runtime.stop({ runtimeDir });
+  // Let the stop run as far as it can while the ensure waits for its account.
+  for (let turn = 0; turn < 20; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(events, ["ensure"], "the stop waits for the ensure");
+  identity.resolve("account");
+  assert.equal((await ensuring).reused, false);
+  const stopped = await stopping;
+  assert.equal(stopped.processExitVerified, true);
+  assert.deepEqual(events, ["ensure", "prepare", "launch", "prepare", "stop launched"]);
 });
