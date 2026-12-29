@@ -6,6 +6,7 @@ import {
 } from "./codexEvents.js";
 import { normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
 import { ignoreReceipt } from "./nativeCommandCallbacks.js";
+import { changeoverPendingMessages } from "./changeoverRecord.js";
 
 /**
  * Request deduplication and authored receipt persistence. One instance and its two Maps belong to its run owner.
@@ -144,8 +145,8 @@ export function createCodexAppServerMessageDelivery({
     let recoveredMessage = null;
     if (receiptId && !pendingMessage) {
       const saved = JSON.parse(await store.readMetadataValue(normalizedSessionId, deliveryStateMetadataKey) || "null");
-      const pending = Object.values(saved?.engines || {}).map((binding) => binding.pending)
-        .find((candidate) => candidate?.messageId === receiptId && candidate.threadId === normalizedThreadId);
+      const pending = changeoverPendingMessages(saved)
+        .find((candidate) => candidate.messageId === receiptId && candidate.threadId === normalizedThreadId);
       if (pending) {
         recoveredMessage = pending;
         ownership ||= { clientId: receiptId, inputSource: "chat" };
