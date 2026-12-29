@@ -27,7 +27,6 @@ function conversations(provider, preparation = {}) {
       control: () => ({ admission: { release() {} }, threadId: "thread", turnId: "", unavailable: () => null }),
       ...preparation
     },
-    helperLifecycle: { inspectControl: () => undefined },
     namespace: (sessionId) => sessionId,
     providerSessions: { owner: { providers: new Map([["provider", provider]]), holdProvider: () => () => {} } },
     turnOutcomes

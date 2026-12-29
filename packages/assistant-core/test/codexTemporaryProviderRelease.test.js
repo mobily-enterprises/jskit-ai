@@ -97,7 +97,6 @@ function codexFixture(t, { idleMs = 20 } = {}) {
     },
     ensureCodexAppServerProviderForActiveTurn: async () => null,
     errorPrefix: "",
-    helperLifecycle: { async assertOrdinaryThreadAvailable() {}, inspectControl: () => undefined },
     namespace: sessionId => sessionKey(sessionId),
     providerSessions: { owner },
     ensureSessionProvider: sessionId => owner.ensureSession(connection(sessionId)),
@@ -187,7 +186,6 @@ test("closing a project stops a Codex app-server its Temporary chat read, and on
     runOwner: {},
     providerSessions: { owner: f.owner, managed: new Map(), keyFields: key => ({ sessionId: key.slice("provider:".length) }) },
     sessionClosures: new Map(),
-    helperLifecycle: { async restoreThreads() { return { ok: true, failed: [] }; }, records: () => [] },
     journal: { clearSessionRecoveryTimers() {} },
     conversations: f.commands,
     debugLog() {},
@@ -246,7 +244,7 @@ test("closing a project ends after the observation stop a failed notification of
   const releaseDuring = await heldObservationStop(f, order);
   await releaseDuring(f.owner.stopProvidersForProject({ projectContextRoot: "/project-a" }, {
     managed: new Map(), keyFields: key => ({ sessionId: key.slice("provider:".length) }),
-    helperThreads: { records: () => [] }, sessionKeyPrefix: "codex:project-a:"
+    sessionKeyPrefix: "codex:project-a:"
   }).then(() => order.push("closed")));
   assert.deepEqual(order, ["stopped work released", "stopped work saved", "closed"]);
   assert.equal(f.runtime.running, false, "the close left the project's Codex running");

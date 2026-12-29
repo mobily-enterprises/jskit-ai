@@ -37,7 +37,6 @@ function fixture() {
   const selection = createCodexProviderSelection({
     providerSessions,
     turnState: () => ({ active: false }),
-    helperLifecycle: null,
     helperOwnershipError: null,
     modelCatalogCacheMs: 1,
     errorPrefix: ""

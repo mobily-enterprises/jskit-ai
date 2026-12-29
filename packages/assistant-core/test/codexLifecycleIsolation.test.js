@@ -1,109 +1,27 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
 import test from "node:test";
 import { createCodexConversationCommands } from "../src/server/conversation/codexConversations.js";
-import { createCodexHelperThreadLifecycle } from "../src/server/conversation/codexHelperThreads.js";
-import { createCodexHelperThreadLedgerOwner } from "../src/server/conversation/codexHelperThreadLedger.js";
 import { createCodexRuntimeLifecycle } from "../src/server/conversation/codexRuntimeLifecycle.js";
 import { createCodexSessionCleanup } from "../src/server/conversation/codexSessionCleanup.js";
 import { createCodexSessionReconciliation } from "../src/server/conversation/codexSessionReconciliation.js";
 import { codexAppServerTurnState } from "../src/server/conversation/codexTurnState.js";
-import {
-  CODEX_HELPER_THREAD_LEDGER_SCHEMA_VERSION,
-  CODEX_HELPER_THREAD_LIFECYCLES,
-  createCodexHelperThreadLedger,
-  defineCodexHelperThreadRecord,
-  helperProfile
-} from "./fixtures/codexHelperThreadLedger.js";
 
-// Saved Helper records are legacy native ownership: a record whose session's
-// account was removed, or a project ledger that cannot be read, must not keep
-// a closing session or project running, and close never reopens to stop.
-
-// Restoration retires a record whose `runtimeDir` is gone.
-function savedHelperRecord(root, { runtimeDir = path.join(root, "codex-runtime"), ...overrides } = {}) {
-  const now = new Date().toISOString();
-  return defineCodexHelperThreadRecord({
-    createdAt: now,
-    executionProfile: helperProfile(),
-    identity: {
-      providerId: "codex",
-      providerKeyFingerprint: `sha256:${"c".repeat(64)}`,
-      runtime: {
-        accountIdentitySignature: `sha256:${"a".repeat(64)}`,
-        authStateSignature: `v1:${"b".repeat(24)}`,
-        endpoint: `unix://${path.join(root, "codex.sock")}`,
-        executionMode: "interactive",
-        executionContextHash: "c".repeat(12),
-        provider: "codex_app_server",
-        runtimeDir,
-        runtimesHash: "d".repeat(12),
-        terminalEnvHash: "e".repeat(12),
-        toolHomeSource: "",
-        transport: "unix"
-      },
-      server: { userAgent: "jskit/0.2.2 (lifecycle unit test)" },
-      transportId: "codex_app_server"
-    },
-    lifecycle: CODEX_HELPER_THREAD_LIFECYCLES.READY,
-    ownershipId: "ownership-1",
-    projectContextRoot: path.join(root, "authority"),
-    projectRuntimeRoot: root,
-    revision: 1,
-    schemaVersion: CODEX_HELPER_THREAD_LEDGER_SCHEMA_VERSION,
-    sessionId: "session-1",
-    threadId: "thread-1",
-    turnId: "",
-    updatedAt: now,
-    workdir: path.join(root, "sessions", "active", "session-1", "source"),
-    ...overrides
-  });
-}
-
-async function withProjectLedger(t) {
-  const root = await mkdtemp(path.join(os.tmpdir(), "jskit-codex-lifecycle-"));
-  t.after(() => rm(root, { force: true, recursive: true }));
-  const helperLifecycle = createCodexHelperThreadLifecycle({
-    providerOwner: { providers: new Map() },
-    ledgerOwner: createCodexHelperThreadLedgerOwner({
-      executionProfile: (value) => structuredClone(value),
-      errorPrefix: "vibe64_codex_helper_"
-    }),
-    applicationName: "Vibe64",
-    errorPrefix: "vibe64_"
-  });
-  return { root, helperLifecycle, ledger: createCodexHelperThreadLedger({ projectRuntimeRoot: root }) };
-}
-
-// Record B's account was removed: its provider cannot be prepared again.
-function removedAccountRestoration(root, events, { sessionId } = {}) {
+// A resolved helper profile as a host passes it to a scoped turn.
+function helperProfile() {
   return {
-    projectRuntimeRoot: root,
-    context: {
-      sessionId,
-      async prepareRecord(record, ledger) {
-        events.push(`prepare:${record.threadId}`);
-        return {
-          ledger,
-          retiring: true,
-          async prepareProvider() {
-            throw Object.assign(new Error("Connect Codex - Work in AI Accounts first."), { code: "vibe64_codex_helper_ownership_blocked" });
-          }
-        };
-      },
-      async publish({ failed }) {
-        events.push(`publish:${failed.map((failure) => failure.threadId).join(",")}`);
-      }
-    }
+    limits: { maxInputCharacters: 100_000, maxOutputCharacters: 32_000, timeoutMs: 180_000 },
+    model: "gpt-5.6-luna",
+    policy: { environmentAccess: false, networkAccess: false, repositoryWrite: false, tools: "none" },
+    profileId: "helper",
+    providerId: "codex",
+    request: { allowProviderModelFallback: false, reasoning: true, summary: false },
+    revision: "codex-helper-luna-low-v2",
+    thinking: "low",
+    workloadId: "source_explanation"
   };
 }
 
-test("closing a Codex session stops its live work even when a saved Helper record cannot be restored", async (t) => {
-  const { root, helperLifecycle, ledger } = await withProjectLedger(t);
-  await mkdir(path.join(root, "codex-runtime"), { recursive: true });
-  await ledger.write(savedHelperRecord(root));
+test("closing a Codex session stops its live work before releasing its provider", async () => {
   const events = [];
   const cleanup = createCodexSessionCleanup({
     namespace: (id) => `codex:${id}`,
@@ -113,7 +31,6 @@ test("closing a Codex session stops its live work even when a saved Helper recor
       async releaseSession(sessionKey) { events.push(`release:${sessionKey}`); return { exitFailure: null }; }
     } },
     sessionClosures: new Map(),
-    helperLifecycle,
     journal: { clearSessionRecoveryTimers() {} },
     conversations: {
       codexAppServerConversations: new Map(),
@@ -126,8 +43,6 @@ test("closing a Codex session stops its live work even when a saved Helper recor
     sessionKey: "codex:session-1",
     async read() {
       return {
-        helpers: removedAccountRestoration(root, events, { sessionId: "session-1" }),
-        projectRuntimeRoot: root,
         session: {},
         async complete(exitFailure) { events.push(`complete:${exitFailure}`); }
       };
@@ -135,21 +50,12 @@ test("closing a Codex session stops its live work even when a saved Helper recor
   });
   assert.deepEqual(events, [
     "conversations:session-1",
-    "prepare:thread-1",
-    "publish:thread-1",
     "release:codex:session-1",
     "complete:null"
   ]);
-  assert.equal((await ledger.readAll()).records.length, 1, "the unrestorable record stays for a later connection");
 });
 
-test("closing a Codex project stops providers past an unrestorable record and reports it by identity", async (t) => {
-  const { root, helperLifecycle, ledger } = await withProjectLedger(t);
-  await mkdir(path.join(root, "codex-runtime"), { recursive: true });
-  await ledger.write(savedHelperRecord(root));
-  await ledger.write(savedHelperRecord(root, { ownershipId: "ownership-2", sessionId: "session-2", threadId: "thread-2",
-    runtimeDir: path.join(root, "removed-runtime"),
-    workdir: path.join(root, "sessions", "active", "session-2", "source") }));
+test("closing a Codex project stops its sessions' live work, then its providers", async () => {
   const events = [];
   const cleanup = createCodexSessionCleanup({
     namespace: (id) => `codex:${id}`,
@@ -161,7 +67,6 @@ test("closing a Codex project stops providers past an unrestorable record and re
       }
     } },
     sessionClosures: new Map(),
-    helperLifecycle,
     journal: { clearSessionRecoveryTimers() {} },
     conversations: {
       codexAppServerConversations: new Map([["codex:session-1", new Map()]]),
@@ -170,60 +75,10 @@ test("closing a Codex project stops providers past an unrestorable record and re
     debugLog() {},
     debugError: (error) => error?.message
   });
-  const result = await cleanup.closeProject({ projectContextRoot: "/project" }, {
-    helpers: Promise.resolve(removedAccountRestoration(root, events))
-  });
-  assert.deepEqual(events.filter((event) => !event.startsWith("prepare:")),
-    ["conversations:session-1", "publish:thread-1", "stop:/project"]);
-  assert.deepEqual(events.filter((event) => event.startsWith("prepare:")).sort(), ["prepare:thread-1", "prepare:thread-2"]);
-  assert.equal(result.ok, true, "the stop itself succeeded");
-  assert.deepEqual(result.helperRestore.failed.map(({ sessionId, threadId }) => ({ sessionId, threadId })),
-    [{ sessionId: "session-1", threadId: "thread-1" }]);
-  assert.deepEqual((await ledger.readAll()).records.map((record) => record.threadId), ["thread-1"],
-    "the record whose runtime is gone is retired; the other stays for a later connection");
-});
-
-test("Helper restoration reports an unreadable ledger and a refused notice instead of rejecting", async (t) => {
-  const { root, helperLifecycle, ledger } = await withProjectLedger(t);
-  await writeFile(ledger.root, "not a directory");
-  const unreadable = await helperLifecycle.restoreThreads(root, {
-    async prepareRecord() { assert.fail("an unreadable ledger lists no record"); },
-    async publish() {}
-  });
-  assert.equal(unreadable.ok, false);
-  assert.equal(unreadable.failed.length, 1);
-  assert.equal(unreadable.failed[0].projectRuntimeRoot, root);
-  await rm(ledger.root, { force: true });
-
-  await mkdir(path.join(root, "codex-runtime"), { recursive: true });
-  await ledger.write(savedHelperRecord(root, { runtimeDir: path.join(root, "removed-runtime") }));
-  const refused = await helperLifecycle.restoreThreads(root, {
-    async prepareRecord(record, recordLedger) { return { ledger: recordLedger, retiring: true }; },
-    async publish() {
-      throw Object.assign(new Error("Vibe64 session is already archived: session-1"), { code: "vibe64_session_archived" });
-    }
-  });
-  assert.equal(refused.ok, false);
-  assert.deepEqual(refused.retiredThreadIds, ["thread-1"], "restoration finished before the notice was refused");
-  assert.deepEqual(refused.failed.map((failure) => failure.code), ["vibe64_session_archived"]);
-  assert.throws(() => helperLifecycle.assertRestored(refused), /already archived/u);
-});
-
-test("an assertion over failed restoration names the failing session, thread and cause", async (t) => {
-  const { helperLifecycle } = await withProjectLedger(t);
-  assert.throws(() => helperLifecycle.assertRestored({
-    ok: false,
-    projectRuntimeRoot: "/runtime",
-    failed: [
-      { code: "vibe64_codex_helper_ownership_blocked", error: "Connect Codex - Work in AI Accounts first.", sessionId: "session-1", threadId: "thread-1" },
-      { code: "vibe64_codex_helper_ledger_malformed", error: "Record exceeds 65536 bytes.", sessionId: "", threadId: "" }
-    ]
-  }), (error) => {
-    assert.match(error.message, /session session-1, thread thread-1: Connect Codex - Work in AI Accounts first\./u);
-    assert.match(error.message, /1 more/u);
-    assert.equal(error.details.failed.length, 2);
-    return true;
-  });
+  const result = await cleanup.closeProject({ projectContextRoot: "/project" }, {});
+  assert.deepEqual(events, ["conversations:session-1", "stop:/project"]);
+  assert.equal(result.ok, true);
+  assert.equal(result.stopped, 1);
 });
 
 function conversationCommands({ context = async () => ({ result: { ok: false, code: "vibe64_session_closing", error: "The session is closing." } }),
@@ -244,7 +99,6 @@ function conversationCommands({ context = async () => ({ result: { ok: false, co
       isolation: { assertCompatibility() {} }
     },
     errorPrefix: "vibe64_",
-    helperLifecycle: { inspectControl: () => undefined },
     namespace: (sessionId) => `codex:${String(sessionId || "").trim()}`,
     providerSessions,
     ensureSessionProvider,
@@ -377,7 +231,7 @@ test("deleting an expired ephemeral helper receipt starts no Codex app-server an
     "only this session's unshared retained runtime is stopped, under its own runtime lock, and nothing is started");
 });
 
-test("an account-change invalidation stops runtimes without reopening saved Helper threads", async () => {
+test("an account-change invalidation stops runtimes", async () => {
   const calls = [];
   const lifecycle = createCodexRuntimeLifecycle({
     pendingWork: {},
@@ -387,26 +241,17 @@ test("an account-change invalidation stops runtimes without reopening saved Help
       beginShutdown() {},
       async invalidateRuntimes(input) { calls.push(`invalidate:${input.reason}`); return { failed: [], providerCount: 1, results: [], stopped: 1 }; }
     } },
-    helperLifecycle: {
-      async restoreThreads() { calls.push("restore"); return { ok: false, failed: [{ error: "stale" }] }; },
-      assertRestored() { throw new Error("a stale saved record aborted the invalidation"); }
-    },
     captureContext: () => null,
     runInContext: (_context, operation) => operation(),
     debugLog() {},
     debugError: (error) => error?.message
   });
-  const result = await lifecycle.invalidateRuntimes({ reason: "account-change" }, {
-    enabled: true,
-    get helpers() { calls.push("helpers"); return Promise.resolve({ projectRuntimeRoot: "/runtime", context: {} }); }
-  });
+  const result = await lifecycle.invalidateRuntimes({ reason: "account-change" }, { enabled: true });
   assert.equal(result.stopped, 1);
   assert.deepEqual(calls, ["invalidate:account-change"]);
 });
 
-test("reconciliation keeps every session and prune retires past one failed provider", async (t) => {
-  const { root, helperLifecycle, ledger } = await withProjectLedger(t);
-  await ledger.write(savedHelperRecord(root, { runtimeDir: path.join(root, "removed-runtime") }));
+test("reconciliation keeps every session and prune retires past one failed provider", async () => {
   const retired = [];
   const managed = new Map([
     ["provider-a", { sessionId: "stale-a", projectContext: { targetRoot: "/project" } }],
@@ -420,7 +265,6 @@ test("reconciliation keeps every session and prune retires past one failed provi
     },
     recoverSessionObservationLoss: async () => null,
     providerSessions: { assertOpen() {}, managed, owner: { providers: new Map() } },
-    helperLifecycle,
     lifecycle: {
       nextReconcileGeneration: () => ++generation,
       get reconcileGeneration() { return generation; },
@@ -430,7 +274,7 @@ test("reconciliation keeps every session and prune retires past one failed provi
         if (providerKey === "provider-a") throw Object.assign(new Error("Codex did not confirm deletion."), { retryable: true });
       }
     },
-    createRuntime: async () => ({ projectContextRoot: "/project", stateRoot: root, async getSession(id) { return { sessionId: id }; } }),
+    createRuntime: async () => ({ projectContextRoot: "/project" }),
     namespace: (id) => `codex:${id}`,
     turnState: () => ({ status: "idle" }),
     sessionIdRequiredError: "A session is required.",
@@ -441,26 +285,16 @@ test("reconciliation keeps every session and prune retires past one failed provi
     enabled: true,
     runtimeBusyCode: "vibe64_codex_runtime_busy",
     failureMessage: "Codex reconciliation failed.",
-    helperRestoration: () => ({ projectRuntimeRoot: root, context: {
-      async prepareRecord(record, recordLedger) { return { ledger: recordLedger, retiring: true }; },
-      async publish() {
-        throw Object.assign(new Error("Vibe64 session is read-only while its renewal is in progress: renewing"),
-          { code: "vibe64_session_renewal_quiesced" });
-      }
-    } }),
-    helperInventory: () => assert.fail("inventory requires a fully restored ledger"),
     async session(sessionId) { return { context: { session: { sessionId } }, thread: {} }; }
   });
   assert.deepEqual(result.results.map((entry) => entry.sessionId), ["good-a", "good-b"]);
   assert.deepEqual(retired, ["provider-a", "provider-b"]);
-  assert.deepEqual(result.failed.map((failure) => failure.code || failure.providerKey), [
-    "vibe64_session_renewal_quiesced", "provider-a"
-  ]);
+  assert.deepEqual(result.failed.map((failure) => failure.providerKey), ["provider-a"]);
   assert.equal(result.ok, false);
 });
 
 // A reconciliation over one project's managed providers, whose stale ones it retires.
-function projectReconciliation(helperLifecycle, root, { managed = new Map(), reconcileThread, retired = [] } = {}) {
+function projectReconciliation({ managed = new Map(), reconcileThread, retired = [] } = {}) {
   let generation = 0;
   return createCodexSessionReconciliation({
     readiness: {
@@ -469,14 +303,13 @@ function projectReconciliation(helperLifecycle, root, { managed = new Map(), rec
     },
     recoverSessionObservationLoss: async () => null,
     providerSessions: { assertOpen() {}, managed, owner: { providers: new Map() } },
-    helperLifecycle,
     lifecycle: {
       nextReconcileGeneration: () => ++generation,
       get reconcileGeneration() { return generation; },
       reconcileTasks: new Set(),
       async retireProvider(providerKey) { retired.push(providerKey); }
     },
-    createRuntime: async () => ({ projectContextRoot: "/project", stateRoot: root, async getSession(id) { return { sessionId: id }; } }),
+    createRuntime: async () => ({ projectContextRoot: "/project" }),
     namespace: (id) => `codex:${id}`,
     turnState: codexAppServerTurnState,
     sessionIdRequiredError: "A session is required.",
@@ -485,54 +318,47 @@ function projectReconciliation(helperLifecycle, root, { managed = new Map(), rec
   });
 }
 
-const reconcilePreparation = (root, session) => ({
+const reconcilePreparation = (session) => ({
   enabled: true,
   runtimeBusyCode: "vibe64_codex_runtime_busy",
   failureMessage: "Codex reconciliation failed.",
-  // The project's helper ledger is empty: restoration only publishes that nothing was restored.
-  helperRestoration: () => ({ projectRuntimeRoot: root, context: { async publish() {} } }),
-  // The session's helper runtime was never started: it owns no helper threads.
-  helperInventory: ({ session: { sessionId } }) => ({ sessionId, projectRuntimeRoot: root,
-    prepareProvider: async () => ({ providerKey: `helper:${sessionId}`, providerOptions: { runtimeDir: path.join(root, "absent-runtime") } }) }),
   session
 });
 
 const codexRun = (run) => ({ agentRuns: [{ id: "codex_app_server", providerThreadId: "thread-1", providerTurnId: "turn-1", ...run }] });
 
-test("reconciling a session whose Codex observation was lost reports whether its turn's stop was proved", async (t) => {
-  const { root, helperLifecycle } = await withProjectLedger(t);
+test("reconciling a session whose Codex observation was lost reports whether its turn's stop was proved", async () => {
   for (const [recoveredState, status] of [["active", "stopUnverified"], ["interrupted", "stopped"]]) {
     const recovered = codexRun({ state: recoveredState, providerStatus: recoveredState === "active" ? "observation_lost" : "interrupted" });
-    const reconciliation = projectReconciliation(helperLifecycle, root, {
+    const reconciliation = projectReconciliation({
       reconcileThread: async () => assert.fail("A lost observation is recovered, not reconciled as a ready thread") });
     const recoveries = [];
-    const result = await reconciliation.reconcileSessions(["session-1"], {}, reconcilePreparation(root, async (sessionId) => ({
+    const result = await reconciliation.reconcileSessions(["session-1"], {}, reconcilePreparation(async () => ({
       context: { session: codexRun({ state: "active", providerStatus: "observation_lost" }) },
       async recover(recover) { recoveries.push(recover); return recovered; },
       stopped: (value, session) => ({ ...value, recoveredRun: session.agentRuns[0].state })
     })));
     assert.equal(recoveries.length, 1, status);
-    assert.deepEqual(result.results.map(({ helperFailure: _failure, helperInventory: _inventory, ...entry }) => entry), [{
+    assert.deepEqual(result.results, [{
       ok: status === "stopped", sessionId: "session-1", status, threadId: "thread-1", recoveredRun: recoveredState }]);
     assert.deepEqual(result.failed, status === "stopped" ? [] : [result.results[0]]);
   }
 });
 
-test("an older reconciliation that ends after a newer one started does not prune the providers the newer one keeps", async (t) => {
-  const { root, helperLifecycle } = await withProjectLedger(t);
+test("an older reconciliation that ends after a newer one started does not prune the providers the newer one keeps", async () => {
   const managed = new Map([["provider-new", { sessionId: "session-new", projectContext: { targetRoot: "/project" } }]]);
   const retired = [];
   const older = Promise.withResolvers();
   const olderReading = Promise.withResolvers();
-  const reconciliation = projectReconciliation(helperLifecycle, root, { managed, retired,
+  const reconciliation = projectReconciliation({ managed, retired,
     async reconcileThread(sessionId) {
       if (sessionId === "session-old") { olderReading.resolve(); await older.promise; }
       return { ok: true, sessionId, status: "reconciled", providerKey: sessionId === "session-new" ? "provider-new" : "" };
     } });
   const session = async () => ({ context: { session: codexRun({ state: "completed", providerStatus: "completed" }) }, thread: {} });
-  const first = reconciliation.reconcileSessions(["session-old"], {}, reconcilePreparation(root, session));
+  const first = reconciliation.reconcileSessions(["session-old"], {}, reconcilePreparation(session));
   await olderReading.promise;
-  const second = await reconciliation.reconcileSessions(["session-new"], {}, reconcilePreparation(root, session));
+  const second = await reconciliation.reconcileSessions(["session-new"], {}, reconcilePreparation(session));
   assert.equal(second.ok, true);
   assert.deepEqual(retired, [], "The newer reconciliation keeps its own provider");
   older.resolve();
@@ -540,6 +366,6 @@ test("an older reconciliation that ends after a newer one started does not prune
   assert.equal(stale.ok, true);
   assert.deepEqual(retired, [], "The older reconciliation, which never saw provider-new, prunes nothing");
   // The newest reconciliation alone prunes: one that keeps nothing retires the stale provider.
-  await reconciliation.reconcileSessions(["session-old"], {}, reconcilePreparation(root, session));
+  await reconciliation.reconcileSessions(["session-old"], {}, reconcilePreparation(session));
   assert.deepEqual(retired, ["provider-new"]);
 });

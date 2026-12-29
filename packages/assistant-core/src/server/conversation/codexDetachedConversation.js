@@ -1,6 +1,5 @@
 import { codexAppServerTurnStatusIsSuccessfulComplete, codexAppServerTurnStatusIsProviderFailure } from "./codexTurnState.js";
 import { CODEX_APP_SERVER_DETACHED_TURN_TIMEOUT_MS, createCodexAppServerDetachedTurnWatcher } from "./codexDetachedTurn.js";
-import { assertCodexAppServerHelperAccountIdentity } from "./codexHelperExecution.js";
 import { prepareCodexAppServerConversationThread } from "./codexConversationTurns.js";
 import { codexAppServerDeliveredTurn, sendCodexAppServerPrompt } from "./codexProviderTurns.js";
 import { normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
@@ -101,16 +100,12 @@ export async function runDetachedCodexAppServerTurn({
  * @param {object} dependencies.conversationPreparation The application's conversation preparation.
  * @param {import("./codexConversations.js").CodexConversationResult} dependencies.codexAppServerConversationResult
  * @param {import("./codexConversations.js").CodexConversationContextReader} dependencies.codexAppServerConversationContext
- * @param {import("./codexHelperThreads.js").CodexHelperThreadLifecycle} dependencies.helperLifecycle
- * @param {string} dependencies.helperOwnershipError
  * @param {string} dependencies.errorPrefix
  */
 export function createCodexDetachedConversation({
   conversationPreparation,
   codexAppServerConversationResult,
   codexAppServerConversationContext,
-  helperLifecycle,
-  helperOwnershipError,
   errorPrefix
 }) {
   async function runDetachedCodexAppServerConversation(sessionId, input = {}, options = {}) {
@@ -133,75 +128,35 @@ export function createCodexDetachedConversation({
         const prompt = preparation.prompt;
         const context = await codexAppServerConversationContext(sessionId, input, options);
         if (context.ok === false) return context;
-        const { provider, runtime, workdir } = context;
-        const executionProfile = input.executionProfile && typeof input.executionProfile === "object" &&
-          !Array.isArray(input.executionProfile) ? input.executionProfile : null;
-        const helperTurn = Boolean(executionProfile);
+        const { provider } = context;
         const emitDetachedEvent = options.onEvent || ignoreDetachedConversationEvent;
-        const onRetired = ({ threadId }) => emitDetachedEvent({ threadId, type: "thread-retired" });
-        if (helperTurn) {
-          await assertCodexAppServerHelperAccountIdentity(provider, input.expectedAccountIdentitySignature, helperOwnershipError);
-        }
         const execution = preparation.execution(context);
-        const threadSettings = helperTurn ? null : await prepareCodexAppServerConversationThread(
+        const threadSettings = await prepareCodexAppServerConversationThread(
           provider, execution.threadPreparation, conversationPreparation.isolation
         );
         const requestedThreadId = normalizeText(input.threadId || input.codexSessionId);
-        let helper = null;
-        let thread;
-        if (helperTurn) {
-          const scope = { executionProfile, onRetired, projectRuntimeRoot: normalizeText(runtime?.stateRoot),
-            projectContextRoot: normalizeText(runtime?.projectContextRoot), provider, sessionId, requestedThreadId, workdir,
-            ...(requestedThreadId ? { record: helperLifecycle.threadForOperation({ executionProfile,
-              projectRuntimeRoot: normalizeText(runtime?.stateRoot), provider, sessionId,
-              threadId: requestedThreadId, workdir }) } : {}) };
-          helper = await helperLifecycle.prepareDetached(scope, execution.helperPreparation);
-          thread = helper.thread;
-        } else {
-          thread = await acquireCodexAppServerDetachedThread(provider, requestedThreadId, threadSettings, input);
-        }
+        const thread = await acquireCodexAppServerDetachedThread(provider, requestedThreadId, threadSettings, input);
         const threadId = codexAppServerDetachedThreadId(thread, requestedThreadId);
         emitDetachedEvent({ threadId, type: "thread" });
         const requestedTimeoutMs = Number(input.timeoutMs || 0);
-        const profileTimeoutMs = Number(executionProfile?.limits?.timeoutMs || 0);
         let turnId = "";
         const result = await runDetachedCodexAppServerTurn({
           provider, threadId, onEvent: emitDetachedEvent,
-          timeoutMs: helperTurn
-            ? Math.min(requestedTimeoutMs > 0 ? requestedTimeoutMs : profileTimeoutMs, profileTimeoutMs)
-            : requestedTimeoutMs > 0 ? requestedTimeoutMs : CODEX_APP_SERVER_DETACHED_TURN_TIMEOUT_MS,
-          async onFailure(error, status) {
-            await helper?.discard();
-            return execution.failure(error, status);
-          }
+          timeoutMs: requestedTimeoutMs > 0 ? requestedTimeoutMs : CODEX_APP_SERVER_DETACHED_TURN_TIMEOUT_MS,
+          onFailure: (error, status) => execution.failure(error, status)
         }, async failDispatch => {
           let dispatched;
-          if (helperTurn) {
-            dispatched = await helper.dispatch(threadId, failDispatch);
-          } else {
-            try {
-              dispatched = await dispatchCodexAppServerDetachedTurn({ provider, prompt, threadId }, execution.authorized);
-            } catch (error) {
-              await failDispatch(error);
-            }
+          try {
+            dispatched = await dispatchCodexAppServerDetachedTurn({ provider, prompt, threadId }, execution.authorized);
+          } catch (error) {
+            await failDispatch(error);
           }
           turnId = dispatched.turnId;
           return dispatched;
         });
-        if (helperTurn) {
-          try {
-            await assertCodexAppServerHelperAccountIdentity(provider, input.expectedAccountIdentitySignature, helperOwnershipError);
-            execution.validateOutput(result.text);
-          } catch (error) {
-            await helper.discard();
-            throw error;
-          }
-          await helper.complete();
-        }
         emitDetachedEvent({ status: result.status || "completed", text: result.text,
           threadId, turnId: result.turnId || turnId, type: "completed" });
-        return { ok: true, text: result.text, threadId, turnId: result.turnId || turnId,
-          ...(helperTurn ? { inputCharacters: prompt.length, outputCharacters: result.text.length, usage: result.usage || null } : {}) };
+        return { ok: true, text: result.text, threadId, turnId: result.turnId || turnId };
       });
     } finally {
       admission.release();

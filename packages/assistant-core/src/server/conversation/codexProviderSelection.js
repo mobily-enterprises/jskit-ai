@@ -11,7 +11,6 @@ import { normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
  * @param {object} dependencies
  * @param {import("./codexProviderOwner.js").CodexProviderSessions} dependencies.providerSessions
  * @param {(session: object) => object} dependencies.turnState
- * @param {import("./codexRuntimeLifecycle.js").CodexHelperThreadLifecycle | null} dependencies.helperLifecycle
  * @param {ReturnType<typeof import("./codexHelperExecution.js").createCodexHelperOwnershipError>} dependencies.helperOwnershipError
  * @param {number} [dependencies.modelCatalogCacheMs]
  * @param {string} [dependencies.errorPrefix]
@@ -19,7 +18,6 @@ import { normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
 export function createCodexProviderSelection({
   providerSessions,
   turnState,
-  helperLifecycle,
   helperOwnershipError,
   modelCatalogCacheMs,
   errorPrefix
@@ -196,21 +194,11 @@ export function createCodexProviderSelection({
 
 
   async function readExecutionProfileModelCatalog(sessionId, preparation) {
-    if (!preparation.assistantScope) {
-      const restoration = await preparation.helperRestoration;
-      helperLifecycle.assertRestored(await helperLifecycle.restoreThreads(
-        restoration.projectRuntimeRoot, restoration.context
-      ));
-    }
     const provider = preparation.provider || await ensureSessionProvider(sessionId, await preparation.providerOptions);
     return readCodexAppServerModelCatalog(provider, { signal: preparation.signal });
   }
 
   async function readProviderAccountIdentity(sessionId, preparation) {
-    const restoration = await preparation.helperRestoration;
-    helperLifecycle.assertRestored(await helperLifecycle.restoreThreads(
-      restoration.projectRuntimeRoot, restoration.context
-    ));
     const providerOptions = await preparation.providerOptions;
     const context = sessionConnection(sessionId, providerOptions);
     const provider = await providerSessions.owner.withLifecycle(

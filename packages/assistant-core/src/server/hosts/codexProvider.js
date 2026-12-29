@@ -1,7 +1,6 @@
 export {
   CODEX_APP_SERVER_INVALID_REQUEST_CODE,
   codexAppServerRequestIsInvalid,
-  deleteCodexAppServerHelperThread,
   deleteCodexAppServerThread,
   ensureCodexAppServerThread,
   inspectCodexAppServerMessageAdmission,

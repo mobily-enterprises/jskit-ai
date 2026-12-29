@@ -174,66 +174,6 @@ export async function deleteCodexAppServerThread({ provider, threadId } = {}) {
   return result;
 }
 
-function codexHelperDeletionSupport(provider) {
-  // readable-check: allow method-probe - input validation: an application's provider may lack interruption or deletion, and helper deletion then reports which one instead of failing inside the native call
-  return { interrupts: typeof provider.interruptTurn === "function", deletes: typeof provider.deleteThread === "function" };
-}
-
-// The caller persists cleanup ownership before this operation and removes that
-// receipt only after success. Native failure details remain local to that owner.
-export async function deleteCodexAppServerHelperThread({ provider, threadId, turnId = "" } = {}) {
-  const support = codexHelperDeletionSupport(provider);
-  let interruptError = null;
-  if (turnId) {
-    if (support.interrupts) {
-      try {
-        await provider.interruptTurn(threadId, turnId);
-      } catch (error) {
-        interruptError = error;
-      }
-    } else {
-      interruptError = new Error("Codex provider cannot interrupt an active helper turn.");
-    }
-  }
-  if (!support.deletes) {
-    return { ok: false, error: new Error("Codex provider cannot delete a helper thread."), interruptError };
-  }
-  try {
-    const result = await deleteCodexAppServerThread({ provider, threadId });
-    return {
-      deleted: true,
-      interrupted: Boolean(turnId) && !interruptError,
-      ok: true,
-      result,
-      status: "deleted",
-      threadId,
-      turnId,
-      interruptError
-    };
-  } catch (error) {
-    let absent = false;
-    if (codexAppServerRequestIsInvalid(error, "thread/delete")) {
-      try {
-        absent = !await codexAppServerThreadHasReadableHistory(provider, threadId);
-      } catch {
-        absent = false;
-      }
-    }
-    if (absent) {
-      return {
-        deleted: false,
-        interrupted: Boolean(turnId) && !interruptError,
-        ok: true,
-        status: "notFound",
-        threadId,
-        turnId,
-        interruptError
-      };
-    }
-    return { ok: false, error, interruptError };
-  }
-}
-
 export function codexApplicationToolConfiguration(tools) {
   const dynamicTools = (tools?.schemas || []).map(({ function: tool }) => ({
     type: "function", name: tool.name, description: tool.description, inputSchema: tool.parameters

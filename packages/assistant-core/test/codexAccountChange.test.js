@@ -198,7 +198,6 @@ test("a stale Codex runtime is retired after its turn completes and its paused g
         }
       }
     },
-    helperLifecycle: {},
     captureContext: () => null,
     runInContext: (context, operation) => { calls.push(`context:${context}`); return operation(); },
     continueGoalAfterAccountChange: async (sessionId, { threadId }) => calls.push(`continue:${sessionId}:${threadId}`),
@@ -274,7 +273,6 @@ test("a stale Codex provider serves its running turn and not the session's next 
       context: (sessionId, providerOptions) => ({ sessionId, providerOptions, providerKey: "old-key" })
     },
     turnState: () => ({ active, threadId: "thread-1" }),
-    helperLifecycle: null,
     helperOwnershipError: null,
     modelCatalogCacheMs: 1,
     errorPrefix: ""
