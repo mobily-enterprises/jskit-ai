@@ -78,7 +78,8 @@ import { failure, stateErrorFields } from "./conversationRefusals.js";
  * @property {any} [replacement]
  * @property {any} [nativeTurn]
  * @property {unknown} [nativeResult]
- * @property {string} [lastEngine]
+ * @property {string} [lastEngine] A runtime-owned state's engine that delivered the last turn.
+ * @property {object | null} [changeover] A host-bound state's changeover record, as its host stores it.
  * @property {any[]} [predecessors]
  * @property {any} [continuity]
  * @property {any[]} [continuityAttachments]
@@ -341,7 +342,9 @@ function createConversationEntries({ storage, transcript, streams, providers, ev
   /**
    * The saved state of a conversation. A bound native conversation keeps its original run,
    * identity and delivery files, so its state is a read projection, never a runtime-v3 record or a
-   * backfill; reading it brings the entry's segment up to date with the host's native thread.
+   * backfill; reading it brings the entry's segment up to date with the host's native thread. Its
+   * `changeover` is the host's changeover record as its state facility read it, for the changeover
+   * record accessors, which read a runtime-owned state through `runtimeChangeoverRecord`.
    * @param {ConversationEntry} entry
    * @param {object} [context]
    * @returns {Promise<ConversationState>}
@@ -362,7 +365,7 @@ function createConversationEntries({ storage, transcript, streams, providers, ev
       binding: { ...conversationNativeBinding(entry.engine, value.threadId),
         ...(entry.engine === "codex" ? { codexAppServerRun: value.run } : {}) },
       nativeTurn: value.turn, nativeResult: value.nativeResult,
-      lastEngine: value.delivery?.lastEngine ?? entry.engine,
+      changeover: value.delivery ?? null,
       replacement: ["preparing", "ready"].includes(value.delivery?.replacement?.status) ? value.delivery.replacement : null,
       request: pending && { ...pending, text: pending.displayMessage, attachments: pending.displayAttachments || [] } };
   }
