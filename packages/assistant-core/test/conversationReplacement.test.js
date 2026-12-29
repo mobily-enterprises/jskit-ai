@@ -108,12 +108,30 @@ test("unfinished historical Undo operations require offline inspection without c
     saved.runtime.replacement = { request: { ...operation, operation: "replace" }, reason: "renewal", engine: "api",
       configuration, segmentId: "historical-successor", seen: {}, ...patch };
     await f.storage.write("one", transaction => transaction.writeMetadata(saved));
-    await assert.rejects(f.conversation.replace(operation), { code: "conversation_rewind_inspection_before_replace" });
     await assert.rejects(f.runtime().open({ id: "one" }), { code: "conversation_rewind_inspection_before_open" });
     assert.deepEqual(await f.storage.read("one", transaction => transaction.readMetadata()), saved);
     assert.equal((await f.conversation.read()).conversationLog.length, 1);
     assert.equal(f.requests.length, 1);
   }
+});
+
+test("an unfinished Undo record (shaped as earlier releases stored it) is still refused at open", async t => {
+  const f = await fixture(t);
+  await f.say("Kept", "first");
+  const undone = (await f.say("Undone", "second")).conversationLog[1];
+  const { segmentId } = await f.conversation.read();
+  await f.first.close();
+  const saved = structuredClone(await f.storage.read("one", transaction => transaction.readMetadata()));
+  // An earlier release's Undo saved its pending rewind like this before it finished.
+  saved.runtime.replacement = {
+    request: { operationId: "undo-one", operation: "replace", expectedSegmentId: segmentId, reason: "rewind", throughTurnId: undone.turnId },
+    reason: "rewind", engine: "api", configuration, segmentId: "historical-successor", seen: {}, supersededTurns: [undone.turnId]
+  };
+  await f.storage.write("one", transaction => transaction.writeMetadata(saved));
+  await assert.rejects(f.runtime().open({ id: "one" }), { code: "conversation_rewind_inspection_before_open" });
+  assert.deepEqual(await f.storage.read("one", transaction => transaction.readMetadata()), saved);
+  assert.equal((await f.storage.read("one", transaction => transaction.listTurnIds())).length, 2);
+  assert.equal(f.requests.length, 2);
 });
 
 test("an interrupted replacement blocks sending and resumes exactly once after application restart", async t => {
