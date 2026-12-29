@@ -4448,8 +4448,14 @@ test("an abandoned prompt claim whose delivery records its provider turn before 
   assert.equal(f.run.providerTurnId, f.turnId);
 });
 
-// Its shutdown drain, provider release, session and project close and reconciliation all read the helper lifecycle.
-test("a run owner with provider sessions requires its helper thread ledger, and names it", () => {
-  assert.throws(() => createCodexAppServerRunOwner({ providerSessions: { owner: { providers: new Map() } } }),
-    error => error instanceof TypeError && /helperThreads/u.test(error.message) && /createCodexHelperThreadLedgerOwner/u.test(error.message));
+// Codex helpers run as scoped turns; a consumer still passing the removed helper ledger is told what to change.
+test("a run owner given `helperThreads` is refused, naming the fix", () => {
+  const refusal = error => error instanceof TypeError && /`helperThreads` was removed/u.test(error.message)
+    && /scoped turns/u.test(error.message) && /createCodexHelperThreadLedgerOwner/u.test(error.message)
+    && /CHANGELOG/u.test(error.message);
+  const providerSessions = { owner: { providers: new Map() } };
+  assert.throws(() => createCodexAppServerRunOwner({ helperThreads: { ledgerOwner: {} }, providerSessions }), refusal);
+  assert.throws(() => createCodexAppServerRunOwner({ helperThreads: undefined, providerSessions }), refusal,
+    "The key alone is refused, even with no value");
+  assert.doesNotThrow(() => createCodexAppServerRunOwner({ providerSessions }));
 });
