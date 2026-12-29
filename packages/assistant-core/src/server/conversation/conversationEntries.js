@@ -23,7 +23,6 @@ import { failure, stateErrorFields } from "./conversationRefusals.js";
  * @property {object} [native] Its native facilities: owners, preparation, and `scoped` for a scoped one.
  * @property {object} [transcript]
  * @property {object} [state] Its native delivery and replacement state.
- * @property {object} [selection] Writes its authorized assistant selection.
  * @property {object} [applicationTools] Its opted-in application tools: their storage and context mapper.
  */
 

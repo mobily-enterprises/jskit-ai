@@ -841,11 +841,34 @@ test("a bound OpenCode conversation whose host offers no selection operation ref
   assert.deepEqual(f.dispatched, []);
 });
 
+test("a bound OpenCode replacement accepts only a renewal, without an engine or configuration, and select always refuses", async t => {
+  const written = [];
+  const f = await boundMainFixture(t, "unknown", { selection: { async write(input) { written.push(input); } } });
+  const { segmentId } = await f.conversation.read();
+  const invalid = { statusCode: 400, code: "conversation_replacement_request_invalid",
+    message: "A host-bound conversation's replacement accepts only the renewal reason, without an engine or configuration.",
+    messageCode: "assistant.conversation.hostReplacementRenewalOnly" };
+  const operation = { operationId: "replace", expectedSegmentId: segmentId, briefing: "Continue from the saved history." };
+  for (const patch of [{ reason: "engine-change" }, { reason: "model-change" }, { reason: "engine-change", engine: "codex" },
+    { reason: "renewal", engine: "opencode" }, { reason: "renewal", configuration: { model: "another" } }]) {
+    await assert.rejects(f.conversation.replace({ ...operation, ...patch }), invalid, JSON.stringify(patch));
+  }
+  const selectionRequired = { statusCode: 409, code: "conversation_host_selection_required",
+    message: "This host requires its authorized assistant selection operation.", messageCode: "assistant.conversation.hostSelectionRequired" };
+  await assert.rejects(f.conversation.select({ operationId: "select", expectedSegmentId: segmentId, engine: "opencode",
+    configuration: { model: "another" } }), selectionRequired, "select");
+  await assert.rejects(f.conversation.configure({ model: "another" }), selectionRequired, "configure");
+  assert.deepEqual(written, [], "the host's selection is never written");
+  assert.equal(f.delivery(), undefined, "no delivery state was written");
+  assert.equal((await f.conversation.read()).segmentId, segmentId, "nothing was replaced");
+  assert.deepEqual(f.dispatched, []);
+});
+
 // A host-bound OpenCode Main through the common runtime. The host's prepared
 // inspection projects the native observation to `admission`; the stand-in native
 // owner keeps the shared runtime's prepared-message seam, finds the prompt absent
 // from complete history, and records each dispatch in place of /prompt_async.
-async function boundMainFixture(t, admission) {
+async function boundMainFixture(t, admission, host = {}) {
   const storage = createMemoryConversationStorage();
   const transcript = createConversationTranscript({ storage });
   const threadId = "ses_bound_main";
@@ -878,10 +901,10 @@ async function boundMainFixture(t, admission) {
     state: { read: async () => delivery, write: async value => { delivery = structuredClone(value); } },
     transcript: { history: async () => [], readConversationLog: () => transcript.readConversationLog("main"),
       hasMessage: id => transcript.conversationMessageIdExists("main", id),
-      writeUserMessage: input => transcript.writeConversationUserMessage("main", input) } };
+      writeUserMessage: input => transcript.writeConversationUserMessage("main", input) }, ...host };
   const runtime = createConversationRuntime({ authorize: () => true, host: { conversation: () => binding } });
   t.after(() => runtime.close());
-  return { conversation: await runtime.open({ id: "main", context: { actor: { id: "owner" } } }), dispatched };
+  return { conversation: await runtime.open({ id: "main", context: { actor: { id: "owner" } } }), dispatched, delivery: () => delivery };
 }
 
 test("accepted OpenCode output can be recovered after restart without repeating inference", async t => {

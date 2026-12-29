@@ -199,10 +199,7 @@ function createConversationHandles({ entries, storage, defaultHost, events, read
           }
           if (entry.storageFailure) throw entry.storageFailure;
           if (entry.executionFailure) throw entry.executionFailure;
-          if (entry.conversation) {
-            if (!entry.conversation.selection?.write) throw failure("This host requires its authorized assistant selection operation.", "conversation_host_selection_required", 409, { messageCode: "assistant.conversation.hostSelectionRequired" });
-            return entry.conversation.selection.write({ configuration: patch }, context);
-          }
+          if (entry.conversation) throw failure("This host requires its authorized assistant selection operation.", "conversation_host_selection_required", 409, { messageCode: "assistant.conversation.hostSelectionRequired" });
           return storage.write(id, async transaction => {
             const metadata = await transaction.readMetadata();
             if (metadata.runtime.replacement) throw failure("Finish the pending native replacement before changing settings.", "conversation_replacement_pending_before_settings", 409, { messageCode: "assistant.conversation.replacementPendingBeforeSettings" });
