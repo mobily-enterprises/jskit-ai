@@ -13,6 +13,18 @@ const reaperPath = fileURLToPath(new URL("./localExecutionReaper.js", import.met
 let reaper = null;
 // readable-check: allow no-process-state - per-process: the process groups of every local host in this process
 const heldGroups = new Set();
+// readable-check: allow no-process-state - per-process: this server's boot id, the prefix of every execution id it hands out
+const bootId = randomUUID();
+// readable-check: allow no-process-state - per-process: the execution ids every local host in this process still owns
+const liveIds = new Set();
+const BOOT_PREFIXED_ID = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** Whether an id this host does not hold is proven gone: another boot's group was reaped, and this boot's is finished. */
+function unknownExecutionIsGone(id) {
+  const boot = typeof id === "string" ? id.match(BOOT_PREFIXED_ID)?.[1] : undefined;
+  if (!boot) return false;
+  return boot !== bootId || !liveIds.has(id);
+}
 
 /** Has the reaper end this group should this server end first; the reaper starts with the first group. */
 function holdGroup(pgid) {
@@ -66,18 +78,26 @@ export function createLocalConversationExecution() {
     catch (error) { if (error.code !== "ESRCH") throw error; }
   }
 
+  function forget(id) {
+    executions.delete(id);
+    liveIds.delete(id);
+  }
+
   async function stop(id, { allowMissingRecordScopeRecovery = false } = {}) {
     const entry = executions.get(id);
     if (!entry) {
-      // A native runtime can use its own persisted identity proof. Absence here
-      // is not that proof and never authorizes signalling by this facility.
-      if (allowMissingRecordScopeRecovery) return { ok: false, scopeEmpty: false };
+      // Absence never authorizes signalling by this facility. Another boot's id is gone because
+      // the reaper ended that server's groups; this boot's id is gone once no local host holds it.
+      // An id without a boot prefix, or one another local host still holds, stays unproven.
+      if (allowMissingRecordScopeRecovery) {
+        return unknownExecutionIsGone(id) ? { ok: true, scopeEmpty: true, stopped: false } : { ok: false, scopeEmpty: false };
+      }
       throw new Error("This host does not own the requested execution.");
     }
     if (entry.stopping) return entry.stopping;
     entry.stopping = (async () => {
       try { await entry.started; }
-      catch { await entry.exited; executions.delete(id); return { scopeEmpty: true }; }
+      catch { await entry.exited; forget(id); return { scopeEmpty: true }; }
       if (groupExists(entry.child.pid)) {
         if (entry.child.exitCode !== null || entry.child.signalCode !== null) {
           throw new Error("The native process exited but its process group remains. This host cannot safely reclaim it; inspect the local process group before retrying cleanup.");
@@ -96,7 +116,7 @@ export function createLocalConversationExecution() {
       }
       await entry.exited;
       releaseGroup(entry.child.pid);
-      executions.delete(id);
+      forget(id);
       return { scopeEmpty: true };
     })().finally(() => { entry.stopping = null; });
     return entry.stopping;
@@ -125,7 +145,7 @@ export function createLocalConversationExecution() {
         stdio: stream ? ["pipe", "pipe", logDescriptor ?? "ignore"]
           : ["ignore", logDescriptor ?? "ignore", logDescriptor ?? "ignore"] });
     } finally { if (logDescriptor !== undefined) closeSync(logDescriptor); }
-    const id = randomUUID();
+    const id = `${bootId}:${randomUUID()}`;
     if (child.pid) holdGroup(child.pid);
     const started = new Promise((resolve, reject) => {
       child.once("spawn", resolve);
@@ -138,10 +158,11 @@ export function createLocalConversationExecution() {
     }));
     const entry = { child, started, exited, stopping: null };
     executions.set(id, entry);
+    liveIds.add(id);
     try { await started; }
     catch (cause) {
       await exited;
-      executions.delete(id);
+      forget(id);
       throw new Error(`Could not start ${command}. Check the executable and working directory.`, { cause });
     }
     if (closing) {
