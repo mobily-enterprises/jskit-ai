@@ -1,6 +1,8 @@
+import { changeoverPending } from "./changeoverRecord.js";
 import { codexAppServerTurnStateFromAgentRun } from "./codexTurn.js";
 import { keepsConversationRevisions, storedConversationHistory } from "./continuity.js";
 import { failure, stateErrorFields } from "./conversationRefusals.js";
+import { conversationNativeIdentity } from "./runtimeStateUpgrade.js";
 import { hasMessages, isCompletedEnvelopeTurn } from "./transcript.js";
 
 /** @typedef {import("./conversationEntries.js").ConversationEntry} ConversationEntry */
@@ -21,6 +23,46 @@ const readsChanges = transcript => ["readChangesAfter", "readRecentMessages", "r
 /** The predecessor whose replacement still waits for its successor's first accepted message. */
 const pendingSuccessor = state => state.engine !== "api" && state.predecessors.findLast(segment => segment.successorId === state.segmentId &&
   segment.segmentId !== state.segmentId && segment.replacement?.operation === "replace" && !segment.acceptedAt);
+
+/**
+ * The changeover record a runtime-owned conversation's saved state stands for, as `changeoverState(entry).read()`
+ * returns it, for the changeover record accessors to read. Without `copy` it shares the state's values.
+ * @param {ConversationState} state
+ * @param {(value: any) => any} [copy] Applied to each engine's history cursor and pending attempt.
+ */
+function runtimeChangeoverRecord(state, copy = value => value) {
+  const engines = Object.fromEntries(retainedSegments(state).filter(segment => segment.engine !== "api").map(segment => {
+    const pending = segment.request;
+    return [segment.engine, { seen: copy(segment.seen),
+      ...(segment.seenThrough !== undefined ? { seenThrough: segment.seenThrough } : {}),
+      ...(typeof pending?.message === "string" || pending?.inspectionOnly ? { pending: copy({ ...pending,
+        ...(pending.inspectionOnly ? { attempted: true, displayMessage: pending.text, displayAttachments: pending.attachments } : {}) }) } : {}) }];
+  }));
+  const predecessor = pendingSuccessor(state);
+  const preparing = state.replacement?.request?.operation === "replace" ? state.replacement : null;
+  return { lastEngine: state.lastEngine, engines,
+    ...(preparing ? { replacement: { engineId: preparing.engine, status: "preparing",
+      operationId: preparing.request.operationId, handover: preparing.request.briefing || "",
+      bindingNames: ["binding"], previous: { engineId: state.engine, conversationId: conversationNativeIdentity(state) },
+      ...(preparing.preparedAt ? { preparedAt: preparing.preparedAt } : {}) } }
+      : predecessor ? { replacement: { engineId: state.engine, status: "ready",
+      operationId: predecessor.replacement.operationId, handover: predecessor.replacement.briefing || "",
+      previous: { engineId: predecessor.engine, conversationId: conversationNativeIdentity(predecessor) },
+      ...(predecessor.preparedAt ? { preparedAt: predecessor.preparedAt } : {}) } } : {}) };
+}
+
+/**
+ * Whether the saved request's delivery is unconfirmed: an API request, or a native prompt attempted
+ * and not yet confirmed.
+ * @param {ConversationEntry} entry
+ * @param {ConversationState} state
+ */
+function deliveryUnconfirmed(entry, state) {
+  if (entry.engine === "api") return Boolean(state.request);
+  // A host-bound conversation's state already carries the host's own pending attempt as its request.
+  if (entry.conversation) return Boolean(state.request && (state.request.attempted || state.request.inspectionOnly));
+  return Boolean(changeoverPending(runtimeChangeoverRecord(state), state.engine)?.attempted);
+}
 
 /**
  * What an open conversation reads: its capabilities, its transcript, and the snapshot a reader
@@ -211,8 +253,8 @@ function createConversationReads({ storage, transcript, streams, turnLeases, att
     const savedRequest = state.request;
     const nativeTurn = state.nativeTurn || (entry.driver.canonicalTranscript && state.binding?.codexAppServerRun
       ? codexAppServerTurnStateFromAgentRun(state.binding.codexAppServerRun) : null);
-    const request = savedRequest && (entry.engine === "api" || savedRequest.attempted || savedRequest.inspectionOnly ||
-      entry.active?.requests.has(savedRequest.messageId)) ? savedRequest : null;
+    const unconfirmed = deliveryUnconfirmed(entry, state);
+    const request = savedRequest && (unconfirmed || entry.active?.requests.has(savedRequest.messageId)) ? savedRequest : null;
     const streaming = entry.conversation ? await entry.conversation.readStream() : streams.read(entry.id);
     const elsewhere = await runsElsewhere(entry);
     // The error shown, and a stop's fields with it, come from the first of these that has one.
@@ -228,7 +270,7 @@ function createConversationReads({ storage, transcript, streams, turnLeases, att
       replacement: state.replacement ? { operationId: state.replacement.request?.operationId || state.replacement.operationId,
         reason: state.replacement.reason, segmentId: state.replacement.segmentId } : null,
       status: entry.storageFailure || entry.executionFailure ? "unavailable" : entry.active || elsewhere || nativeTurn?.active ? "working" : state.replacement ? "replacement-pending"
-        : state.request && (entry.engine === "api" || state.request.attempted || state.request.inspectionOnly) ? "unconfirmed" : "ready",
+        : unconfirmed ? "unconfirmed" : "ready",
       phase: entry.phase || (elsewhere ? "working" : "") || (nativeTurn?.active && nativeTurn.status !== "observation_lost" ? ["compacting", "background"].includes(nativeTurn.phase) ? nativeTurn.phase : "working" : ""),
       error,
       ...stateErrorFields(error, failed?.stopped),
@@ -259,4 +301,4 @@ function createConversationReads({ storage, transcript, streams, turnLeases, att
 
 /** @typedef {ReturnType<typeof createConversationReads>} ConversationReads */
 
-export { createConversationReads, pendingSuccessor, retainedSegments, submittedMessage };
+export { createConversationReads, deliveryUnconfirmed, pendingSuccessor, retainedSegments, runtimeChangeoverRecord, submittedMessage };

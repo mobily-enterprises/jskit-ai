@@ -4,7 +4,7 @@ import { isCompletedEnvelopeTurn } from "./transcript.js";
 import { conversationNativeIdentity } from "./runtimeStateUpgrade.js";
 import { createConversationChangeover, conversationNativeMessages, keepsConversationRevisions } from "./continuity.js";
 import { deliveryFailure, failure, stateErrorFields } from "./conversationRefusals.js";
-import { pendingSuccessor, retainedSegments, submittedMessage } from "./conversationReads.js";
+import { pendingSuccessor, runtimeChangeoverRecord, submittedMessage } from "./conversationReads.js";
 
 // An engine's receipt for an attempted message: accepted, proved never
 // admitted, or unknown. A proved non-admission settles the attempt; dropping it
@@ -50,24 +50,7 @@ function createConversationDelivery({ storage, transcript, events, entries, read
     return {
       async read() {
         const { runtime } = await readMetadata();
-        const engines = Object.fromEntries(retainedSegments(runtime).filter(segment => segment.engine !== "api").map(segment => {
-          const pending = segment.request;
-          return [segment.engine, { seen: structuredClone(segment.seen),
-            ...(segment.seenThrough !== undefined ? { seenThrough: segment.seenThrough } : {}),
-            ...(typeof pending?.message === "string" || pending?.inspectionOnly ? { pending: structuredClone({ ...pending,
-              ...(pending.inspectionOnly ? { attempted: true, displayMessage: pending.text, displayAttachments: pending.attachments } : {}) }) } : {}) }];
-        }));
-        const predecessor = pendingSuccessor(runtime);
-        const preparing = runtime.replacement?.request?.operation === "replace" ? runtime.replacement : null;
-        return { lastEngine: runtime.lastEngine, engines,
-          ...(preparing ? { replacement: { engineId: preparing.engine, status: "preparing",
-            operationId: preparing.request.operationId, handover: preparing.request.briefing || "",
-            bindingNames: ["binding"], previous: { engineId: runtime.engine, conversationId: conversationNativeIdentity(runtime) },
-            ...(preparing.preparedAt ? { preparedAt: preparing.preparedAt } : {}) } }
-            : predecessor ? { replacement: { engineId: runtime.engine, status: "ready",
-            operationId: predecessor.replacement.operationId, handover: predecessor.replacement.briefing || "",
-            previous: { engineId: predecessor.engine, conversationId: conversationNativeIdentity(predecessor) },
-            ...(predecessor.preparedAt ? { preparedAt: predecessor.preparedAt } : {}) } } : {}) };
+        return runtimeChangeoverRecord(runtime, structuredClone);
       },
       write(value) {
         return write(async current => {

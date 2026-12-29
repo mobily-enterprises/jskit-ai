@@ -1,7 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
 import { conversationAttachmentIds } from "./attachments.js";
 import { failure } from "./conversationRefusals.js";
-import { pendingSuccessor, submittedMessage } from "./conversationReads.js";
+import { changeoverBriefingPending } from "./changeoverRecord.js";
+import { deliveryUnconfirmed, runtimeChangeoverRecord, submittedMessage } from "./conversationReads.js";
 import { serial } from "./conversationEvents.js";
 
 /** @typedef {import("./conversationEntries.js").ConversationEntry} ConversationEntry */
@@ -106,13 +107,13 @@ function createConversationGoals({ events, entries, reads, sending, stopping, ca
       }
       if (entry.active && !entry.active.request.accepted) throw failure("Wait for the goal command to be admitted.", "conversation_busy", 409, { messageCode: "assistant.conversation.waitForGoalCommand" });
       const metadata = { runtime: await entries.readState(entry) };
-      if (metadata.runtime.request && (entry.engine === "api" || metadata.runtime.request.attempted || metadata.runtime.request.inspectionOnly)) {
+      if (deliveryUnconfirmed(entry, metadata.runtime)) {
         throw failure("Check the uncertain command's delivery before changing the goal.", "conversation_delivery_uncertain", 409, { messageCode: "assistant.conversation.goalCommandDeliveryUncertain" });
       }
       if (entry.driver.canonicalTranscript && metadata.runtime.binding?.goalRequest) {
         throw failure("A goal command from an earlier runtime has unresolved delivery. Inspect its saved state before changing the goal.", "conversation_delivery_uncertain", 409, { messageCode: "assistant.conversation.earlierGoalCommandUnresolved" });
       }
-      if (starting && (metadata.runtime.replacement || !entry.conversation && pendingSuccessor(metadata.runtime) || metadata.runtime.lastEngine !== entry.engine)) {
+      if (starting && (metadata.runtime.replacement || !entry.conversation && changeoverBriefingPending(runtimeChangeoverRecord(metadata.runtime)) || metadata.runtime.lastEngine !== entry.engine)) {
         throw failure("Send a message to catch this AI up before starting or resuming its goal.", "conversation_briefing_before_goal", 409, { messageCode: "assistant.conversation.briefingBeforeGoal" });
       }
       // Definitions keep native thread discovery stable. A control has no

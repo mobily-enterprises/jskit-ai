@@ -6,7 +6,8 @@ import { hasUnfinishedConversationRewind, createConversationRuntimeReplacement,
   conversationNativeIdentity } from "./runtimeStateUpgrade.js";
 import { createConversationChangeover, conversationContinuity, conversationHistoryVersions, keepsConversationRevisions } from "./continuity.js";
 import { failure } from "./conversationRefusals.js";
-import { pendingSuccessor, retainedSegments } from "./conversationReads.js";
+import { changeoverBriefingPending } from "./changeoverRecord.js";
+import { retainedSegments, runtimeChangeoverRecord } from "./conversationReads.js";
 
 /** @typedef {import("./conversationEntries.js").ConversationEntry} ConversationEntry */
 
@@ -104,7 +105,7 @@ function createConversationReplacement({ storage, providers, events, entries, re
     if (pending && !isDeepStrictEqual(pending.request, request)) throw failure("Retry the unfinished native replacement before starting another one.", "conversation_replacement_unfinished", 409, { messageCode: "assistant.conversation.replacementUnfinished" });
     if (state.segmentId !== input.expectedSegmentId) throw failure("The native predecessor has changed. Read the conversation before replacing it.", "conversation_predecessor_changed", 409, { messageCode: "assistant.conversation.predecessorChanged" });
     if (!selection && retainedSegments(state).some(segment => segment.request)) throw failure("Resolve pending delivery before replacing native history. Another engine may be selected while its receipt stays pending.", "conversation_delivery_uncertain", 409, { messageCode: "assistant.conversation.pendingDeliveryBeforeReplace" });
-    if (!selection && !pending && pendingSuccessor(state)) throw failure("Deliver the previous replacement's briefing before replacing native history again.", "conversation_briefing_before_replacement", 409, { messageCode: "assistant.conversation.briefingBeforeReplacement" });
+    if (!selection && !pending && changeoverBriefingPending(runtimeChangeoverRecord(state))) throw failure("Deliver the previous replacement's briefing before replacing native history again.", "conversation_briefing_before_replacement", 409, { messageCode: "assistant.conversation.briefingBeforeReplacement" });
     if (entry.executionFailure && !pending) throw entry.executionFailure;
     const engine = pending?.engine || input.engine || state.engine;
     const configuration = pending?.configuration || (input.configuration
