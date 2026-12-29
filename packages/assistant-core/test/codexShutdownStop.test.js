@@ -116,7 +116,6 @@ function runtimeLifecycle(calls, leaveTurnsToNextServer, invalidations = []) {
         return invalidations.shift() || { failed: [], ok: true, providerCount: 0, results: [], stopped: 0 };
       }
     } },
-    helperLifecycle: { projectOperations: new Map(), cleanups: new Map(), mutations: new Map(), restores: new Map(), turnStarts: new Map() },
     captureContext: () => null,
     runInContext: (_context, operation) => operation(),
     debugLog() {},

@@ -15,7 +15,6 @@ import { codexStopOutcome } from "./codexStopOutcome.js";
  * @param {import("./codexConversations.js").CodexConversationStateUpdate} dependencies.forgetObservation
  * @param {import("./codexConversations.js").CodexConversationStateUpdate} dependencies.holdWhileActive
  * @param {object} dependencies.conversationPreparation The application's conversation preparation.
- * @param {import("./codexHelperThreads.js").CodexHelperThreadLifecycle} dependencies.helperLifecycle
  * @param {import("./codexTurn.js").CodexProviderSessions} dependencies.providerSessions
  * @param {import("./codexTurn.js").CodexSessionNamespace} dependencies.namespace
  * @param {string} dependencies.errorPrefix
@@ -31,7 +30,6 @@ export function createCodexConversationStops({
   forgetObservation,
   holdWhileActive,
   conversationPreparation,
-  helperLifecycle,
   providerSessions,
   namespace,
   errorPrefix,
@@ -265,16 +263,6 @@ export function createCodexConversationStops({
         if (context.ok === false) return context;
         const unavailable = prepared.unavailable();
         if (unavailable) return unavailable;
-        const policyResult = helperLifecycle.inspectControl(operation, input, {
-          sessionId, threadId, turnId,
-          get retiredThreadIds() { return context.helperRestore?.retiredThreadIds; },
-          get projectRuntimeRoot() { return context.runtime?.stateRoot; },
-          get provider() { return context.provider; },
-          get workdir() { return context.workdir; }
-        });
-        // A Helper-retirement policy result releases admission before its
-        // promise settles; only the native dispatch below is awaited here.
-        if (policyResult !== undefined) return policyResult;
         if (operation === "interrupt") {
           const unavailable = prepared.unavailable();
           if (unavailable) return unavailable;

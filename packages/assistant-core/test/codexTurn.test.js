@@ -10,7 +10,6 @@ import { createConversationStreams } from "../src/server/conversation/streams.js
 import { sendCodexAppServerPrompt, codexAppServerDeliveredTurn, createCodexProviderTurns } from "../src/server/conversation/codexProviderTurns.js";
 import { createCodexRunJournal } from "../src/server/conversation/codexRunJournal.js";
 import { CodexAppServerAgentProvider } from "../src/server/conversation/codexProvider.js";
-import { createCodexHelperThreadLedgerOwner } from "../src/server/conversation/codexHelperThreadLedger.js";
 import { createCodexSessionReconciliation } from "../src/server/conversation/codexSessionReconciliation.js";
 import { createCodexSessionCleanup } from "../src/server/conversation/codexSessionCleanup.js";
 import {
@@ -122,7 +121,6 @@ async function detachedFixture(t, { refused = false, unavailable = null, context
     return f.onEvent?.(event);
   } };
   f.owner = createCodexAppServerRunOwner({ conversationPreparation,
-    helperThreads: { ledgerOwner: createCodexHelperThreadLedgerOwner({ executionProfile: value => structuredClone(value) }) },
     providerSessions: { owner: { providers: new Map(), ensureSession: async () => f.provider }, context: () => ({}) }
   });
   return f;
@@ -482,7 +480,6 @@ test("session cleanup owns its single-flight closures and restricted record with
         return { exitFailure: null };
       }
     } },
-    helperLifecycle: { async restoreThreads() { return { failed: [], ok: true }; }, assertRetired() {}, async retireAll() {} },
     journal: { clearSessionRecoveryTimers() {} },
     conversations: { async closeCodexAppServerConversations() {} },
     debugLog() {}, debugError: error => error
@@ -495,7 +492,7 @@ test("session cleanup owns its single-flight closures and restricted record with
     async assertPublicAccess() { publicChecks.push(label); },
     async read() {
       reads.push(label);
-      return { helpers: {}, projectRuntimeRoot: "", session: {}, async complete() {} };
+      return { session: {}, async complete() {} };
     }
   });
   const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -519,12 +516,9 @@ test("session cleanup owns its single-flight closures and restricted record with
   assert.equal(sessionClosures.size, 0);
 });
 
-// The helper thread ledger a run owner with provider sessions requires.
-const helperThreads = () => ({ ledgerOwner: createCodexHelperThreadLedgerOwner({ executionProfile: value => structuredClone(value) }) });
-
 test("the run owner's session closures are the ones its runtime lifecycle drains", async () => {
   const draining = Promise.withResolvers();
-  const owner = createCodexAppServerRunOwner({ helperThreads: helperThreads(),
+  const owner = createCodexAppServerRunOwner({
     providerSessions: { owner: { drainThreadEnvironmentTasks: () => draining.promise } } });
   const closing = owner.closeSession("session-1", { sessionKey: "project:session-1",
     async read() { throw new Error("Controlled preparation stop"); } });
@@ -3474,7 +3468,7 @@ for (const asynchronous of [false, true]) {
     const prepared = { managedIdentity: { executionRoot: options.threadExecutionRoot, workdir: options.threadWorkdir },
       providerOptions: async () => { order.push("options"); return options; } };
     const owner = createCodexAppServerRunOwner({ createRuntime: async () => runtime, createStore: async () => f.store,
-      helperThreads: helperThreads(), providerSessions: { managed: new Map(), owner: { providers: new Map(), ensureSession: async context => {
+      providerSessions: { managed: new Map(), owner: { providers: new Map(), ensureSession: async context => {
         assert.deepEqual(context, { sessionId: f.sessionId, options }); order.push("provider"); return f.provider;
       } }, context: (sessionId, options) => ({ sessionId, options }), outputContext(context) {
         assert.equal(context.runtime, runtime); assert.equal(context.sessionId, f.sessionId); assert.equal(context.session.sessionId, f.sessionId);
@@ -3498,7 +3492,7 @@ test("a rejected async output context does not acquire a provider or read native
   const runtime = { store: f.store, getSession: async () => ({ sessionId: f.sessionId, agentRuns: [f.run] }) };
   let acquired = false;
   const owner = createCodexAppServerRunOwner({ createRuntime: async () => runtime, createStore: async () => f.store,
-    helperThreads: helperThreads(), providerSessions: { managed: new Map(), owner: { providers: new Map(), ensureSession() { acquired = true; throw new Error("Unexpected acquisition"); } },
+    providerSessions: { managed: new Map(), owner: { providers: new Map(), ensureSession() { acquired = true; throw new Error("Unexpected acquisition"); } },
       context: () => ({}), outputContext: async () => { throw new Error("The learning scope is no longer active"); } }
   });
   const result = await owner.submitAssistantResult(f.sessionId, f.threadId, f.turnId, { recoverFromProvider: true });

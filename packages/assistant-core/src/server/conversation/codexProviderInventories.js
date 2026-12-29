@@ -238,41 +238,6 @@ export function createCodexProviderInventories({ provider }) {
     return false;
   }
 
-  async function listHelperThreads({
-      signal = null
-    } = {}) {
-    const client = await provider.activeClient();
-    const execution = await provider.currentHelperExecutionContext();
-    const errorCode = `${provider.errorPrefix}codex_helper_thread_inventory_invalid`;
-    // Helper recovery deletes every listed thread it does not own, so the listing must be of the helper workspace
-    // alone: without a directory, thread/list would list every thread of the home.
-    const cwd = normalizeAgentText(execution?.cwd);
-    if (!path.isAbsolute(cwd) || codexAppServerTextHasControlCharacters(cwd)) {
-      throw codexAppServerThreadInventoryError(errorCode, "helper", "has no exact helper workspace to list");
-    }
-    const state = {
-      entryCount: 0,
-      threadIds: new Set()
-    };
-    for (const archived of [false, true]) {
-      await listBoundedCodexAppServerThreadIds({
-        archived,
-        client,
-        cwd,
-        verifyCwd: true,
-        errorCode,
-        label: "helper",
-        requestLabel: "codex-app-server-helper-thread-list",
-        runRequest: provider.runRequest.bind(provider),
-        signal,
-        state
-      });
-    }
-    return Object.freeze({
-      threadIds: Object.freeze([...state.threadIds].sort())
-    });
-  }
-
   async function listModels(params = {}, {
       signal = null
     } = {}) {
@@ -435,7 +400,6 @@ export function createCodexProviderInventories({ provider }) {
     listThreadDescendants,
     listNativeThreadsForCwd,
     nativeThreadExists,
-    listHelperThreads,
     listModels,
     readConfig,
     trustProject,

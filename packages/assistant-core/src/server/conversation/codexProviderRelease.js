@@ -166,7 +166,7 @@ export function createCodexProviderRelease({
     preserveProcessExitProof = false,
     projectContextRoot = "",
     reason = "",
-  } = {}, { managed, keyFields, helperThreads, sessionKeyPrefix = "" }) {
+  } = {}, { managed, keyFields, sessionKeyPrefix = "" }) {
     const normalizedProjectContextRoot = normalizeText(projectContextRoot);
     if (!normalizedProjectContextRoot) {
       return {
@@ -179,18 +179,12 @@ export function createCodexProviderRelease({
         stopped: 0
       };
     }
-    const helperProviders = new Set(
-      helperThreads.records({
-        projectContextRoot: normalizedProjectContextRoot
-      }).map((record) => record.provider)
-    );
     // Main threads name their project; every other provider of the project's
     // sessions (Temporary chats, reads) is found by its session key.
     const providerKeys = [...providers.keys()]
       .filter((providerKey) => {
         const current = managed.get(providerKey);
         return normalizeText(current?.projectContext?.targetRoot) === normalizedProjectContextRoot ||
-          helperProviders.has(providers.get(providerKey)) ||
           Boolean(sessionKeyPrefix && normalizeText(providerOwners.get(providerKey)?.sessionKey).startsWith(sessionKeyPrefix));
       });
     // As a session's close does, the project's ends after its sessions' observation stops.

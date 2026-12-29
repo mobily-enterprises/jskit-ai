@@ -65,7 +65,6 @@ import {
   createCodexHelperOwnershipError
 } from "./codexHelperExecution.js";
 export { sendPreparedCodexAppServerHelperTurn } from "./codexHelperExecution.js";
-import { createCodexHelperThreadLifecycle } from "./codexHelperThreads.js";
 export { codexAppServerThreadIsMissing } from "./codexProviderThreads.js";
 
 /** @typedef {(sessionId: string) => string} CodexSessionNamespace */
@@ -172,9 +171,6 @@ function runInNoContext(_context, operation) {
  * @param {(input: { sessionId: string, runtime: any, session: object }) => Promise<any>} [options.acquireProvider]
  * @param {CodexProviderSessions} [options.providerSessions] Absent when the provider is acquired per call.
  * @param {{ message: string, code?: string, retryable?: boolean }} [options.serverClosingError]
- * @param {object} [options.helperThreads] The helper thread ledger options, `{ ledgerOwner }` from
- *   createCodexHelperThreadLedgerOwner. Required with `providerSessions`, whose shutdown, provider release, session and
- *   project close and reconciliation retire and restore helper threads; absent only without them.
  * @param {number} [options.modelCatalogCacheMs]
  * @param {object} [options.conversationPreparation] Absent when the application starts no scoped conversations.
  * @param {string} [options.sessionIdRequiredError]
@@ -223,7 +219,6 @@ export function createCodexAppServerRunOwner({
   acquireProvider = answerNothing,
   providerSessions,
   serverClosingError,
-  helperThreads = null,
   modelCatalogCacheMs = 30_000,
   conversationPreparation,
   sessionIdRequiredError = "A session ID is required.",
@@ -254,7 +249,8 @@ export function createCodexAppServerRunOwner({
   interruptFailedCode = "codex_turn_interrupt_failed",
   errorPrefix = "",
   afterCompaction = answerNoHostNote,
-  logger = silentLogger
+  logger = silentLogger,
+  ...otherOptions
 }) {
   if (typeof persistCommentary !== "boolean") throw new TypeError("Invalid Codex commentary persistence policy.");
   if (!Number.isSafeInteger(finalizingGraceMs) || finalizingGraceMs < 1) {
@@ -266,10 +262,10 @@ export function createCodexAppServerRunOwner({
   if (!Number.isSafeInteger(failureDetailGraceMs) || failureDetailGraceMs < 0) {
     throw new TypeError("Invalid Codex failure detail grace.");
   }
-  if (providerSessions && !helperThreads) {
-    throw new TypeError("A Codex run owner with providerSessions requires helperThreads: pass " +
-      "helperThreads: { ledgerOwner: createCodexHelperThreadLedgerOwner({ executionProfile }) }, whose ledger its " +
-      "shutdown, provider release, session close and reconciliation read.");
+  // The key alone is refused, as a consumer may still pass it with no value.
+  if (Object.hasOwn(otherOptions, "helperThreads")) {
+    throw new TypeError("`helperThreads` was removed: Codex helpers run as scoped turns; remove `helperThreads` and " +
+      "`createCodexHelperThreadLedgerOwner` from the run owner (see the assistant-core CHANGELOG).");
   }
   if (providerSessions && (serverClosingError || !providerSessions.managed)) {
     providerSessions = { ...providerSessions, managed: providerSessions.managed || new Map() };
@@ -284,11 +280,6 @@ export function createCodexAppServerRunOwner({
   });
   const snapshotRecoveryItemLimit = 25;
   const helperOwnershipError = createCodexHelperOwnershipError({ errorPrefix });
-  const helperLifecycle = helperThreads ? createCodexHelperThreadLifecycle({
-    providerOwner: providerSessions.owner,
-    ...helperThreads,
-    errorPrefix
-  }) : null;
   const codexAppServerNotificationQueue = notificationQueue || createCodexAppServerNotificationQueue({
     namespace, runInContext,
     isClosing: () => runOwner.runtimeLifecycle?.closing === true,
@@ -305,7 +296,6 @@ export function createCodexAppServerRunOwner({
   const codexProviderSelection = createCodexProviderSelection({
     providerSessions,
     turnState,
-    helperLifecycle,
     helperOwnershipError,
     modelCatalogCacheMs,
     errorPrefix
@@ -454,7 +444,6 @@ export function createCodexAppServerRunOwner({
     conversationPreparation,
     ensureCodexAppServerProviderForActiveTurn: codexProviderSelection.ensureCodexAppServerProviderForActiveTurn,
     errorPrefix,
-    helperLifecycle,
     helperOwnershipError,
     interruptFailedCode,
     namespace,
@@ -607,7 +596,6 @@ export function createCodexAppServerRunOwner({
   }
 
   const runOwner = {
-    helperThreads: helperLifecycle,
     assertAccountIdentity: (provider, expectedSignature) => assertCodexAppServerHelperAccountIdentity(
       provider, expectedSignature, helperOwnershipError
     ),
@@ -712,7 +700,6 @@ export function createCodexAppServerRunOwner({
       observer: codexNotificationObserver,
       checkManagedConnection: codexThreadReadiness.checkManagedConnection,
       providerSessions,
-      helperLifecycle,
       captureContext,
       runInContext,
       continueGoalAfterAccountChange,
@@ -728,7 +715,7 @@ export function createCodexAppServerRunOwner({
     runOwner.invalidateRuntimes = runOwner.runtimeLifecycle.invalidateRuntimes;
     Object.assign(runOwner, createCodexSessionReconciliation({
       readiness: codexThreadReadiness, recoverSessionObservationLoss,
-      providerSessions, helperLifecycle, lifecycle: runOwner.runtimeLifecycle,
+      providerSessions, lifecycle: runOwner.runtimeLifecycle,
       createRuntime, namespace, turnState, sessionIdRequiredError, debugLog, debugError
     }));
   }
@@ -755,7 +742,6 @@ export function createCodexAppServerRunOwner({
     runOwner,
     providerSessions,
     sessionClosures: runOwner.runtimeLifecycle?.sessionClosures,
-    helperLifecycle,
     journal: codexRunJournal,
     conversations: codexConversations,
     debugLog,

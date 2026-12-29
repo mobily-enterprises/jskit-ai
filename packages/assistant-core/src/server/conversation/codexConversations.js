@@ -114,7 +114,6 @@ async function readCodexTurns(provider, conversationId, after, messageId) {
  * @param {object} dependencies.conversationPreparation The application's conversation preparation.
  * @param {import("./codexProviderSelection.js").CodexProviderSelection["ensureCodexAppServerProviderForActiveTurn"]} dependencies.ensureCodexAppServerProviderForActiveTurn
  * @param {string} dependencies.errorPrefix
- * @param {import("./codexHelperThreads.js").CodexHelperThreadLifecycle} dependencies.helperLifecycle
  * @param {string} dependencies.helperOwnershipError
  * @param {string} dependencies.interruptFailedCode
  * @param {import("./codexTurn.js").CodexSessionNamespace} dependencies.namespace
@@ -136,7 +135,6 @@ export function createCodexConversationCommands({
   conversationPreparation,
   ensureCodexAppServerProviderForActiveTurn,
   errorPrefix,
-  helperLifecycle,
   helperOwnershipError,
   interruptFailedCode,
   namespace,
@@ -176,8 +174,6 @@ export function createCodexConversationCommands({
     conversationPreparation,
     codexAppServerConversationResult,
     codexAppServerConversationContext,
-    helperLifecycle,
-    helperOwnershipError,
     errorPrefix
   });
   const {
@@ -196,7 +192,6 @@ export function createCodexConversationCommands({
     forgetObservation,
     holdWhileActive,
     conversationPreparation,
-    helperLifecycle,
     providerSessions,
     namespace,
     errorPrefix,
@@ -436,40 +431,25 @@ export function createCodexConversationCommands({
       );
       return result;
     }
-    let helperRestore = null;
-    if (prepared.helperTurn) {
-      const restoration = await prepared.helperRestoration;
-      helperRestore = helperLifecycle.assertRestored(
-        await helperLifecycle.restoreThreads(restoration.projectRuntimeRoot, restoration.context)
-      );
-    } else {
-      const threadId = normalizeText(input.threadId || input.codexSessionId || input.conversationId);
-      if (threadId) {
-        await helperLifecycle.assertOrdinaryThreadAvailable(prepared.projectRuntimeRoot, threadId);
-      }
-    }
     const managedIdentity = prepared.managedIdentity;
     const assertAdmitted = () => {
       const error = conversationPreparation.admissionError(sessionId);
       if (error) throw error;
     };
     assertAdmitted();
-    const activeProvider = prepared.helperTurn
-      ? null
-      : await ensureCodexAppServerProviderForActiveTurn(context.session, managedIdentity);
+    const activeProvider = await ensureCodexAppServerProviderForActiveTurn(context.session, managedIdentity);
     assertAdmitted();
     const providerOptions = activeProvider ? null : await prepared.providerOptions;
     assertAdmitted();
     let provider = activeProvider?.provider;
-    // A Helper's provider keeps its own retained lifecycle.
-    if (!provider && borrow && !prepared.helperTurn) {
+    if (!provider && borrow) {
       const borrowed = await borrowSessionProvider(sessionId, providerOptions);
       borrow.release = borrowed.release;
       provider = borrowed.provider;
     }
     provider ||= await ensureSessionProvider(sessionId, providerOptions);
     assertAdmitted();
-    return prepared.project(provider, activeProvider?.providerOptions || providerOptions, helperRestore);
+    return prepared.project(provider, activeProvider?.providerOptions || providerOptions);
   }
 
   async function codexAppServerConversationContext(sessionId, input, options, borrow = null) {

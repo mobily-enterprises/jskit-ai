@@ -1,6 +1,5 @@
 import { normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
 
-/** @typedef {ReturnType<typeof import("./codexHelperThreads.js").createCodexHelperThreadLifecycle>} CodexHelperThreadLifecycle */
 /** @typedef {ReturnType<typeof import("./codexNotificationObserver.js").createCodexNotificationObserver>} CodexNotificationObserver */
 /** @typedef {ReturnType<typeof createCodexRuntimeLifecycle>} CodexRuntimeLifecycle */
 /** @typedef {ReturnType<typeof import("./codexTurn.js").createCodexAppServerRunOwner>} CodexRunOwner */
@@ -19,7 +18,6 @@ async function leaveNoTurns() {}
  * @param {CodexNotificationObserver} dependencies.observer
  * @param {(providerKey: string, managed: object) => Promise<unknown>} dependencies.checkManagedConnection
  * @param {import("./codexProviderOwner.js").CodexProviderSessions} dependencies.providerSessions
- * @param {CodexHelperThreadLifecycle} dependencies.helperLifecycle
  * @param {() => unknown} dependencies.captureContext
  * @param {<T>(context: unknown, operation: () => T) => T} dependencies.runInContext
  * @param {((sessionId: string, options: { threadId: string }) => Promise<unknown>) | null} [dependencies.continueGoalAfterAccountChange]
@@ -34,7 +32,6 @@ export function createCodexRuntimeLifecycle({
   observer,
   checkManagedConnection,
   providerSessions,
-  helperLifecycle,
   captureContext,
   runInContext,
   continueGoalAfterAccountChange,
@@ -91,10 +88,7 @@ export function createCodexRuntimeLifecycle({
   function codexAppServerProviderResources(providerKey) {
     const normalizedProviderKey = normalizeText(providerKey);
     return {
-      retire: helperLifecycle.retireProvider,
-      reconcileRetirement: helperLifecycle.reconcileProviderRetirement,
-      release(provider) {
-        helperLifecycle.assertProviderReleased(provider);
+      release() {
         stopCodexAppServerWellbeing(normalizedProviderKey);
         providerSessions.managed.delete(normalizedProviderKey);
         const subscriptionPrefix = `${normalizedProviderKey}:`;
@@ -259,11 +253,6 @@ export function createCodexRuntimeLifecycle({
         ...(codexAppServerTurnsLeft ? [codexAppServerTurnsLeft] : []),
         ...pendingWork.deferredCheckpoints.values(),
         ...pendingWork.conversationTurnStarts.values(),
-        ...helperLifecycle.projectOperations.values(),
-        ...helperLifecycle.cleanups.values(),
-        ...helperLifecycle.mutations.values(),
-        ...helperLifecycle.restores.values(),
-        ...helperLifecycle.turnStarts.values(),
         ...pendingWork.messageDeliveries.values(),
         ...pendingWork.reasoningPersistQueues.values(),
         ...pendingWork.resultFinalizations.values(),
@@ -365,8 +354,6 @@ export function createCodexRuntimeLifecycle({
           stopOwnedRuntimes: true
         });
       }
-      // Saved Helper threads are not reopened to be stopped: their records stay
-      // for the next connection, which retires them against the new account.
       return invalidateCodexAppServerRuntimes({
         ...input,
         includeOwned: false,

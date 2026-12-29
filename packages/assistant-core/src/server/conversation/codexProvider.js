@@ -171,7 +171,6 @@ export class CodexAppServerAgentProvider {
     this.listThreadDescendants = inventories.listThreadDescendants;
     this.listNativeThreadsForCwd = inventories.listNativeThreadsForCwd;
     this.nativeThreadExists = inventories.nativeThreadExists;
-    this.listHelperThreads = inventories.listHelperThreads;
     this.listModels = inventories.listModels;
     this.readConfig = inventories.readConfig;
     this.trustProject = inventories.trustProject;
