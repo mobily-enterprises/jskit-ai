@@ -1335,7 +1335,7 @@ test("account invalidation reaches common consumers without stopping another run
 test("unverified account invalidation keeps both common cleanup owners and settles their waiters unavailable", async t => {
   const execution = createLocalConversationExecution();
   let allowStop = true;
-  const f = await fixture(t, { execution: { ...execution, authoritative: true, async stop(...args) {
+  const f = await fixture(t, { execution: { ...execution, async stop(...args) {
     if (!allowStop) return { ok: false, scopeEmpty: false };
     return { ok: true, ...await execution.stop(...args) };
   } } });
@@ -1672,7 +1672,7 @@ test("cancel during a shared Codex handshake releases its caller and leaves star
 test("an unconfirmed Codex stop blocks new work and supports an explicit cleanup retry", async t => {
   const execution = createLocalConversationExecution();
   let allowStop = false;
-  const f = await fixture(t, { execution: { ...execution, authoritative: true, async stop(...args) { if (!allowStop) return { ok: false, scopeEmpty: false }; return { ok: true, ...await execution.stop(...args) }; } } });
+  const f = await fixture(t, { execution: { ...execution, async stop(...args) { if (!allowStop) return { ok: false, scopeEmpty: false }; return { ok: true, ...await execution.stop(...args) }; } } });
   t.after(() => execution.close());
   await f.conversation.send({ messageId: "waiting", text: "disconnect" });
   await f.conversation.wait();

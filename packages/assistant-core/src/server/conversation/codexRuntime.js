@@ -7,8 +7,7 @@ import { CodexAppServerJsonRpcClient, socketPathFromCodexAppServerEndpoint } fro
 import { normalizeNullableText } from "./normalize.js";
 import {
   CODEX_APP_SERVER_DEFAULT_ENVIRONMENT, CODEX_APP_SERVER_ENDPOINT_STATUS, CODEX_APP_SERVER_EXECUTION_MODES,
-  CODEX_APP_SERVER_LIVENESS_TIMEOUT_MS, CODEX_APP_SERVER_METADATA_SCHEMA_VERSION, CODEX_APP_SERVER_PROCESS_IDENTITY_STATUS,
-  CODEX_APP_SERVER_PROCESS_STATE, CODEX_APP_SERVER_PROVIDER_ID, CODEX_APP_SERVER_READY_TIMEOUT_MS,
+  CODEX_APP_SERVER_LIVENESS_TIMEOUT_MS, CODEX_APP_SERVER_METADATA_SCHEMA_VERSION, CODEX_APP_SERVER_PROCESS_STATE, CODEX_APP_SERVER_PROVIDER_ID, CODEX_APP_SERVER_READY_TIMEOUT_MS,
   CODEX_APP_SERVER_RUNTIME_STATUS, CODEX_APP_SERVER_TRANSPORT, codexAppServerExecutionMode, codexAppServerSocketPath,
   codexAppServerUnixEndpoint,
   codexAppServerHelperWorkspaceDir, codexAppServerIsHelper, codexAppServerLivenessTimeoutMs,
@@ -17,19 +16,36 @@ import {
 } from "./codexProcess.js";
 import { createCodexAppServerRuntimeStop } from "./codexRuntimeStop.js";
 import { createCodexAppServerProcessStart } from "./codexRuntimeStart.js";
-import { createConversationProcessIdentity } from "./processIdentity.js";
 
 /**
- * The host's process facility. Managed hosts add prepare, stopOwned and authoritative to the local one.
+ * The host's process facility. Managed hosts add prepare to the local one.
  * @typedef {object} CodexRuntimeExecution
  * @property {(request: object) => Promise<object>} run
  * @property {(executionId: string, options: object) => Promise<object>} stop
- * @property {(owner: object, options: object) => Promise<object>} [stopOwned]
  * @property {() => Promise<void>} [prepare]
- * @property {boolean} [authoritative]
  */
 
-/** @typedef {ReturnType<typeof createConversationProcessIdentity>} CodexProcessIdentity */
+// The options of the cross-process proof, by where a host passed them. A Codex app-server lives and ends with the
+// server that started it, so none is needed; each throws instead of being ignored.
+const REMOVED_CODEX_RUNTIME_OPTIONS = Object.freeze({
+  execution: Object.freeze(["stopOwned", "authoritative", "processGroupIsAlive"]),
+  configuration: Object.freeze(["commandHashEnvironmentName"]),
+  parameters: Object.freeze(["processIdentityInspector", "signalProcessGroup", "verifyOwnerScope", "processGroupIsAlive"])
+});
+
+/**
+ * Throws a TypeError naming the first removed option `options` still has.
+ * @param {"execution" | "configuration" | "parameters"} where what of the runtime's `options` are
+ * @param {object} [options]
+ */
+export function assertNoRemovedCodexRuntimeOptions(where, options) {
+  const removed = REMOVED_CODEX_RUNTIME_OPTIONS[where].find((key) => Object.hasOwn(options ?? {}, key));
+  if (removed) {
+    throw new TypeError(
+      `\`${removed}\` was removed: a Codex app-server ends with its server; remove it from the runtime ${where} (see the assistant-core CHANGELOG).`
+    );
+  }
+}
 
 /**
  * The host's account facility for one native runtime.
@@ -50,7 +66,6 @@ import { createConversationProcessIdentity } from "./processIdentity.js";
  * @property {string} processLabel
  * @property {string} processPath
  * @property {string} runtimeTokenEnvironmentName
- * @property {string} commandHashEnvironmentName
  * @property {string} socketPathHelp
  * @property {string | null} umask
  */
@@ -80,15 +95,7 @@ function inCodexAppServerRuntimeQueue(runtimeDir, operation) {
 /** Whether this process started the app-server `metadata` records in `runtimeDir`. */
 function codexAppServerStartedHere(metadata, runtimeDir) {
   const runtimeToken = startedCodexAppServerRuntimes.get(path.resolve(runtimeDir || metadata?.runtimeDir || ""));
-  return Boolean(runtimeToken) && metadata?.processIdentity?.runtimeToken === runtimeToken;
-}
-
-// The process identity a runtime caller's own liveness check reports for the process group.
-function codexAppServerLivenessIdentity(pid, alive) {
-  return {
-    processGroupIds: alive ? [pid] : [],
-    status: alive ? CODEX_APP_SERVER_PROCESS_IDENTITY_STATUS.EXACT : CODEX_APP_SERVER_PROCESS_IDENTITY_STATUS.ABSENT
-  };
+  return Boolean(runtimeToken) && metadata?.runtimeToken === runtimeToken;
 }
 
 // The pause between a starting app-server's checks: its socket file, then a probe of a socket not yet answering.
@@ -128,6 +135,8 @@ export async function waitForCodexAppServerEndpoint(socketPath, { timeoutMs, pro
  * @param {object} [dependencies.configuration]
  */
 export function createCodexAppServerRuntime({ execution, credentials, configuration = {} }) {
+  assertNoRemovedCodexRuntimeOptions("execution", execution);
+  assertNoRemovedCodexRuntimeOptions("configuration", configuration);
   const {
     clientInfo = { name: "jskit", title: "JSKIT", version: "0.1.0" },
     commandHookCommand,
@@ -137,24 +146,17 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
     processLabel = "jskit-codex-app-server",
     processPath = fileURLToPath(new URL("./codexProcessLeader.js", import.meta.url)),
     runtimeTokenEnvironmentName = CODEX_APP_SERVER_DEFAULT_ENVIRONMENT.runtimeToken,
-    commandHashEnvironmentName = CODEX_APP_SERVER_DEFAULT_ENVIRONMENT.commandHash,
     socketPathHelp = "Configure a shorter host runtime directory.",
     umask = "0007"
   } = configuration;
-  const codexProcessIdentity = createConversationProcessIdentity({
-    runtimeTokenEnvironmentName, commandHashEnvironmentName,
-    label: "Codex app-server",
-    unavailableCode: `${errorPrefix}codex_app_server_process_identity_unavailable`
-  });
   const runtimeStop = createCodexAppServerRuntimeStop({
-    execution, codexProcessIdentity, errorPrefix,
+    execution,
     runtimeQueue: inCodexAppServerRuntimeQueue,
     startedRuntimes: startedCodexAppServerRuntimes
   });
   const processStart = createCodexAppServerProcessStart({
     execution,
     credentials,
-    codexProcessIdentity,
     runtimeStop,
     codexAppServerEndpointStatus,
     waitForCodexAppServer,
@@ -166,7 +168,6 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
       processLabel,
       processPath,
       runtimeTokenEnvironmentName,
-      commandHashEnvironmentName,
       socketPathHelp,
       umask
     }
@@ -195,7 +196,7 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
       runtimeStop.processMetadataIsIdentifiable(metadata) &&
       metadata.processState === CODEX_APP_SERVER_PROCESS_STATE.RUNNING &&
       (expectedExecutionMode === CODEX_APP_SERVER_EXECUTION_MODES.HELPER ||
-        codexHistoryAdapterUrlIsValid(metadata.historyAdapterBaseUrl, metadata.processIdentity.runtimeToken)) &&
+        codexHistoryAdapterUrlIsValid(metadata.historyAdapterBaseUrl, metadata.runtimeToken)) &&
       (!expectedHelperProcessCwd || metadata.processCwd === expectedHelperProcessCwd) &&
       metadata.provider === CODEX_APP_SERVER_PROVIDER_ID &&
       metadata.runtimesHash === expectedRuntimesHash &&
@@ -287,41 +288,6 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
         replace: true,
         reusable: false,
         status: CODEX_APP_SERVER_RUNTIME_STATUS.INCOMPATIBLE
-      };
-    }
-    // A runtime caller may check its process group's liveness itself; otherwise the process identity is inspected.
-    const processIdentity = options.processGroupIsAlive
-      ? codexAppServerLivenessIdentity(normalized.pid, options.processGroupIsAlive(normalized.pid))
-      : await runtimeStop.inspectProcessIdentity(normalized, options);
-    if (
-      processIdentity.status === CODEX_APP_SERVER_PROCESS_IDENTITY_STATUS.ABSENT ||
-      processIdentity.status === CODEX_APP_SERVER_PROCESS_IDENTITY_STATUS.MISMATCH
-    ) {
-      return {
-        metadata: normalized,
-        replace: true,
-        reusable: false,
-        status: CODEX_APP_SERVER_RUNTIME_STATUS.EXITED
-      };
-    }
-    // A process table that could not be read leaves the runtime unchecked: reusing it would trust a process no check
-    // has seen, and replacing it needs the exit proof the same table gives.
-    if (processIdentity.processTableError) {
-      return {
-        metadata: normalized,
-        processTableError: processIdentity.processTableError,
-        replace: false,
-        reusable: false,
-        status: CODEX_APP_SERVER_RUNTIME_STATUS.UNVERIFIED
-      };
-    }
-    // An ambiguous group whose table was read, such as one whose members are still settling, stays in use.
-    if (processIdentity.status !== CODEX_APP_SERVER_PROCESS_IDENTITY_STATUS.EXACT) {
-      return {
-        metadata: normalized,
-        replace: false,
-        reusable: true,
-        status: CODEX_APP_SERVER_RUNTIME_STATUS.SUSPECT
       };
     }
     const endpoint = await codexAppServerEndpointStatus(normalized.endpoint, {
@@ -425,8 +391,10 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
     const { runtimeMetadataWriter = writeCodexAppServerMetadata } = options;
     await ensureWritablePrivateDirectory(runtimeDir);
 
+    // The runtime queue keeps every other ensure and stop on this directory out until this one settles.
     const existing = await readCodexAppServerMetadata(runtimeDir);
-    const existingStatus = existing ? await codexAppServerRuntimeStatus(existing, runtimeOptions) : null;
+    const earlierServer = existing && !codexAppServerStartedHere(existing, runtimeDir);
+    const existingStatus = existing && !earlierServer ? await codexAppServerRuntimeStatus(existing, runtimeOptions) : null;
     if (existingStatus?.reusable) {
       return {
         ...existingStatus.metadata,
@@ -435,90 +403,64 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
       };
     }
 
-    const releaseLock = await runtimeStop.acquireRuntimeLock(runtimeDir, runtimeOptions);
-    try {
-      let socketOwnerDrained = false;
-      const afterLock = await readCodexAppServerMetadata(runtimeDir);
-      const earlierServer = afterLock && !codexAppServerStartedHere(afterLock, runtimeDir);
-      const afterLockStatus = afterLock && !earlierServer ? await codexAppServerRuntimeStatus(afterLock, runtimeOptions) : null;
-      if (afterLockStatus?.reusable) {
-        return {
-          ...afterLockStatus.metadata,
-          reused: true,
-          runtimeStatus: afterLockStatus.status
-        };
-      }
-      if (afterLockStatus?.status === CODEX_APP_SERVER_RUNTIME_STATUS.UNVERIFIED) {
+    // readable-check: allow optional-call - optional operation: managed execution hosts add prepare; the local one has none
+    await execution.prepare?.();
+    let socketOwnerDrained = false;
+    if (earlierServer) {
+      await retireEarlierServerRuntime(runtimeDir, existing, runtimeOptions);
+      socketOwnerDrained = true;
+    } else if (existing) {
+      const stopped = await runtimeStop.stopProcess(runtimeDir, runtimeOptions);
+      if (stopped.processExitVerified !== true) {
         const error = new Error(
-          `${clientInfo.title} found an earlier Codex app-server but could not check that it is its own: the host's process table could not be read (${afterLockStatus.processTableError}). It neither reused nor replaced it; try again once the host can list its processes.`
+          `${clientInfo.title} found an earlier Codex app-server but could not prove that its owned execution was stopped. It refused to start a replacement because two assistant processes could damage the session or worsen resource pressure.`
         );
-        error.code = `${errorPrefix}codex_app_server_process_identity_unreadable`;
-        error.retryable = true;
+        error.code = `${errorPrefix}codex_app_server_process_identity_unverified`;
+        error.cleanupRequired = true;
+        error.retryable = false;
         throw error;
       }
-
-      if (earlierServer) {
-        await retireEarlierServerRuntime(runtimeDir, afterLock, runtimeOptions);
-        socketOwnerDrained = true;
-      } else if (afterLock && afterLockStatus.replace !== false) {
-        const stopped = await runtimeStop.stopProcess(runtimeDir, runtimeOptions);
-        if (stopped.processExitVerified !== true) {
-          const unreadable = stopped.processTableError
-            ? ` The host's process table could not be read (${stopped.processTableError}).`
-            : "";
-          const error = new Error(
-            `${clientInfo.title} found an earlier Codex app-server but could not prove that its owned execution was stopped.${unreadable} It refused to start a replacement because two assistant processes could damage the session or worsen resource pressure.`
-          );
-          error.code = `${errorPrefix}codex_app_server_process_identity_unverified`;
-          error.cleanupRequired = true;
-          error.retryable = false;
-          throw error;
-        }
-        socketOwnerDrained = true;
-      }
-
-      const started = await processStart.start({
-        ...runtimeOptions,
-        runtimeDir,
-        socketOwnerDrained
-      });
-      try {
-        await credentials.assertCurrent(started.authStateSignature, runtimeOptions);
-        await runtimeMetadataWriter(runtimeDir, started);
-        await credentials.assertCurrent(started.authStateSignature, runtimeOptions);
-      } catch (error) {
-        const helper = codexAppServerIsHelper(runtimeOptions);
-        const cleanup = await runtimeStop.cleanupFailedStart(runtimeDir, {
-          helper,
-          executionId: started.executionId,
-          pid: started.pid,
-          processIdentity: started.processIdentity
-        }, runtimeOptions);
-        const failure = new Error(
-          helper
-            ? "Codex isolated helper runtime metadata could not be recorded."
-            : "Codex app-server runtime could not be published safely.",
-          { cause: error }
-        );
-        failure.code = cleanup.cleanupFailed
-          ? (helper
-              ? `${errorPrefix}codex_helper_runtime_cleanup_required`
-              : `${errorPrefix}codex_app_server_cleanup_required`)
-          : (error?.code || (helper
-              ? `${errorPrefix}codex_helper_runtime_metadata_failed`
-              : `${errorPrefix}codex_app_server_metadata_failed`));
-        failure.cleanupRequired = cleanup.cleanupFailed;
-        failure.retryable = false;
-        throw failure;
-      }
-      startedCodexAppServerRuntimes.set(runtimeDir, started.processIdentity?.runtimeToken);
-      return {
-        ...started,
-        reused: false
-      };
-    } finally {
-      await releaseLock();
+      socketOwnerDrained = true;
     }
+
+    const started = await processStart.start({
+      ...runtimeOptions,
+      runtimeDir,
+      socketOwnerDrained
+    });
+    try {
+      await credentials.assertCurrent(started.authStateSignature, runtimeOptions);
+      await runtimeMetadataWriter(runtimeDir, started);
+      await credentials.assertCurrent(started.authStateSignature, runtimeOptions);
+    } catch (error) {
+      const helper = codexAppServerIsHelper(runtimeOptions);
+      const cleanup = await runtimeStop.cleanupFailedStart(runtimeDir, {
+        helper,
+        executionId: started.executionId,
+        pid: started.pid
+      }, runtimeOptions);
+      const failure = new Error(
+        helper
+          ? "Codex isolated helper runtime metadata could not be recorded."
+          : "Codex app-server runtime could not be published safely.",
+        { cause: error }
+      );
+      failure.code = cleanup.cleanupFailed
+        ? (helper
+            ? `${errorPrefix}codex_helper_runtime_cleanup_required`
+            : `${errorPrefix}codex_app_server_cleanup_required`)
+        : (error?.code || (helper
+            ? `${errorPrefix}codex_helper_runtime_metadata_failed`
+            : `${errorPrefix}codex_app_server_metadata_failed`));
+      failure.cleanupRequired = cleanup.cleanupFailed;
+      failure.retryable = false;
+      throw failure;
+    }
+    startedCodexAppServerRuntimes.set(runtimeDir, started.runtimeToken);
+    return {
+      ...started,
+      reused: false
+    };
   }
 
   return Object.freeze({

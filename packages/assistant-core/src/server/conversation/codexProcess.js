@@ -3,20 +3,13 @@ import { chmod, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } fr
 import { createHash, randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
-import { createConversationProcessIdentity } from "./processIdentity.js";
 import { isRecord, normalizePositiveInteger } from "@jskit-ai/kernel/shared/support/normalize";
 import { normalizeNullableText } from "./normalize.js";
 import { codexModelCatalogArguments, prepareCodexModelCatalog, readCodexCustomModels } from "./codexConfiguration.js";
 import { startCodexHistoryAdapter } from "./codexHistoryAdapter.js";
 
 const CODEX_APP_SERVER_METADATA_FILE = "runtime.json";
-const CODEX_APP_SERVER_LOCK_DIR = "runtime.lock";
-const CODEX_APP_SERVER_LOCK_TIMEOUT_MS = 10000;
-const CODEX_APP_SERVER_LOCK_STALE_MS = 120000;
-const CODEX_APP_SERVER_LOCK_OWNERLESS_GRACE_MS = 5000;
 export const CODEX_APP_SERVER_EXECUTION_MODES = Object.freeze({ HELPER: "helper", INTERACTIVE: "interactive" });
-const runtimeProcessIdentity = createConversationProcessIdentity();
 
 // Run in the host-owned execution's leader, independently of subscribers. `env` is the leader's environment.
 export async function runCodexAppServerProcess({
@@ -99,10 +92,6 @@ export function codexAppServerMetadataPath(runtimeDir = "") {
   return path.join(runtimeDir, CODEX_APP_SERVER_METADATA_FILE);
 }
 
-function codexAppServerLockDir(runtimeDir = "") {
-  return path.join(runtimeDir, CODEX_APP_SERVER_LOCK_DIR);
-}
-
 export function normalizeCodexAppServerMetadata(metadata = {}) {
   const normalized = isRecord(metadata) ? metadata : {};
   const endpoint = normalizeNullableText(normalized.endpoint);
@@ -120,11 +109,11 @@ export function normalizeCodexAppServerMetadata(metadata = {}) {
     pid: Number.isSafeInteger(Number(normalized.pid)) ? Number(normalized.pid) : null,
     processCwd: normalizeNullableText(normalized.processCwd),
     processExitVerifiedAt: normalizeNullableText(normalized.processExitVerifiedAt),
-    processIdentity: runtimeProcessIdentity.normalize(normalized.processIdentity),
     processState: normalizeNullableText(normalized.processState),
     provider: normalizeNullableText(normalized.provider),
     readyz: normalizeNullableText(normalized.readyz),
     runtimeDir: normalizeNullableText(normalized.runtimeDir),
+    runtimeToken: normalizeNullableText(normalized.runtimeToken),
     runtimesHash: normalizeNullableText(normalized.runtimesHash),
     schemaVersion: Number(normalized.schemaVersion || 0),
     socketPath: normalizeNullableText(normalized.socketPath),
@@ -183,80 +172,7 @@ export async function tailTextFile(filePath = "", maxBytes = 4096) {
   }
 }
 
-async function readLockOwner(lockDir = "") {
-  try {
-    return JSON.parse(await readFile(path.join(lockDir, "owner.json"), "utf8"));
-  } catch {
-    return {};
-  }
-}
-
-async function lockIsStale(lockDir = "") {
-  const owner = await readLockOwner(lockDir);
-  if (!owner.pid) {
-    // Its owner creates the lock, then writes owner.json: a lock without one is
-    // still being taken unless it has stood that way past the grace period.
-    try {
-      return Date.now() - (await stat(lockDir)).mtimeMs > CODEX_APP_SERVER_LOCK_OWNERLESS_GRACE_MS;
-    } catch {
-      // Released meanwhile: the next attempt takes it.
-      return false;
-    }
-  }
-  if (runtimeProcessIdentity.isProcessAlive(owner.pid)) {
-    const createdAtMs = Date.parse(owner.createdAt || "");
-    return Number.isFinite(createdAtMs) && Date.now() - createdAtMs > CODEX_APP_SERVER_LOCK_STALE_MS;
-  }
-  return true;
-}
-
-export async function acquireCodexRuntimeLock(runtimeDir = "", {
-  busyCode = "codex_runtime_busy",
-  timeoutMs = CODEX_APP_SERVER_LOCK_TIMEOUT_MS
-} = {}) {
-  await ensureWritablePrivateDirectory(runtimeDir);
-  const lockDir = codexAppServerLockDir(runtimeDir);
-  const startedAt = Date.now();
-  while (Date.now() - startedAt <= timeoutMs) {
-    try {
-      await mkdir(lockDir, {
-        mode: 0o700
-      });
-      await writeFile(path.join(lockDir, "owner.json"), `${JSON.stringify({
-        createdAt: new Date().toISOString(),
-        pid: process.pid
-      })}\n`, {
-        mode: 0o600
-      });
-      return async () => {
-        await rm(lockDir, {
-          force: true,
-          recursive: true
-        });
-      };
-    } catch (error) {
-      if (error?.code !== "EEXIST") {
-        throw error;
-      }
-      if (await lockIsStale(lockDir)) {
-        await rm(lockDir, {
-          force: true,
-          recursive: true
-        });
-        continue;
-      }
-      await delay(100);
-    }
-  }
-  const error = Object.assign(new Error("Codex is still reconnecting: its shared runtime is busy starting or stopping. Please try again shortly."), {
-    messageCode: "assistant.codex.stillReconnecting", messageParams: {}
-  });
-  error.code = busyCode;
-  error.retryable = true;
-  throw error;
-}
-
-export const CODEX_APP_SERVER_METADATA_SCHEMA_VERSION = 19;
+export const CODEX_APP_SERVER_METADATA_SCHEMA_VERSION = 20;
 
 export const CODEX_APP_SERVER_PROVIDER_ID = "codex_app_server";
 
@@ -298,22 +214,12 @@ export const CODEX_APP_SERVER_RUNTIME_STATUS = Object.freeze({
   INCOMPATIBLE: "incompatible",
   LIVE: "live",
   MISSING: "missing",
-  SUSPECT: "suspect",
-  // Its process table could not be read, so it is neither reused nor replaced.
-  UNVERIFIED: "unverified"
+  SUSPECT: "suspect"
 });
 
 export const CODEX_APP_SERVER_PROCESS_STATE = Object.freeze({
   RUNNING: "running",
   STOPPED: "stopped"
-});
-
-export const CODEX_APP_SERVER_PROCESS_IDENTITY_STATUS = Object.freeze({
-  ABSENT: "absent",
-  AMBIGUOUS: "ambiguous",
-  EXACT: "exact",
-  INVALID: "invalid",
-  MISMATCH: "mismatch"
 });
 
 export function stableHash(value) {
@@ -523,9 +429,9 @@ export function codexAppServerTerminalEnvHash(terminalEnv = {}) {
 }
 
 export function codexHistoryAdapterUrlIsValid(baseUrl, token) {
-  // Only this adapter URL shape serves thread-bound compaction recovery. Any
-  // other shape keeps its process identity readable but is retired through
-  // normal owned cleanup.
+  // Only this adapter URL shape serves thread-bound compaction recovery. A
+  // runtime with any other shape is not reused and is retired through normal
+  // owned cleanup.
   const match = typeof baseUrl === "string" && /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})\/[0-9a-f-]{36}\/v2$/iu.exec(baseUrl);
   return Boolean(match && Number(match[1]) <= 65535 && baseUrl.endsWith(`/${token}/v2`));
 }
@@ -537,27 +443,10 @@ export function codexAppServerLivenessTimeoutMs(options = {}) {
   );
 }
 
-export function codexAppServerProcessCommandHash({
-  codexArgs = [],
-  codexCommand = "",
-  executionMode = "",
-  processCwd = "",
-  runtimeDir = ""
-} = {}) {
-  return stableHash(JSON.stringify({
-    codexArgs,
-    codexCommand: normalizeNullableText(codexCommand),
-    executionMode: codexAppServerExecutionMode({ executionMode }),
-    processCwd: normalizeNullableText(processCwd),
-    runtimeDir: normalizeNullableText(runtimeDir)
-  }));
-}
-
 /** Default environment names the runtime and its process leader share. */
 export const CODEX_APP_SERVER_DEFAULT_ENVIRONMENT = Object.freeze({
   runtimeToken: "JSKIT_EXECUTION_RUNTIME_TOKEN",
-  modelCatalogSource: "JSKIT_CODEX_MODEL_CATALOG_SOURCE",
-  commandHash: "JSKIT_EXECUTION_COMMAND_HASH"
+  modelCatalogSource: "JSKIT_CODEX_MODEL_CATALOG_SOURCE"
 });
 
 /** The PreToolUse hook that routes native Bash commands through the host's wrapper. */

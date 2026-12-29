@@ -228,7 +228,7 @@ test("deleting an expired ephemeral helper receipt starts no Codex app-server an
   assert.equal(result.conversationExpired, true);
   assert.equal(result.providerExit.stopped, true);
   assert.deepEqual(calls, [`live:${sessionKey}:true`, "lock:codex-helper:retained:/runtime/retained", "retained:retained"],
-    "only this session's unshared retained runtime is stopped, under its own runtime lock, and nothing is started");
+    "only this session's unshared retained runtime is stopped, in its own runtime lifecycle queue, and nothing is started");
 });
 
 test("an account-change invalidation stops runtimes", async () => {
