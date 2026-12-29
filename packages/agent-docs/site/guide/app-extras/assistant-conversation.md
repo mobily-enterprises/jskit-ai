@@ -3292,10 +3292,20 @@ canonical final receipts. Failed native cleanup retains its original retry owner
 Advanced hosts may supply `host.execution` with `start`/`stop`, `host.env`,
 `host.commands.claude` and `host.limits`. The common execution request carries the
 executable, arguments, directory, environment, stream requirement and resource
-limits. The supplied local facility rejects unenforceable resource limits. It
-does not recover ownership of an unknown process after a hard application crash;
-that requires operator cleanup or a host with durable execution ownership. Clean
-runtime shutdown drains its owned processes and preserves native history for resume.
+limits. The supplied local facility rejects unenforceable resource limits. Each
+process it starts leads its own process group, and its processes live and end
+with the server that started them: with its first process group it starts a
+reaper process, which ends every group still held when the server ends in any
+way (a crash, `SIGKILL`, a closed terminal), with `SIGTERM` and then `SIGKILL`
+after the 3-second grace an ordinary stop gives. Each execution id it hands out
+is `<bootId>:<uuid>`, where `bootId` is new for each server process. A
+`stop(id, { allowMissingRecordScopeRecovery: true })` for an id the facility
+does not hold answers `{ ok: true, scopeEmpty: true, stopped: false }` when the
+id is another boot's (the reaper ended that server's groups) or a finished one
+of this boot, and `{ ok: false, scopeEmpty: false }` when another local facility
+in this process still holds it or the id has no boot prefix; without that option
+the stop throws. Clean runtime shutdown drains its owned processes and preserves
+native history for resume.
 
 For account inspection, an explicitly supplied `host.execution.run` receives
 the native status command with `mode: "capture"`, `cwd`, `baseEnv`, `signal`,
@@ -3304,25 +3314,6 @@ finite account-check policy independently of the conversation service policy;
 the status command runs in the credential home. Hosts without this operation
 retain the supplied streaming capture and cleanup path. Applications still use
 the same conversation API.
-
-Advanced execution hosts can use `createConversationProcessIdentity()` from
-`/server/conversation` for the extracted Linux process-group ownership checks.
-Supply the environment variable names carrying the runtime token and command
-hash. `capture()` records the leader's start time; `inspect()` checks the leader
-and marked descendant groups; `stop()` rechecks ownership before signalling and
-escalation. Ambiguous or unreadable ownership does not authorize signalling.
-A process table that cannot be read (`/proc` on Linux, `ps` on macOS), or a
-process in it whose stat or environment read fails for any reason but its
-having gone or belonging to another user, refuses the check: `inspect()` is
-`ambiguous` with `processTableError` naming the error, and `stop()` returns
-it with `processExitVerified: false`. The Codex runtime then neither reuses
-nor replaces its earlier app-server: `ensure` fails with
-`<errorPrefix>codex_app_server_process_identity_unreadable`, retryable. An
-ambiguous group whose table was read, such as one whose members are still
-settling, stays reusable.
-The caller must validate its persisted metadata contract before requesting these
-operations and must retain managed-execution authority where one exists. This
-facility leaves native server sharing and conversation lifetime to their owners.
 
 ### Supplied Codex integration
 
@@ -3339,6 +3330,24 @@ observer connections on a shared server per account/runtime scope. Stopping or
 closing one conversation leaves other consumers' work and shared server intact. The
 former process-per-conversation launcher has been removed.
 
+A Codex app-server lives and ends with the server process that started it, as
+Claude and OpenCode processes do. The runtime reuses only an app-server this
+process started (its `runtime.json`, schema 20, records the `runtimeToken` this
+process gave it). Any other `runtime.json` in the runtime directory, whatever
+its schema, including one an earlier release wrote, is an earlier server's: its
+app-server is retired, never reused. Before a single new launch the runtime
+stops it through `execution.stop(executionId, { allowMissingRecordScopeRecovery: true })`,
+and only an answer of `scopeEmpty: true` proves it gone. An unproven stop
+refuses the launch with `<errorPrefix>codex_app_server_cleanup_required`
+(`cleanupRequired: true`, not retryable); a socket that still answers after a
+proven stop refuses it with `<errorPrefix>codex_app_server_runtime_busy`,
+retryable. An app-server this process started is stopped the same way before it
+is replaced, and an unproven stop refuses with
+`<errorPrefix>codex_app_server_process_identity_unverified`
+(`cleanupRequired: true`, not retryable). `ensure` and `stop` on one runtime
+directory run one after the other in this process; there is no cross-process
+lock, process-identity check or command hash.
+
 Every Codex process this owner launches (the shared app-server in interactive and
 Helper mode, and a local `codexInteractiveArguments()` terminal) starts with
 `-c features.plugins=false -c features.apps=false`. Codex otherwise syncs the
@@ -3350,14 +3359,14 @@ processes pass `-c features.daemon_auto_start=false`, because Codex's terminal
 (on by default in 0.163) otherwise starts a shared app-server daemon whose detached
 updater keeps it running after the terminal closes.
 
-The existing owner preserves per-directory startup serialization, waiter
+The existing owner preserves per-directory serialization of `ensure` and `stop`, waiter
 revalidation, compatibility and liveness checks, verified retirement, helper
 preparation and startup/publication cleanup. Execution and credential facilities
 supply host policy; native threads remain independent.
 The extracted `runCodexAppServerProcess()` leader already owns startup catalogue
 preparation and the combined Codex/history-adapter lifetime. Its caller supplies
 the command, runtime directory, runtime token and offered model definitions;
-the shared runtime coordinates reuse and recovery around this leader.
+the shared runtime coordinates in-process reuse and recovery around this leader.
 
 The existing native connection/thread owner has also moved into
 `CodexAppServerAgentProvider` under `/server/codex-provider`. It consumes that shared
@@ -3508,9 +3517,18 @@ and validates no other provider. Changed account fingerprints still require an
 explicit existing replacement/selection operation or another conversation;
 provider retirement does not weaken the native account guard.
 
-A custom Codex execution facility supplies `run()` for capture/detached requests
-and `stop()` with confirmed scope cleanup. The supplied local facility supports
-both. An existing managed native integration may supply `host.codex({ providerId })`
+A custom Codex execution facility supplies `run()` for capture/detached requests,
+`stop(id, options)` with confirmed scope cleanup and an optional `prepare()`,
+which the runtime awaits before it stops or starts an app-server. `stop` must
+accept `allowMissingRecordScopeRecovery: true` for an execution it holds no
+record of, answering `scopeEmpty: true` only when it can prove that execution's
+scope is empty. The supplied local facility supports `run()` and `stop()`.
+`createCodexAppServerRuntime()` throws a `TypeError` naming any removed option
+it is still given: `stopOwned`, `authoritative` or `processGroupIsAlive` on its
+`execution`, or `commandHashEnvironmentName` in its `configuration`.
+`CodexAppServerAgentProvider` throws the same way for `processIdentityInspector`,
+`signalProcessGroup`, `verifyOwnerScope` or `processGroupIsAlive` in its
+`host.parameters`. An existing managed native integration may supply `host.codex({ providerId })`
 with its prepared runtime, parameters, credential-state and execution facilities,
 configuration and native options. This is a host-policy seam for existing managed
 integrations; it supplies no alternative native process or protocol algorithm.
@@ -3628,7 +3646,7 @@ owners. A custom host does not create another sender, monitor or receipt journal
 | `/server/opencode-client` | Preserve and retire authorized native history through the existing shared client. |
 | `/shared/native-providers` | Native provider/model facts; the application still chooses its offerings and permissions. |
 
-The advanced storage, transcript, hook and process-identity helpers already
+The advanced storage, transcript and hook helpers already
 exported by `/server/conversation` support an application's existing storage or
 execution boundary. They are not required beside `createConversationRuntime`
 and a supplied storage adapter. The sections below explain their contracts.
@@ -4115,7 +4133,7 @@ and configured managed execution; application admission, renewal policy and
 terminal/attachment cleanup remain outside that native release sequence.
 The same provider owner releases preserved process-exit proof only after its
 original shared-peer and persisted-runtime checks. It reuses the existing
-disk-locked stop and post-stop existence evidence; authorized lifecycle policy,
+verified stop and post-stop existence evidence; authorized lifecycle policy,
 metadata-to-host preparation and application result/error projection stay with
 the host.
 For supplied provider sessions, output preparation returns identity and lazy runtime
