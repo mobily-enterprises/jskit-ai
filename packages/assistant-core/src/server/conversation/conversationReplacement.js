@@ -3,11 +3,11 @@ import { randomUUID } from "node:crypto";
 import { normalizeConversationConfiguration } from "./configuration.js";
 import { createConversationRuntimeReplacement,
   releaseConversationRuntimeBinding, finishConversationRuntimeReplacement,
-  conversationNativeIdentity } from "./runtimeStateUpgrade.js";
+  conversationNativeIdentity, conversationRuntimeRequest, retainedConversationRuntimeSegment } from "./runtimeStateUpgrade.js";
 import { createConversationChangeover, conversationContinuity, conversationHistoryVersions, keepsConversationRevisions } from "./continuity.js";
 import { failure } from "./conversationRefusals.js";
 import { changeoverBriefingPending } from "./changeoverRecord.js";
-import { retainedSegments, runtimeChangeoverRecord } from "./conversationReads.js";
+import { retainedSegments } from "./conversationReads.js";
 
 /** @typedef {import("./conversationEntries.js").ConversationEntry} ConversationEntry */
 
@@ -102,7 +102,7 @@ function createConversationReplacement({ storage, providers, events, entries, re
     if (pending && !isDeepStrictEqual(pending.request, request)) throw failure("Retry the unfinished native replacement before starting another one.", "conversation_replacement_unfinished", 409, { messageCode: "assistant.conversation.replacementUnfinished" });
     if (state.segmentId !== input.expectedSegmentId) throw failure("The native predecessor has changed. Read the conversation before replacing it.", "conversation_predecessor_changed", 409, { messageCode: "assistant.conversation.predecessorChanged" });
     if (!selection && retainedSegments(state).some(segment => segment.request)) throw failure("Resolve pending delivery before replacing native history. Another engine may be selected while its receipt stays pending.", "conversation_delivery_uncertain", 409, { messageCode: "assistant.conversation.pendingDeliveryBeforeReplace" });
-    if (!selection && !pending && changeoverBriefingPending(runtimeChangeoverRecord(state))) throw failure("Deliver the previous replacement's briefing before replacing native history again.", "conversation_briefing_before_replacement", 409, { messageCode: "assistant.conversation.briefingBeforeReplacement" });
+    if (!selection && !pending && changeoverBriefingPending(state.changeover)) throw failure("Deliver the previous replacement's briefing before replacing native history again.", "conversation_briefing_before_replacement", 409, { messageCode: "assistant.conversation.briefingBeforeReplacement" });
     if (entry.executionFailure && !pending) throw entry.executionFailure;
     const engine = pending?.engine || input.engine || state.engine;
     const configuration = pending?.configuration || (input.configuration
@@ -120,10 +120,7 @@ function createConversationReplacement({ storage, providers, events, entries, re
       await storage.write(entry.id, async transaction => {
         const metadata = await transaction.readMetadata();
         const current = metadata.runtime;
-        current.predecessors.push({ segmentId: current.segmentId, engine: current.engine,
-          configuration: current.configuration, binding: current.binding, seen: current.seen,
-          ...(current.seenThrough !== undefined ? { seenThrough: current.seenThrough } : {}),
-          request: current.request, successorId: current.segmentId, replacement: request });
+        current.predecessors.push({ ...retainedConversationRuntimeSegment(current), successorId: current.segmentId, replacement: request });
         current.configuration = structuredClone(configuration);
         await transaction.writeMetadata(metadata);
       });
@@ -140,6 +137,15 @@ function createConversationReplacement({ storage, providers, events, entries, re
             (engine !== "opencode" || segment.configuration.integrationId === configuration.integrationId));
         }
       }
+      // A destination whose engine's changeover entry is its own (the current segment, or the latest retained one of
+      // its engine, also the last one retained) restores that entry's history cursor, which may have moved on since
+      // it was retained. Another one (an OpenCode segment of another integration) restores its own retained snapshot.
+      const restored = destination && (destination === state ||
+        retainedSegments(state).findLast(segment => segment.engine === destination.engine) === destination &&
+        state.predecessors.findLast(segment => segment.engine === destination.engine).segmentId === destination.segmentId) &&
+        state.changeover.engines[destination.engine];
+      const restoredCursor = restored ? { seen: restored.seen, seenThrough: restored.seenThrough }
+        : destination ? { seen: destination.seen, seenThrough: destination.seenThrough } : null;
       if (engine !== "api" && (input.briefing || "").length > maximumContinuity) throw new Error("The continuity briefing exceeds the configured history budget.");
       // Only a new API segment reads the transcript: its briefing, and the history it starts from (a
       // revision, when the storage keeps them).
@@ -156,12 +162,13 @@ function createConversationReplacement({ storage, providers, events, entries, re
       pending = createConversationRuntimeReplacement({ request, engine, configuration: structuredClone(configuration),
         reason: selection ? state.engine === engine ? "model-change" : "engine-change" : input.reason,
         segmentId: destination?.segmentId || randomUUID(), continuity, historyAfterTurnId: started?.historyAfterTurnId,
-        ...(destination ? { seen: destination.seen, seenThrough: destination.seenThrough }
-          : started?.seenThrough !== undefined ? { seen: {}, seenThrough: started.seenThrough }
-            : { seen: started ? conversationHistoryVersions(started.history) : {} }), destination });
+        ...(restoredCursor || (started?.seenThrough !== undefined ? { seen: {}, seenThrough: started.seenThrough }
+            : { seen: started ? conversationHistoryVersions(started.history) : {} })),
+        destination: destination && { binding: destination.binding, request: destination === state ? conversationRuntimeRequest(state) : destination.request } });
     }
 
-    function saveReplacement() {
+    /** Saves the replacement's allocation and, once its native conversation prepares, the changeover's record of it. */
+    function saveReplacement(prepared) {
       return storage.write(entry.id, async transaction => {
         const metadata = await transaction.readMetadata();
         if (metadata.runtime.segmentId !== input.expectedSegmentId || metadata.runtime.replacement &&
@@ -169,6 +176,7 @@ function createConversationReplacement({ storage, providers, events, entries, re
           throw failure("The saved replacement changed before it could be written.", "conversation_replacement_changed_before_write", 409, { messageCode: "assistant.conversation.replacementChangedBeforeWrite" });
         }
         metadata.runtime.replacement = pending;
+        if (prepared) metadata.runtime.changeover.replacement = prepared;
         await transaction.writeMetadata(metadata);
       });
     }
@@ -222,8 +230,7 @@ function createConversationReplacement({ storage, providers, events, entries, re
         state: {
           read: delivery.changeoverState(entry).read,
           async write(value) {
-            pending.preparedAt = value.replacement.preparedAt;
-            await saveReplacement();
+            await saveReplacement(value.replacement);
           },
           transaction: replacementTransaction
         },

@@ -12,6 +12,7 @@ import { createSchema } from "json-rest-schema";
 import { measuredConversationStorage, sendCostAt, withoutSize } from "./fixtures/longConversation.js";
 import { testEnvironment } from "../../../tooling/test-support/testEnvironment.mjs";
 import { createAiConnectionResolver } from "../../connectors-catalog/src/server/ai.js";
+import { savedRequest, savedSeen } from "./fixtures/runtimeChangeover.js";
 
 const configuration = { systemPrompt: "Fresh instructions", integrationId: "assistant" };
 const input = { messageId: "first", text: "Hello" };
@@ -1187,7 +1188,7 @@ test("OpenCode explicit selection recovers an older mismatched configuration wit
   await assert.rejects(f.conversation.send({ messageId: "rejected-greeting", text: "Do not replay this greeting" }),
     /another OpenCode account/);
   await f.conversation.wait();
-  const rejected = await f.storage.read("conversation", async tx => (await tx.readMetadata()).runtime.request);
+  const rejected = await f.storage.read("conversation", async tx => savedRequest((await tx.readMetadata()).runtime));
   assert.equal(rejected.messageId, "rejected-greeting");
   assert.equal(rejected.attempted, false);
   assert.deepEqual(await f.binding(), { ...oldBinding, executionId: "", processDirectory: "" });
@@ -1227,11 +1228,11 @@ test("OpenCode provider selection retains an uncertain predecessor without resen
   await assert.rejects(f.conversation.send({ messageId: "unknown-old-id", text: "lost" }));
   const before = await f.conversation.wait();
   const metadata = await f.storage.read("conversation", tx => tx.readMetadata());
-  assert.equal(metadata.runtime.request.attempted, true);
+  assert.equal(savedRequest(metadata.runtime).attempted, true);
   await f.conversation.select({ operationId: "switch-with-unknown", expectedSegmentId: before.segmentId,
     engine: "opencode", configuration: { ...configuration, integrationId: "flash" } });
   const saved = await f.storage.read("conversation", tx => tx.readMetadata());
-  assert.deepEqual(saved.runtime.predecessors.at(-1).request, metadata.runtime.request);
+  assert.deepEqual(saved.runtime.predecessors.at(-1).request, savedRequest(metadata.runtime));
   assert.deepEqual(await f.conversation.inspectDelivery({ messageId: "unknown-old-id" }), { status: "unknown", messageId: "unknown-old-id" });
   await assert.rejects(f.conversation.send({ messageId: "unknown-old-id", text: "lost" }), retainedDeliveryRefusal);
   assert.equal((await f.trace()).filter(row => row.url?.endsWith("/prompt_async")).length, 1);
@@ -1243,11 +1244,11 @@ test("OpenCode fresh native selection retains an uncertain predecessor without r
   await assert.rejects(f.conversation.send({ messageId: "unknown-old-id", text: "lost" }));
   const before = await f.conversation.wait();
   const metadata = await f.storage.read("conversation", tx => tx.readMetadata());
-  assert.equal(metadata.runtime.request.attempted, true);
+  assert.equal(savedRequest(metadata.runtime).attempted, true);
   await f.conversation.select({ operationId: "fresh-with-unknown", expectedSegmentId: before.segmentId,
     engine: "opencode", configuration: { ...configuration, effort: "high" }, retireNative: true });
   const saved = await f.storage.read("conversation", tx => tx.readMetadata());
-  assert.deepEqual(saved.runtime.predecessors.at(-1).request, metadata.runtime.request);
+  assert.deepEqual(saved.runtime.predecessors.at(-1).request, savedRequest(metadata.runtime));
   assert.notEqual(saved.runtime.binding.directory, metadata.runtime.binding.directory);
   assert.equal(saved.runtime.binding.sessionId, "");
   await assert.rejects(f.conversation.send({ messageId: "unknown-old-id", text: "lost" }), retainedDeliveryRefusal);
@@ -2046,7 +2047,7 @@ test("completed OpenCode prepared reply preserves native receipt and publishes o
     const { conversationMessageIdentity, conversationMessageVersion } = await import("../src/server/conversation/continuity.js");
     const assistantIdentity = conversationMessageIdentity(plain.turnId, one.assistant);
     const after = await f.storage.read("conversation", tx => tx.readMetadata());
-    assert.deepEqual(after.runtime.seen, { ...before.runtime.seen,
+    assert.deepEqual(savedSeen(after.runtime), { ...savedSeen(before.runtime),
       [assistantIdentity]: conversationMessageVersion(one.assistant, { includeData: true }) });
     const savedRaw = await f.storage.read("conversation", tx => tx.readTurn(receipt.turnId));
     assert.deepEqual(savedRaw, { ...raw, metadata: { ...raw.metadata,
@@ -2054,7 +2055,7 @@ test("completed OpenCode prepared reply preserves native receipt and publishes o
     await f.reopen();
     assert.deepEqual(await (await f.prepare(receipt)).publishReply({ turnId: plain.turnId }), one);
     assert.deepEqual(await f.storage.read("conversation", tx => tx.readTurn(receipt.turnId)), savedRaw);
-    assert.deepEqual((await f.storage.read("conversation", tx => tx.readMetadata())).runtime.seen, after.runtime.seen);
+    assert.deepEqual(savedSeen((await f.storage.read("conversation", tx => tx.readMetadata())).runtime), savedSeen(after.runtime));
     const restored = await f.binding();
     for (const key of ["sessionId", "accountIdentity", "workdir", "directory", "databasePath", "runtimeDirectory"]) {
       assert.equal(restored[key], binding[key]);

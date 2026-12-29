@@ -3,6 +3,7 @@ import { createReentrantConversationStorage } from "./storage.js";
 import { isCompletedEnvelopeTurn } from "./transcript.js";
 import { conversationAgentRunRecord, conversationAgentRunEvent } from "./agentRun.js";
 import { keepsConversationRevisions } from "./continuity.js";
+import { conversationRuntimeRequest } from "./runtimeStateUpgrade.js";
 
 /** @typedef {import("../types.js").ConversationTranscript} ConversationTranscript */
 /** @typedef {import("../types.js").ConversationStreams} ConversationStreams */
@@ -249,7 +250,7 @@ export function createCodexConversationStore({ storage, scope, segmentId, isCurr
       if (!isCurrent() || runtime.segmentId !== segmentId || runtime.engine !== "codex") {
         throw new Error("A retired native conversation cannot read current delivery metadata.");
       }
-      const request = runtime.request;
+      const request = conversationRuntimeRequest(runtime);
       return JSON.stringify({ engines: { codex: { pending: request && { ...request,
         displayMessage: request.displayMessage ?? request.text,
         displayAttachments: request.displayAttachments ?? request.attachments } } } });

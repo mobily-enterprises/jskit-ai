@@ -118,9 +118,8 @@ test("an API send reads and writes as much at 12,000 saved turns as at 500, in a
     // The state the API engine saved, before this release, while it answered every saved turn: its segment,
     // and every version each request sent.
     const { runtime } = await (await fixture(t)).storage.read("one", transaction => transaction.readMetadata());
-    const { seenThrough: _kept, ...segment } = runtime;
-    record.metadata = { runtime: { ...segment, lastEngine: "api",
-      seen: conversationHistoryVersions([...record.turns].map(([turnId, turn]) => ({ turnId, ...turn }))) } };
+    record.metadata = { runtime: { ...runtime, changeover: { lastEngine: "api", engines: { api: {
+      seen: conversationHistoryVersions([...record.turns].map(([turnId, turn]) => ({ turnId, ...turn }))) } } } } };
     const f = await fixture(t, { storage: measured.storage, resume: true });
     return async messageId => {
       await f.conversation.send({ messageId, text: `Question ${messageId}` });
@@ -134,9 +133,8 @@ test("an API send reads and writes as much at 12,000 saved turns as at 500, in a
 test("an API send after a renewal reads as many turns at 3,000 earlier turns as at 500", async t => {
   const costs = await sendCostAt(async (measured, record) => {
     const { runtime } = await (await fixture(t)).storage.read("one", transaction => transaction.readMetadata());
-    const { seenThrough: _kept, ...segment } = runtime;
-    record.metadata = { runtime: { ...segment, lastEngine: "api",
-      seen: conversationHistoryVersions([...record.turns].map(([turnId, turn]) => ({ turnId, ...turn }))) } };
+    record.metadata = { runtime: { ...runtime, changeover: { lastEngine: "api", engines: { api: {
+      seen: conversationHistoryVersions([...record.turns].map(([turnId, turn]) => ({ turnId, ...turn }))) } } } } };
     const f = await fixture(t, { storage: measured.storage, resume: true });
     // The renewal starts a new API segment: the earlier turns reach the model only through its briefing.
     const { segmentId } = await f.conversation.read();
@@ -341,7 +339,7 @@ test("API compaction stores its summary with the last turn it covers, and later 
   const turnIds = first.conversationLog.map(turn => turn.turnId);
   const after = turnIds.slice(turnIds.indexOf(summary.throughTurnId) + 1);
   assert.ok(after.length >= 2 && after.length < turnIds.length);
-  const seen = (await storage.read("one", transaction => transaction.readMetadata())).runtime.seen;
+  const seen = (await storage.read("one", transaction => transaction.readMetadata())).runtime.changeover.engines.api.seen;
   await f.conversation.send({ messageId: "two", text: "Continue" });
   const second = await f.conversation.wait();
   const last = f.requests.at(-1);
@@ -349,7 +347,7 @@ test("API compaction stores its summary with the last turn it covers, and later 
   assert.deepEqual(last.messages.slice(0, -1).filter(message => message.role === "user").map(message => message.content),
     [...second.conversationLog.filter(turn => after.includes(turn.turnId)).map(turn => turn.user.text), "Continue"]);
   assert.deepEqual(await storage.read("one", transaction => transaction.readSummary()), summary, "A short remainder is not compacted again");
-  const later = (await storage.read("one", transaction => transaction.readMetadata())).runtime.seen;
+  const later = (await storage.read("one", transaction => transaction.readMetadata())).runtime.changeover.engines.api.seen;
   assert.ok(Object.keys(seen).every(id => Object.hasOwn(later, id)), "Versions saved before the summary still stand");
 });
 
@@ -1303,7 +1301,7 @@ test("pending requests expose authored input without the private native delivery
   assert.deepEqual(result.pendingRequest, authored);
   assert.equal(JSON.stringify(result).includes("Private native catchup"), false);
   assert.equal(JSON.stringify(result).includes("private-native-identity"), false);
-  assert.equal((await f.storage.read("one", transaction => transaction.readMetadata())).runtime.version, 3,
+  assert.equal((await f.storage.read("one", transaction => transaction.readMetadata())).runtime.version, 4,
     "The connected live writer uses the native journal format");
 });
 
@@ -1326,7 +1324,8 @@ test("file-backed runtime resumes its transcript, prompt and receipts without re
 test("an API reservation interrupted before admission is not dispatched on reopen", async t => {
   const storage = createMemoryConversationStorage();
   await storage.write("one", transaction => transaction.writeMetadata({ runtime: {
-    version: 3, lastEngine: "api", segmentId: "initial", predecessors: [], seen: {}, engine: "api", configuration, request: { ...input, at: new Date().toISOString() }
+    version: 4, segmentId: "initial", predecessors: [], changeover: { lastEngine: "api", engines: { api: { seen: {} } } }, engine: "api", configuration,
+    request: { ...input, at: new Date().toISOString() }
   } }));
   const f = await fixture(t, { storage, resume: true });
   assert.equal((await f.conversation.read()).status, "ready");
@@ -1369,7 +1368,8 @@ test("revoked subscriptions do not receive further model output", async t => {
 test("a saved running turn is marked interrupted and its accepted message is not replayed", async t => {
   const storage = createMemoryConversationStorage();
   await storage.write("one", async transaction => {
-    await transaction.writeMetadata({ runtime: { version: 3, lastEngine: "api", segmentId: "initial", predecessors: [], seen: {}, engine: "api", configuration } });
+    await transaction.writeMetadata({ runtime: { version: 4, segmentId: "initial", predecessors: [],
+      changeover: { lastEngine: "api", engines: { api: { seen: {} } } }, engine: "api", configuration } });
     await transaction.appendMessage("000001", { ...input, role: "user", at: new Date().toISOString(), attachments: [],
       turnMetadata: { runtime: { engine: "api", segmentId: "initial", status: "running" } } });
   });
@@ -1383,8 +1383,8 @@ test("a turn set running after an open looked is marked interrupted at the next 
   const storage = createMemoryConversationStorage();
   const turn = (id, messageId, status) => storage.write("one", transaction => transaction.appendMessage(id, { messageId, text: messageId,
     role: "user", at: new Date().toISOString(), attachments: [], turnMetadata: { runtime: { engine: "api", segmentId: "initial", status } } }));
-  await storage.write("one", transaction => transaction.writeMetadata({ runtime: { version: 3, lastEngine: "api", segmentId: "initial",
-    predecessors: [], seen: {}, engine: "api", configuration } }));
+  await storage.write("one", transaction => transaction.writeMetadata({ runtime: { version: 4, segmentId: "initial",
+    predecessors: [], changeover: { lastEngine: "api", engines: { api: { seen: {} } } }, engine: "api", configuration } }));
   await turn("000001", "answered", "complete");
   await (await fixture(t, { storage, resume: true })).runtime.close();
   // A run the application's restart cut short, after that open.

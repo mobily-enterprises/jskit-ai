@@ -4,7 +4,7 @@ import { normalizeConversationConfiguration } from "./configuration.js";
 import { createReentrantConversationStorage } from "./storage.js";
 import { keepsConversationRevisions } from "./continuity.js";
 import { createCodexConversationStore } from "./codexConversationStore.js";
-import { conversationNativeBinding, hasUnfinishedConversationRewind } from "./runtimeStateUpgrade.js";
+import { conversationNativeBinding, dropConversationRuntimeRequest, hasUnfinishedConversationRewind } from "./runtimeStateUpgrade.js";
 import { failure, stateErrorFields } from "./conversationRefusals.js";
 
 /** @typedef {import("./provider.js").ConversationDriver} ConversationDriver */
@@ -74,16 +74,15 @@ import { failure, stateErrorFields } from "./conversationRefusals.js";
  * @property {object} configuration
  * @property {string | null} segmentId
  * @property {any} [binding]
- * @property {any} [request] The request whose delivery is unconfirmed.
+ * @property {any} [request] The request whose delivery is unconfirmed: a runtime-owned state keeps its authored fields here.
  * @property {any} [replacement]
  * @property {any} [nativeTurn]
  * @property {unknown} [nativeResult]
- * @property {string} [lastEngine] A runtime-owned state's engine that delivered the last turn.
- * @property {object | null} [changeover] A host-bound state's changeover record, as its host stores it.
+ * @property {object | null} [changeover] The changeover record: a host-bound state's as its host stores it, and a
+ *   runtime-owned state's own (version 4), with each engine's history cursor and pending attempt and its last engine.
  * @property {any[]} [predecessors]
  * @property {any} [continuity]
  * @property {any[]} [continuityAttachments]
- * @property {Record<string, string>} [seen]
  */
 
 /**
@@ -224,8 +223,11 @@ function createConversationEntries({ storage, transcript, streams, providers, ev
       if (configuration) configuration = normalizeConversationConfiguration(configuration, { engine: entry.engine, defaultIntegrationId });
       const driver = entry.driver = providers.createDriver(entry.engine, entry.host);
       if (metadata.runtime) {
-        if (metadata.runtime.version !== 3 || typeof metadata.runtime.lastEngine !== "string" || typeof metadata.runtime.segmentId !== "string" || !metadata.runtime.segmentId || !Array.isArray(metadata.runtime.predecessors)) {
-          throw failure("This conversation needs its offline runtime-state upgrade before it can be opened. Its saved requests were not replayed or changed.", "conversation_storage_version");
+        const changeover = metadata.runtime.changeover;
+        if (metadata.runtime.version !== 4 || !changeover || typeof changeover !== "object" || Array.isArray(changeover) ||
+            typeof changeover.lastEngine !== "string" || !changeover.engines || typeof changeover.engines !== "object" ||
+            typeof metadata.runtime.segmentId !== "string" || !metadata.runtime.segmentId || !Array.isArray(metadata.runtime.predecessors)) {
+          throw failure("This conversation needs its offline runtime-state upgrade (upgradeConversationRuntimeState) to version 4 before it can be opened. Its saved requests were not replayed or changed.", "conversation_storage_version");
         }
         if (hasUnfinishedConversationRewind(metadata.runtime)) {
           throw failure("This conversation has an unfinished Undo operation from an earlier runtime. Inspect its saved native and local history offline before opening it; no history was changed.", "conversation_rewind_inspection_before_open", 409, { messageCode: "assistant.conversation.rewindInspectionBeforeOpen" });
@@ -246,8 +248,8 @@ function createConversationEntries({ storage, transcript, streams, providers, ev
       } else {
         driver.validateConfiguration(configuration);
         const empty = !(await transaction.listTurnIds()).length;
-        metadata.runtime = { version: 3, segmentId: randomUUID(), engine: entry.engine, configuration: structuredClone(configuration), predecessors: [], seen: {},
-          lastEngine: empty ? entry.engine : "" };
+        metadata.runtime = { version: 4, segmentId: randomUUID(), engine: entry.engine, configuration: structuredClone(configuration), predecessors: [],
+          changeover: { lastEngine: empty ? entry.engine : "", engines: { [entry.engine]: { seen: {} } } } };
         // A conversation without turns has no work a restart interrupted: later opens look only at what changes.
         if (empty && keepsConversationRevisions(transaction)) metadata.runtime.openedThrough = await transaction.readRevision();
         if (driver.createBinding) metadata.runtime.binding = await driver.createBinding();
@@ -255,8 +257,9 @@ function createConversationEntries({ storage, transcript, streams, providers, ev
       // An API segment's list of every version it has sent becomes a revision (seenThrough), once:
       // nothing reads the list, and it grew with the conversation.
       if (keepsConversationRevisions(transaction)) {
-        for (const segment of [metadata.runtime, ...metadata.runtime.predecessors]) {
-          if (segment.engine === "api" && segment.seenThrough === undefined) Object.assign(segment, { seen: {}, seenThrough: await transaction.readRevision() });
+        const api = metadata.runtime.changeover.engines.api;
+        for (const segment of [...(api ? [api] : []), ...metadata.runtime.predecessors.filter(segment => segment.engine === "api")]) {
+          if (segment.seenThrough === undefined) Object.assign(segment, { seen: {}, seenThrough: await transaction.readRevision() });
         }
       }
       await transaction.writeMetadata(metadata);
@@ -277,7 +280,7 @@ function createConversationEntries({ storage, transcript, streams, providers, ev
    * @param {string} error
    */
   async function interruptStoredWork(transaction, runtime, driver, turns, error) {
-    if (runtime.request && driver.admissionBeforeDispatch) delete runtime.request;
+    if (runtime.request && driver.admissionBeforeDispatch) dropConversationRuntimeRequest(runtime);
     else if (runtime.request) runtime.request.error = "The previous submission was interrupted. Check delivery before submitting it again.";
     for await (const turn of turns) {
       if (turn.metadata?.runtime?.status === "running") {
@@ -341,10 +344,10 @@ function createConversationEntries({ storage, transcript, streams, providers, ev
 
   /**
    * The saved state of a conversation. A bound native conversation keeps its original run,
-   * identity and delivery files, so its state is a read projection, never a runtime-v3 record or a
+   * identity and delivery files, so its state is a read projection, never a runtime-v4 record or a
    * backfill; reading it brings the entry's segment up to date with the host's native thread. Its
-   * `changeover` is the host's changeover record as its state facility read it, for the changeover
-   * record accessors, which read a runtime-owned state through `runtimeChangeoverRecord`.
+   * `changeover` is the host's changeover record as its state facility read it, so the changeover
+   * record accessors read it as they read a runtime-owned state's own `changeover`.
    * @param {ConversationEntry} entry
    * @param {object} [context]
    * @returns {Promise<ConversationState>}
