@@ -8,7 +8,6 @@ import { isRecord, normalizeText } from "@jskit-ai/kernel/shared/support/normali
  * @param {object} dependencies.readiness
  * @param {(sessionId: string, context: object) => Promise<object>} dependencies.recoverSessionObservationLoss
  * @param {import("./codexProviderOwner.js").CodexProviderSessions} dependencies.providerSessions
- * @param {import("./codexRuntimeLifecycle.js").CodexHelperThreadLifecycle} dependencies.helperLifecycle
  * @param {import("./codexRuntimeLifecycle.js").CodexRuntimeLifecycle} dependencies.lifecycle
  * @param {() => Promise<object>} dependencies.createRuntime
  * @param {(sessionId: string) => string} dependencies.namespace
@@ -18,7 +17,7 @@ import { isRecord, normalizeText } from "@jskit-ai/kernel/shared/support/normali
  * @param {(error: unknown) => unknown} dependencies.debugError
  */
 export function createCodexSessionReconciliation({
-  readiness, recoverSessionObservationLoss, providerSessions, helperLifecycle, lifecycle, createRuntime,
+  readiness, recoverSessionObservationLoss, providerSessions, lifecycle, createRuntime,
   namespace, turnState, sessionIdRequiredError, debugLog, debugError
 }) {
   async function pruneCodexAppServerManagedSessions({
@@ -178,41 +177,15 @@ export function createCodexSessionReconciliation({
     const runtime = await createRuntime();
     providerSessions.assertOpen();
     const projectContextRoot = normalizeText(runtime.projectContextRoot);
-    const helpers = await preparation.helperRestoration(runtime);
-    const helperRestore = await helperLifecycle.restoreThreads(helpers.projectRuntimeRoot, helpers.context);
     const reconcileGeneration = lifecycle.nextReconcileGeneration();
     const sessionIds = [...new Set((Array.isArray(sessions) ? sessions : [])
       .map((session) => codexAppServerReconcileSessionId(session))
       .filter(Boolean))];
     const results = await Promise.all(sessionIds.map(async (sessionId) => {
       try {
-        const session = await runtime.getSession(sessionId, { inspectSource: false });
-        let helperFailure = null;
-        let helperInventory = null;
-        if (helperRestore.ok !== false) {
-          try {
-            helperInventory = await helperLifecycle.withProjectOperation(runtime?.stateRoot, () => (
-              helperLifecycle.reconcileRuntimeUnlocked(preparation.helperInventory({ runtime, session }))
-            ));
-          } catch (error) {
-            helperFailure = helperLifecycle.failure({
-              projectRuntimeRoot: runtime.stateRoot,
-              sessionId
-            }, error);
-            debugLog("appServerHelper.reconcile.error", {
-              error: debugError(error),
-              sessionId
-            });
-          }
-        }
-        const result = await reconcileCodexAppServerThreadForSession(sessionId, {
+        return await reconcileCodexAppServerThreadForSession(sessionId, {
           agentSettings
         }, preparation);
-        return {
-          ...result,
-          helperFailure,
-          helperInventory
-        };
       } catch (error) {
         debugLog("appServerThread.reconcile.error", {
           error: debugError(error),
@@ -231,13 +204,7 @@ export function createCodexSessionReconciliation({
         return failure;
       }
     }));
-    const failed = [
-      ...helperRestore.failed,
-      ...results.flatMap((result) => [
-        result?.ok === false ? result : null,
-        result?.helperFailure || null
-      ].filter(Boolean))
-    ];
+    const failed = results.filter((result) => result?.ok === false);
     const keepProviderKeys = new Set();
     const reconnectingSessionIds = new Set();
     for (const result of results) {
@@ -277,7 +244,6 @@ export function createCodexSessionReconciliation({
       sessionCount: sessionIds.length
     });
     return {
-      helperRestore,
       failed,
       ok: failed.length === 0,
       results,

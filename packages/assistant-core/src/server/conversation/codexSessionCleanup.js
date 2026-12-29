@@ -1,7 +1,7 @@
 import { normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
 
 /**
- * Cleanup of the run, provider and Helper owners. The application keeps
+ * Cleanup of the run and provider owners. The application keeps
  * its authority and storage projections; all native coordination stays here:
  * one closure per session key (shared with the runtime lifecycle, which drains
  * them on shutdown) and the private record of which closures are restricted.
@@ -10,37 +10,15 @@ import { normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
  * @param {import("./codexRuntimeLifecycle.js").CodexRunOwner} dependencies.runOwner
  * @param {import("./codexProviderOwner.js").CodexProviderSessions | null} dependencies.providerSessions
  * @param {Map<string, Promise<unknown>> | undefined} dependencies.sessionClosures
- * @param {import("./codexRuntimeLifecycle.js").CodexHelperThreadLifecycle} dependencies.helperLifecycle
  * @param {ReturnType<typeof import("./codexRunJournal.js").createCodexRunJournal>} dependencies.journal
  * @param {object} dependencies.conversations
  * @param {import("./codexRuntimeLifecycle.js").CodexDebugLog} dependencies.debugLog
  * @param {(error: unknown) => unknown} dependencies.debugError
  */
-export function createCodexSessionCleanup({ namespace, runOwner, providerSessions, sessionClosures, helperLifecycle,
+export function createCodexSessionCleanup({ namespace, runOwner, providerSessions, sessionClosures,
   journal, conversations, debugLog, debugError }) {
   const providerOwner = providerSessions?.owner;
   const restrictedClosures = new WeakSet();
-
-  // Saved Helper records are retired through the providers a close is about to
-  // stop. A record that cannot be restored (a removed account, a malformed or
-  // unreadable ledger) stays on disk for a later connection; the host publishes
-  // its failure, and the close still stops everything this server runs.
-  async function restoreSavedHelpers(readRestoration, event, identity = {}) {
-    let restored;
-    try {
-      const restoration = await readRestoration();
-      restored = await helperLifecycle.restoreThreads(restoration.projectRuntimeRoot, restoration.context);
-    } catch (error) {
-      restored = { failed: [helperLifecycle.failure(identity, error)], ok: false };
-    }
-    if (restored.ok === false) {
-      debugLog(event, {
-        ...identity,
-        failed: restored.failed.map(({ code, error, sessionId, threadId }) => ({ code, error, sessionId, threadId }))
-      });
-    }
-    return restored;
-  }
 
   async function closeSession(sessionId, cleanup) {
     const normalizedSessionId = normalizeText(sessionId);
@@ -78,18 +56,6 @@ export function createCodexSessionCleanup({ namespace, runOwner, providerSession
       }
       // Live work stops first, through the connections that observe it.
       await conversations.closeCodexAppServerConversations(normalizedSessionId);
-      await restoreSavedHelpers(() => prepared.helpers, "appServerRuntime.closeSession.helperRestore.failed", {
-        sessionId: normalizedSessionId
-      });
-      try {
-        // Helper threads attached to a live provider must be gone before it stops.
-        helperLifecycle.assertRetired(await helperLifecycle.retireAll({
-          projectRuntimeRoot: prepared.projectRuntimeRoot,
-          sessionId: normalizedSessionId
-        }));
-      } catch (error) {
-        throw prepareFailed(error);
-      }
       const { exitFailure } = await providerOwner.releaseSession(sessionKey, {
         sessionId: normalizedSessionId,
         runOwner,
@@ -113,7 +79,7 @@ export function createCodexSessionCleanup({ namespace, runOwner, providerSession
     }
   }
 
-  async function closeProject(input = {}, preparation) {
+  async function closeProject(input = {}) {
     const sessionNamespacePrefix = namespace("");
     const conversationFailures = [];
     for (const sessionKey of [...conversations.codexAppServerConversations.keys()]) {
@@ -132,22 +98,17 @@ export function createCodexSessionCleanup({ namespace, runOwner, providerSession
         });
       }
     }
-    const helperRestore = await restoreSavedHelpers(() => preparation.helpers,
-      "appServerRuntime.closeProject.helperRestore.failed",
-      { projectContextRoot: normalizeText(input.projectContextRoot) });
     // Every provider of the project's sessions stops, including one a
     // Temporary chat or a read borrowed and no Main thread names.
     const stopped = await providerOwner.stopProvidersForProject(input, {
       managed: providerSessions.managed,
       keyFields: providerSessions.keyFields,
-      helperThreads: helperLifecycle,
       sessionKeyPrefix: sessionNamespacePrefix
     });
     const failed = [...conversationFailures, ...stopped.failed];
     return {
       ...stopped,
       failed,
-      helperRestore: { failed: helperRestore.failed, ok: helperRestore.ok !== false },
       ok: failed.length === 0
     };
   }
