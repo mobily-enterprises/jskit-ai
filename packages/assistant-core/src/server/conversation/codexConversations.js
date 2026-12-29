@@ -177,7 +177,8 @@ export function createCodexConversationCommands({
     codexAppServerConversationResult,
     codexAppServerConversationContext,
     helperLifecycle,
-    helperOwnershipError
+    helperOwnershipError,
+    errorPrefix
   });
   const {
     stopCodexAppServerConversation,

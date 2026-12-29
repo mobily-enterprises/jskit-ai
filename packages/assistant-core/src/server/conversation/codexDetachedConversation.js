@@ -96,22 +96,33 @@ export async function runDetachedCodexAppServerTurn({
 
 /**
  * A detached conversation: one prompt on a resumed or fresh native thread, watched until its turn completes.
- * A Helper's turn runs on its retained Helper thread instead.
+ * A run carrying an executionProfile is refused: a Helper runs as a scoped turn (runScopedTurn).
  * @param {object} dependencies
  * @param {object} dependencies.conversationPreparation The application's conversation preparation.
  * @param {import("./codexConversations.js").CodexConversationResult} dependencies.codexAppServerConversationResult
  * @param {import("./codexConversations.js").CodexConversationContextReader} dependencies.codexAppServerConversationContext
  * @param {import("./codexHelperThreads.js").CodexHelperThreadLifecycle} dependencies.helperLifecycle
  * @param {string} dependencies.helperOwnershipError
+ * @param {string} dependencies.errorPrefix
  */
 export function createCodexDetachedConversation({
   conversationPreparation,
   codexAppServerConversationResult,
   codexAppServerConversationContext,
   helperLifecycle,
-  helperOwnershipError
+  helperOwnershipError,
+  errorPrefix
 }) {
   async function runDetachedCodexAppServerConversation(sessionId, input = {}, options = {}) {
+    // A helper runs as a scoped turn now: a detached run with an executionProfile is refused before anything is
+    // admitted, started or written, never run as an ordinary turn with tools.
+    if (input.executionProfile !== undefined && input.executionProfile !== null) {
+      return codexAppServerConversationResult(() => {
+        throw Object.assign(new Error("Detached Codex helper turns were removed. Run a helper as a scoped turn (runScopedTurn)."), {
+          code: `${errorPrefix}codex_detached_helper_removed`, messageCode: "assistant.codex.detachedHelperRemoved", messageParams: {}
+        });
+      });
+    }
     const preparation = conversationPreparation.detached(sessionId, input);
     const { admission } = preparation;
     if (admission.ok === false) return admission;

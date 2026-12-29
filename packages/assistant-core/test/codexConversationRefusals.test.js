@@ -123,3 +123,32 @@ test("deleting a detached conversation through a Codex that cannot delete thread
     code: "fixture_codex_detached_thread_delete_unavailable", error: "Codex app-server thread deletion is not available.",
     messageCode: "assistant.codex.threadDeleteUnavailable", messageParams: {}, ok: false, statusCode: 409, threadId: "thread" });
 });
+
+test("a detached Codex run that carries an executionProfile is refused, naming scoped turns, and starts no thread and writes nothing", async () => {
+  const requests = [];
+  const writes = [];
+  const provider = {
+    async startThread(settings) { requests.push(["thread/start", settings]); return { id: "thread" }; },
+    async resumeThread(threadId) { requests.push(["thread/resume", threadId]); return { id: threadId }; },
+    async sendTurn(threadId) { requests.push(["turn/start", threadId]); return { id: "turn-1" }; }
+  };
+  const { commands } = conversations(provider, {
+    detached() {
+      writes.push("detached admission");
+      return { admission: { ok: true, release() {} }, prompt: "Summarise.", execution: () => ({}) };
+    }
+  });
+  const removed = {
+    ok: false,
+    failed: "Detached Codex helper turns were removed. Run a helper as a scoped turn (runScopedTurn).",
+    code: "fixture_codex_detached_helper_removed",
+    messageCode: "assistant.codex.detachedHelperRemoved"
+  };
+  assert.deepEqual(await commands.runDetachedCodexAppServerConversation("session", {
+    executionProfile: { profileId: "helper", limits: { timeoutMs: 1000 } }, message: "Summarise."
+  }), removed);
+  assert.deepEqual(await commands.runDetachedCodexAppServerConversation("session", { executionProfile: "helper", message: "Summarise." }),
+    removed, "any executionProfile value is refused");
+  assert.deepEqual(requests, [], "the stand-in app-server receives no thread/start, resume or turn");
+  assert.deepEqual(writes, [], "nothing is admitted or written");
+});
