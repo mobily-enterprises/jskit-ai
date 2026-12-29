@@ -1058,7 +1058,7 @@ test("bound Codex refuses stale turns, foreign threads and retired handlers with
   assert.equal(f.effects.length, 0);
 });
 
-test("shared Codex thread registrations retain ownership tokens and Helper request precedence", async t => {
+test("shared Codex thread registrations retain ownership tokens", async () => {
   const provider = new CodexAppServerAgentProvider({}, {});
   const calls = [];
   let originalClientRequest;
@@ -1082,12 +1082,6 @@ test("shared Codex thread registrations retain ownership tokens and Helper reque
   first.release();
   assert.equal(replacement.isCurrent(), true);
   assert.equal(peer.isCurrent(), true);
-  t.mock.method(provider, "isHelperProvider", () => true);
-  t.mock.method(provider, "refreshHelperChatgptAuth", async params => ({ refreshed: params }));
-  await assert.rejects(provider.handleServerRequest(request("peer-thread")), /isolated helper/);
-  assert.deepEqual(await provider.handleServerRequest({ method: "account/chatgptAuthTokens/refresh", params: { original: true } }), { refreshed: { original: true } });
-  assert.deepEqual(await oldClientRequest({ method: "account/chatgptAuthTokens/refresh", params: { oldClient: true } }), { refreshed: { oldClient: true } });
-  await assert.rejects(oldClientRequest(request("first-thread")), /isolated helper/);
   assert.deepEqual(calls, ["fallback"]);
   provider.close();
   assert.equal(replacement.isCurrent(), false);

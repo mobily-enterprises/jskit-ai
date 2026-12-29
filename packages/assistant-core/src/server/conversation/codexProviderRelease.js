@@ -195,11 +195,7 @@ export function createCodexProviderRelease({
       try {
         const fields = keyFields(providerKey);
         results.push(await stopCachedProvider(providerKey, {
-          preserveProcessExitProof: Boolean(
-            preserveProcessExitProof &&
-            fields.sessionId &&
-            fields.executionMode !== "helper"
-          )
+          preserveProcessExitProof: Boolean(preserveProcessExitProof && fields.sessionId)
         }));
       } catch (error) {
         failed.push({

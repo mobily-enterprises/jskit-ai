@@ -1,41 +1,8 @@
-import { CODEX_APP_SERVER_ACCOUNT_ID_MAX_LENGTH, codexAuthOutputRequiresReconnect, createCodexAccountReader } from "./codexAccountReader.js";
+import { codexAuthOutputRequiresReconnect } from "./codexAccountReader.js";
 import { assertCodexAuthPreflightReady } from "./codexAuthPreflight.js";
-import { normalizeNullableText as normalizeAgentText } from "./normalize.js";
 import { tailTextFile } from "./codexProcess.js";
 
 /** @typedef {import("./codexProvider.js").CodexAppServerAgentProvider} CodexAppServerAgentProvider */
-
-export const codexAppServerHelperAuthError = createCodexAccountReader().error;
-
-function codexAppServerHelperLoginParams(auth = {}, errorPrefix = "") {
-  if (auth.authMode === "chatgpt") {
-    return {
-      accessToken: auth.accessToken,
-      chatgptAccountId: auth.accountId,
-      chatgptPlanType: auth.planType || null,
-      type: "chatgptAuthTokens"
-    };
-  }
-  if (auth.authMode === "apiKey") {
-    return {
-      apiKey: auth.apiKey,
-      type: "apiKey"
-    };
-  }
-  throw codexAppServerHelperAuthError(
-    `${errorPrefix}codex_helper_auth_invalid`,
-    "The selected Codex authentication mode is unsupported. Reconnect Codex and retry.",
-    { messageCode: "assistant.codex.authModeUnsupported" }
-  );
-}
-
-function codexAppServerHelperLoginResponseType(auth = {}) {
-  return auth.authMode === "chatgpt" ? "chatgptAuthTokens" : "apiKey";
-}
-
-function codexAppServerHelperAccountType(auth = {}) {
-  return auth.authMode === "chatgpt" ? "chatgpt" : "apiKey";
-}
 
 // Without an application preparing external sign-in, a provider uses Codex's native sign-in.
 function prepareNativeAuth() {
@@ -57,167 +24,16 @@ function codexPlanUsage(limits) {
   return { status: windows.length ? "available" : "unavailable", windows, checkedAt: Date.now() };
 }
 
-export function codexAppServerHelperRequestError(error = null, reason = "", errorPrefix = "") {
-  if (
-    error?.name === "AbortError" ||
-    error?.code === "ABORT_ERR" ||
-    (typeof error?.code === "string" && error.code.startsWith(`${errorPrefix}codex_helper_`)) ||
-    error?.code === `${errorPrefix}codex_model_catalog_invalid`
-  ) {
-    return error;
-  }
-  const failure = Object.assign(new Error("Codex isolated helper execution failed. Retry the task."), { messageCode: "assistant.codex.helperExecutionFailed", messageParams: {} });
-  failure.code = `${errorPrefix}codex_helper_provider_request_failed`;
-  const providerCode = Number(error?.code);
-  if (Number.isSafeInteger(providerCode)) {
-    failure.providerCode = providerCode;
-  }
-  const normalizedReason = normalizeAgentText(reason);
-  if (normalizedReason && normalizedReason.length <= 128) {
-    failure.operation = normalizedReason;
-  }
-  return failure;
-}
 /**
- * The provider's authentication: the helper account it signs its isolated runtime into, the runtime's
- * sign-in checks, and the account's plan usage.
+ * The provider's authentication: the runtime's sign-in checks and the account's plan usage.
  * @param {object} dependencies
  * @param {CodexAppServerAgentProvider} dependencies.provider
  */
 export function createCodexProviderAuth({ provider }) {
-  // The helper account signed into this provider's isolated runtime, and whether helper work is refused.
-  let helperAuth = null;
-  let helperAuthBlocked = false;
   let planUsage = null;
   let planUsagePending = null;
   // Counts account changes, so a plan-usage read that started before one is discarded.
   let planUsageAuthGeneration = 0;
-
-  async function selectedHelperAuth() {
-    if (!provider.isHelperProvider()) {
-      return null;
-    }
-    if (provider.host.parameters.providerHome) {
-      return { identitySignature: await provider.credentials.identity(provider.host.parameters) };
-    }
-    return provider.accountReader.readSelected(provider.options);
-  }
-
-  async function assertHelperAccountIdentityCurrent() {
-    if (!provider.isHelperProvider() || !helperAuth) {
-      return;
-    }
-    if (helperAuthBlocked) {
-      throw provider.accountReader.error(
-        `${provider.errorPrefix}codex_helper_auth_changed`,
-        "The selected Codex account changed during helper work. Retry the task with the current account.",
-        { messageCode: "assistant.codex.helperAccountChanged" }
-      );
-    }
-    const current = await selectedHelperAuth();
-    if (current.identitySignature !== helperAuth.identitySignature) {
-      helperAuthBlocked = true;
-      throw provider.accountReader.error(
-        `${provider.errorPrefix}codex_helper_auth_changed`,
-        "The selected Codex account changed during helper work. Retry the task with the current account.",
-        { messageCode: "assistant.codex.helperAccountChanged" }
-      );
-    }
-  }
-
-  async function authenticateHelperClient(client, runtime = {}) {
-    if (!provider.isHelperProvider()) {
-      return null;
-    }
-    const auth = await selectedHelperAuth();
-    if (
-      !runtime.accountIdentitySignature ||
-      auth.identitySignature !== runtime.accountIdentitySignature
-    ) {
-      throw provider.accountReader.error(
-        `${provider.errorPrefix}codex_helper_auth_changed`,
-        "The selected Codex account changed while helper execution was starting. Retry the task.",
-        { messageCode: "assistant.codex.helperAccountChangedStarting" }
-      );
-    }
-    helperAuth = auth;
-    helperAuthBlocked = false;
-    if (provider.host.parameters.providerHome) return auth;
-    try {
-      const login = await client.request(
-        "account/login/start",
-        codexAppServerHelperLoginParams(auth, provider.errorPrefix)
-      );
-      if (normalizeAgentText(login?.type) !== codexAppServerHelperLoginResponseType(auth)) {
-        throw new Error("invalid login response");
-      }
-      const account = await client.request("account/read", {
-        refreshToken: false
-      });
-      if (
-        account?.requiresOpenaiAuth !== true ||
-        normalizeAgentText(account?.account?.type) !== codexAppServerHelperAccountType(auth)
-      ) {
-        throw new Error("invalid account response");
-      }
-      return auth;
-    } catch {
-      helperAuth = null;
-      helperAuthBlocked = true;
-      throw provider.accountReader.error(
-        `${provider.errorPrefix}codex_helper_auth_unavailable`,
-        "Codex could not activate the selected account for isolated helper work. Reconnect Codex and retry.",
-        { messageCode: "assistant.codex.helperAccountActivationFailed" }
-      );
-    }
-  }
-
-  async function refreshHelperChatgptAuth(params = {}) {
-    const currentAuth = helperAuth;
-    const previousAccountId = params.previousAccountId;
-    if (
-      !provider.isHelperProvider() ||
-      currentAuth?.authMode !== "chatgpt" ||
-      params.reason !== "unauthorized" ||
-      typeof previousAccountId !== "string" ||
-      previousAccountId.length === 0 ||
-      previousAccountId.length > CODEX_APP_SERVER_ACCOUNT_ID_MAX_LENGTH ||
-      previousAccountId !== currentAuth.accountId
-    ) {
-      helperAuthBlocked = true;
-      throw provider.accountReader.error(
-        `${provider.errorPrefix}codex_helper_auth_refresh_rejected`,
-        "Codex helper authentication refresh was rejected. Reconnect Codex and retry.",
-        { messageCode: "assistant.codex.helperAuthRefreshRejected" }
-      );
-    }
-    const refreshed = await selectedHelperAuth();
-    if (
-      refreshed.authMode !== "chatgpt" ||
-      refreshed.identitySignature !== currentAuth.identitySignature
-    ) {
-      helperAuthBlocked = true;
-      throw provider.accountReader.error(
-        `${provider.errorPrefix}codex_helper_auth_changed`,
-        "The selected Codex account changed during helper work. Retry the task with the current account.",
-        { messageCode: "assistant.codex.helperAccountChanged" }
-      );
-    }
-    if (refreshed.secretSignature === currentAuth.secretSignature) {
-      helperAuthBlocked = true;
-      throw provider.accountReader.error(
-        `${provider.errorPrefix}codex_helper_auth_refresh_pending`,
-        "The selected Codex account has not produced a newer access token yet. Reconnect Codex and retry.",
-        { messageCode: "assistant.codex.helperAccessTokenStale" }
-      );
-    }
-    helperAuth = refreshed;
-    return {
-      accessToken: refreshed.accessToken,
-      chatgptAccountId: refreshed.accountId,
-      chatgptPlanType: refreshed.planType || null
-    };
-  }
 
   async function preflightAuth(reason = "codex-auth-preflight", modelProviderId = "") {
     const { prepareAuth = prepareNativeAuth } = provider.options;
@@ -245,7 +61,7 @@ export function createCodexProviderAuth({ provider }) {
   }
 
   async function assertRuntimeAuthReady(reason = "codex-app-server") {
-    if (provider.isHelperProvider() || provider.stale) {
+    if (provider.stale) {
       return;
     }
     const runtime = provider.runtime || {};
@@ -327,30 +143,12 @@ export function createCodexProviderAuth({ provider }) {
     }
   }
 
-  // A helper runtime that failed to start refuses helper work until it signs in again.
-  function blockHelper() {
-    helperAuth = null;
-    helperAuthBlocked = true;
-  }
-
-  // A closed provider keeps no helper account.
-  function forgetHelper() {
-    helperAuth = null;
-    helperAuthBlocked = false;
-  }
-
   return Object.freeze({
-    selectedHelperAuth,
-    assertHelperAccountIdentityCurrent,
-    authenticateHelperClient,
-    refreshHelperChatgptAuth,
     preflightAuth,
     assertRuntimeAuthReady,
     markReconnectRequired,
     readPlanUsage,
     resetPlanUsage,
-    observeAccountNotification,
-    blockHelper,
-    forgetHelper
+    observeAccountNotification
   });
 }

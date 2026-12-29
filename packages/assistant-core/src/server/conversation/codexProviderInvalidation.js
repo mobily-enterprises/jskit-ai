@@ -110,7 +110,7 @@ export function createCodexProviderInvalidation({ inScope, withLifecycle, forget
             }
           }
           if (dedicated) {
-            // A curated default also lives in this exact isolated helper's
+            // A curated default also lives in this exact dedicated runtime's
             // native config cache. Reuse verified retirement only after proving
             // every loaded/cached thread belongs to the selected provider.
             const owned = codexAppServerOwnedRuntimes.get(runtimeKey);

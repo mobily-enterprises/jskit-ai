@@ -4,17 +4,16 @@ import { CodexAppServerAgentProvider } from "../src/server/conversation/codexPro
 import { createCodexGoalCommands } from "../src/server/conversation/codexGoalCommands.js";
 import { createCodexAppServerProviderOwner } from "../src/server/conversation/codexProviderOwner.js";
 
-test("cached goal reads retain the original session and interactive-provider boundary", async t => {
+test("cached goal reads retain the original session boundary", async t => {
   const owner = createCodexAppServerProviderOwner();
   const keys = [];
   const reads = [];
   t.after(() => keys.forEach(key => owner.closeProvider(key)));
-  function retain(key, sessionKey, { helper = false, available = true } = {}) {
+  function retain(key, sessionKey, { available = true } = {}) {
     keys.push(key);
     return owner.createProvider({ providerKey: key,
       providerOptions: { runtimeDir: `/tmp/cached-goal-${key}` }, owner: { sessionKey },
       create: () => ({
-        isHelperProvider: () => helper,
         isAvailable: () => available,
         async readGoal(threadId) { reads.push([key, threadId]); return { goal: { status: "paused" } }; },
         ensureAvailable() { assert.fail("Reading a goal must not acquire a provider"); },
@@ -24,7 +23,6 @@ test("cached goal reads retain the original session and interactive-provider bou
   assert.deepEqual(await owner.readSessionGoal("one", ""), { status: "available", threadId: "", goal: null });
   assert.deepEqual(await owner.readSessionGoal("one", "thread-one"), { status: "unavailable", goal: null });
   retain("other", "two");
-  retain("helper", "one", { helper: true });
   retain("disconnected", "one", { available: false });
   assert.deepEqual(await owner.readSessionGoal("one", "thread-one"), { status: "unavailable", goal: null });
   assert.deepEqual(reads, []);
