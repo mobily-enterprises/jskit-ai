@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { normalizeConversationConfiguration } from "./configuration.js";
 import { conversationStop, failure, isConversationStop } from "./conversationRefusals.js";
 import { serial } from "./conversationEvents.js";
+import { deliveryUnconfirmed } from "./conversationReads.js";
 
 /** @typedef {import("./conversationEntries.js").ConversationEntry} ConversationEntry */
 /** @typedef {import("./conversationEntries.js").HostConversation} HostConversation */
@@ -203,7 +204,7 @@ function createConversationHandles({ entries, storage, defaultHost, events, read
           return storage.write(id, async transaction => {
             const metadata = await transaction.readMetadata();
             if (metadata.runtime.replacement) throw failure("Finish the pending native replacement before changing settings.", "conversation_replacement_pending_before_settings", 409, { messageCode: "assistant.conversation.replacementPendingBeforeSettings" });
-            if (metadata.runtime.request && (entry.engine === "api" || metadata.runtime.request.attempted || metadata.runtime.request.inspectionOnly)) {
+            if (deliveryUnconfirmed(entry, metadata.runtime)) {
               throw failure("Resolve uncertain delivery before changing settings.", "conversation_delivery_uncertain", 409, { messageCode: "assistant.conversation.deliveryUncertainBeforeSettings" });
             }
             const next = normalizeConversationConfiguration({ ...metadata.runtime.configuration, ...patch }, {
