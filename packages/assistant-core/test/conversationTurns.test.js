@@ -11,7 +11,8 @@ import { createConversationTurns } from "../src/server/conversation/conversation
 
 test("a completed Claude response refuses a native tool observation that names another response or native conversation", async () => {
   const storage = createReentrantConversationStorage(createMemoryConversationStorage());
-  await storage.write("chat", transaction => transaction.writeMetadata({ runtime: { engine: "claude", segmentId: "segment-1", seen: {} } }));
+  await storage.write("chat", transaction => transaction.writeMetadata({ runtime: { version: 4, engine: "claude", segmentId: "segment-1",
+    predecessors: [], changeover: { lastEngine: "claude", engines: { claude: { seen: {} } } } } }));
   const observations = [];
   const entry = { id: "chat", engine: "claude", segmentId: "segment-1", bindingOwner: {}, driver: { canonicalTranscript: true },
     provider: {
