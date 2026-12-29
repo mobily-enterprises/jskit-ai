@@ -53,8 +53,6 @@ export function createCodexProviderRelease({
         stopped: false
       };
     }
-    // readable-check: allow optional-call - optional operation: a driver's resources have no retire step, and a borrowed provider has no resources
-    await records.get(normalizedProviderKey)?.resources?.retire?.(provider);
     const sharedProcessRetained = runtimeIsShared(
       normalizedProviderKey, providerOwners.get(normalizedProviderKey)?.providerOptions
     );

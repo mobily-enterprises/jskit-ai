@@ -276,7 +276,6 @@ export function createCodexProviderInvalidation({ inScope, withLifecycle, forget
         if (
           !codexAppServerRuntimeStopWasVerified(result) && (
             (requireVerifiedExit && target.record) ||
-            ["exact", "ambiguous"].includes(result?.identityStatus) ||
             result?.scopeEmpty === false
           )
         ) {

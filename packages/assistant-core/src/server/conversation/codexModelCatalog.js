@@ -110,7 +110,6 @@ export function createCodexRuntimeModelCatalog({ withLifecycle, assertOpen, acqu
   function readModelCatalog({
     prepareProviderOptions,
     providerFactory,
-    resources = null,
     signal = null,
     cacheMs = 30_000
   } = {}) {
@@ -146,7 +145,7 @@ export function createCodexRuntimeModelCatalog({ withLifecycle, assertOpen, acqu
           if (!existing?.provider) {
             try {
               if ((runtime || provider.runtime)?.reused === false) {
-                await stopOwnedRuntime({ provider, resources });
+                await stopOwnedRuntime({ provider });
               } else {
                 forgetOwnedRuntime(provider);
               }

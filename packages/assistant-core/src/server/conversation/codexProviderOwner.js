@@ -254,10 +254,6 @@ export function createCodexAppServerProviderOwner({
   }
 
   async function retireAndCloseProvider(providerKey = "", options = {}) {
-    const record = records.get(normalizeText(providerKey));
-    if (!record) return;
-    // readable-check: allow optional-call - optional operation: a driver's resources have no retire step, and a borrowed provider has no resources
-    await record.resources?.retire?.(record.provider);
     closeProvider(normalizeText(providerKey), options);
   }
 
@@ -479,10 +475,7 @@ export function createCodexAppServerProviderOwner({
   } = {}) {
     const provider = record.provider;
     const providerKey = normalizeText(record.providerKey);
-    const resources = record.resources || records.get(providerKey)?.resources;
-    // readable-check: allow optional-call - optional operation: a driver's resources have no retire step, and a borrowed provider has no resources
-    const retirement = Promise.resolve().then(() => resources?.retire?.(provider));
-    const runtimeStop = Promise.resolve().then(async () => {
+    const stopped = await Promise.resolve().then(async () => {
       // readable-check: allow method-probe - safety invariant: a record without a provider that stops would leave its process running unverified
       if (typeof provider?.stopRuntime !== "function") {
         throw new Error("Codex app-server provider must implement stopRuntime().");
@@ -496,29 +489,18 @@ export function createCodexAppServerProviderOwner({
         throw error;
       }
       return result;
-    });
-    let [retired, stopped] = await Promise.allSettled([retirement, runtimeStop]);
-    let pendingThreadCleanup = [];
-    if (resources?.reconcileRetirement) {
-      ({ retired, pendingThreadCleanup } = await resources.reconcileRetirement({ provider, retired, stopped }));
-    }
+    }).then(value => ({ status: "fulfilled", value }), reason => ({ status: "rejected", reason }));
     if (stopped.status === "fulfilled" && codexAppServerRuntimeStopWasVerified(stopped.value)) {
       forgetOwnedRuntime(provider);
     } else {
       provider?.close();
     }
-    if (retired.status === "fulfilled" && cached) {
+    if (cached) {
       (record.scope || api).closeProvider(providerKey, { closeProvider: stopped.status !== "fulfilled" });
     }
-    const failures = [retired, stopped]
-      .filter(result => result.status === "rejected")
-      .map(result => result.reason);
-    if (failures.length === 1) throw failures[0];
-    if (failures.length > 0) {
-      throw new AggregateError(failures, `Codex app-server shutdown failed for provider "${providerKey}".`);
-    }
+    if (stopped.status === "rejected") throw stopped.reason;
     return {
-      ...stopped.value, pendingThreadCleanup, providerKey,
+      ...stopped.value, providerKey,
       stopped: codexAppServerRuntimeStopWasVerified(stopped.value)
     };
   }
