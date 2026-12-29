@@ -28,7 +28,9 @@ function runtimeStop(owned) {
       inspect: () => assert.fail("no process is inspected"),
       normalizeInspection: (inspection) => inspection
     },
-    errorPrefix: ""
+    errorPrefix: "",
+    runtimeQueue: (runtimeDir, operation) => operation(),
+    startedRuntimes: new Map()
   });
   return { stop, ownerStops };
 }
@@ -63,7 +65,8 @@ test("a stop for another account's runtime reports its ownership superseded and 
   const dir = await runtimeDir(t);
   await writeCodexAppServerMetadata(dir, {
     schemaVersion: CODEX_APP_SERVER_METADATA_SCHEMA_VERSION, provider: CODEX_APP_SERVER_PROVIDER_ID, pid: 4242, runtimeDir: dir,
-    processIdentity: { pid: 4242, startTime: "1" }, processState: "running", executionId: "execution-1",
+    processIdentity: { version: 1, platform: "linux-proc", commandHash: "0123456789ab", runtimeToken: "11111111-1111-4111-8111-111111111111", startTimeTicks: "1" },
+    processState: "running", executionId: "execution-1",
     accountIdentitySignature: `sha256:${"b".repeat(64)}`
   });
   const { stop, ownerStops } = runtimeStop(null);
@@ -72,4 +75,20 @@ test("a stop for another account's runtime reports its ownership superseded and 
   });
   assert.deepEqual(ownerStops, []);
   assert.equal((await stat(codexAppServerMetadataPath(dir))).isFile(), true, "the successor's runtime.json stays");
+});
+
+test("a runtime already recorded as stopped with its exit verified stops verified, with nothing checked again", async (t) => {
+  const dir = await runtimeDir(t);
+  await writeCodexAppServerMetadata(dir, {
+    schemaVersion: CODEX_APP_SERVER_METADATA_SCHEMA_VERSION, provider: CODEX_APP_SERVER_PROVIDER_ID, pid: 4242, runtimeDir: dir,
+    processIdentity: { version: 1, platform: "linux-proc", commandHash: "0123456789ab", runtimeToken: "11111111-1111-4111-8111-111111111111", startTimeTicks: "1" },
+    processState: "stopped", processExitVerifiedAt: "2026-12-01T09:00:00.000Z", executionId: "execution-1"
+  });
+  // Its execution host and process identity refuse every question: the recorded proof is the answer.
+  const { stop, ownerStops } = runtimeStop(null);
+  const stopped = await stop.stopRuntime({ runtimeDir: dir });
+  assert.equal(stopped.processExitVerified, true);
+  assert.equal(stopped.runtimeDirRemoved, true);
+  assert.deepEqual(ownerStops, []);
+  assert.equal(await stat(dir).then(() => true, () => false), false, "the stopped runtime's directory is removed");
 });
