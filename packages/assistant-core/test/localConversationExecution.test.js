@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { test } from "node:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { createLocalConversationExecution } from "../src/server/conversation/localExecution.js";
 import { testEnvironment } from "../../../tooling/test-support/testEnvironment.mjs";
 
@@ -88,4 +90,41 @@ test("native capture timeout drains its execution before returning", options, as
   assert.equal(result.ok, false);
   assert.equal(result.timedOut, true);
   assert.throws(() => process.kill(Number(result.output), 0), { code: "ESRCH" });
+});
+
+function groupAlive(pgid) {
+  try { process.kill(-pgid, 0); return true; }
+  catch (error) { if (error.code === "ESRCH") return false; throw error; }
+}
+
+test("a process group the local host started ends when its server is killed with SIGKILL", options, async () => {
+  // A stand-in server: it starts one detached execution, prints its process group id and keeps running.
+  const hostModule = new URL("../src/server/conversation/localExecution.js", import.meta.url).href;
+  const server = spawn(process.execPath, ["--input-type=module", "-e", `
+    import { createLocalConversationExecution } from ${JSON.stringify(hostModule)};
+    const execution = createLocalConversationExecution();
+    const started = await execution.run({ command: process.execPath, args: ["-e", "setInterval(() => {}, 1000);"],
+      cwd: process.cwd(), baseEnv: process.env, mode: "detached" });
+    process.stdout.write(started.pid + "\\n");
+    setInterval(() => {}, 1000);
+  `], { cwd: tmpdir(), env: testEnvironment(), stdio: ["ignore", "pipe", "inherit"] });
+  let pgid;
+  try {
+    let printed = "";
+    for await (const chunk of server.stdout) {
+      printed += chunk;
+      if (printed.includes("\n")) break;
+    }
+    pgid = Number(printed.trim());
+    assert.ok(Number.isSafeInteger(pgid) && pgid > 0, `the stand-in server printed ${JSON.stringify(printed)}`);
+    assert.equal(groupAlive(pgid), true);
+    server.kill("SIGKILL");
+    await once(server, "exit");
+    const deadline = Date.now() + 4_000;
+    while (groupAlive(pgid) && Date.now() < deadline) await delay(25);
+    assert.equal(groupAlive(pgid), false, "the detached process group outlived its killed server");
+  } finally {
+    server.kill("SIGKILL");
+    if (pgid && groupAlive(pgid)) process.kill(-pgid, "SIGKILL");
+  }
 });
