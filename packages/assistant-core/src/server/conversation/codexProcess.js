@@ -9,7 +9,6 @@ import { codexModelCatalogArguments, prepareCodexModelCatalog, readCodexCustomMo
 import { startCodexHistoryAdapter } from "./codexHistoryAdapter.js";
 
 const CODEX_APP_SERVER_METADATA_FILE = "runtime.json";
-export const CODEX_APP_SERVER_EXECUTION_MODES = Object.freeze({ HELPER: "helper", INTERACTIVE: "interactive" });
 
 // Run in the host-owned execution's leader, independently of subscribers. `env` is the leader's environment.
 export async function runCodexAppServerProcess({
@@ -101,7 +100,6 @@ export function normalizeCodexAppServerMetadata(metadata = {}) {
     authStateSignature: normalizeNullableText(normalized.authStateSignature),
     endpoint,
     executionId: normalizeNullableText(normalized.executionId),
-    executionMode: normalizeNullableText(normalized.executionMode) || CODEX_APP_SERVER_EXECUTION_MODES.INTERACTIVE,
     executionContextHash: normalizeNullableText(normalized.executionContextHash),
     healthz: normalizeNullableText(normalized.healthz),
     historyAdapterBaseUrl: normalizeNullableText(normalized.historyAdapterBaseUrl),
@@ -196,8 +194,6 @@ export const CODEX_APP_SERVER_DESKTOP_BUS_ENV_NAMES = new Set([
   "DBUS_STARTER_BUS_TYPE"
 ]);
 
-const CODEX_APP_SERVER_HELPER_HOME_DIR = "codex-home";
-
 const CODEX_APP_SERVER_HELPER_WORKSPACE_DIR = "workspace";
 
 export const CODEX_APP_SERVER_UNIX_SOCKET_PATH_MAX_BYTES = process.platform === "linux" ? 107 : 103;
@@ -229,16 +225,6 @@ export function stableHash(value) {
     .slice(0, 12);
 }
 
-export function codexAppServerExecutionMode(options = {}) {
-  return normalizeNullableText(options.executionMode) === CODEX_APP_SERVER_EXECUTION_MODES.HELPER
-    ? CODEX_APP_SERVER_EXECUTION_MODES.HELPER
-    : CODEX_APP_SERVER_EXECUTION_MODES.INTERACTIVE;
-}
-
-export function codexAppServerIsHelper(options = {}) {
-  return codexAppServerExecutionMode(options) === CODEX_APP_SERVER_EXECUTION_MODES.HELPER;
-}
-
 export async function assertExistingDirectory(dirPath = "", label = "directory") {
   const normalizedPath = normalizeNullableText(dirPath);
   if (!normalizedPath) {
@@ -250,38 +236,9 @@ export async function assertExistingDirectory(dirPath = "", label = "directory")
   }
 }
 
-export function codexAppServerHelperHomeDir(runtimeDir = "") {
-  return path.join(runtimeDir, CODEX_APP_SERVER_HELPER_HOME_DIR);
-}
-
+// A scoped helper turn's working directory when its provider names none (`helperWorkdir`).
 export function codexAppServerHelperWorkspaceDir(runtimeDir = "") {
   return path.join(runtimeDir, CODEX_APP_SERVER_HELPER_WORKSPACE_DIR);
-}
-
-export function codexAppServerHelperCommandBaseEnv(env, codexHome = "") {
-  const source = isRecord(env) ? env : {};
-  const cleared = Object.fromEntries(Object.keys({
-    ...process.env,
-    ...source
-  }).map((name) => [name, ""]));
-  const allowedNames = [
-    "LANG",
-    "LC_ALL",
-    "LC_CTYPE",
-    "PATH",
-    "SSL_CERT_DIR",
-    "SSL_CERT_FILE",
-    "TERM",
-    "TMPDIR",
-    "TZ"
-  ];
-  return {
-    ...cleared,
-    ...Object.fromEntries(allowedNames
-      .filter((name) => typeof source[name] === "string" && source[name])
-      .map((name) => [name, source[name]])),
-    CODEX_HOME: codexHome
-  };
 }
 
 export function codexAppServerLogPath(runtimeDir = "") {
@@ -373,7 +330,6 @@ export function codexAppServerRuntimeIdentity(runtime = {}) {
     normalizeNullableText(runtime.authStateSignature),
     normalizeNullableText(runtime.endpoint),
     normalizeNullableText(runtime.executionId),
-    normalizeNullableText(runtime.executionMode),
     normalizeNullableText(runtime.runtimesHash),
     normalizeNullableText(runtime.terminalEnvHash),
     normalizeNullableText(runtime.socketPath),

@@ -1,11 +1,10 @@
 import { rm } from "node:fs/promises";
 import path from "node:path";
 import { normalizeNullableText } from "./normalize.js";
-import { codexModelCatalogPaths } from "./codexConfiguration.js";
 import {
   CODEX_APP_SERVER_ENDPOINT_STATUS, CODEX_APP_SERVER_METADATA_SCHEMA_VERSION, CODEX_APP_SERVER_PROCESS_STATE,
-  CODEX_APP_SERVER_PROVIDER_ID, codexAppServerHelperHomeDir, codexAppServerHelperWorkspaceDir, codexAppServerLivenessTimeoutMs,
-  codexAppServerLogPath, codexAppServerMetadataPath, codexAppServerRuntimeCleanupCanSkip, codexAppServerRuntimeDirIsManaged,
+  CODEX_APP_SERVER_PROVIDER_ID, codexAppServerLivenessTimeoutMs,
+  codexAppServerMetadataPath, codexAppServerRuntimeCleanupCanSkip, codexAppServerRuntimeDirIsManaged,
   codexAppServerRuntimeIdentity, codexAppServerSocketPath, codexAppServerUnixEndpoint, readCodexAppServerMetadata,
   removeCodexAppServerMetadataTemps, removeCodexAppServerRuntimeDir, writeCodexAppServerMetadata
 } from "./codexProcess.js";
@@ -158,29 +157,7 @@ export function createCodexAppServerRuntimeStop({ execution, runtimeQueue, start
     return forgetStartedRuntime(normalizedRuntimeDir, metadata.runtimeToken, await stopOwnedCodexAppServerExecution(metadata, options));
   }
 
-  // What a helper start makes in its runtime directory beside its process's socket and metadata: its home (with the
-  // copied provider home, which can hold the provider's sign-in), workspace, log and exported catalogue. Its stop
-  // removes them with the whole runtime directory; a failed or refused start removes them too.
-  function removeCodexAppServerHelperFiles(runtimeDir) {
-    const catalogue = codexModelCatalogPaths(runtimeDir);
-    return [
-      rm(codexAppServerHelperHomeDir(runtimeDir), { force: true, recursive: true }),
-      rm(codexAppServerHelperWorkspaceDir(runtimeDir), { force: true, recursive: true }),
-      rm(codexAppServerLogPath(runtimeDir), { force: true }),
-      rm(catalogue.catalogPath, { force: true }),
-      rm(catalogue.revisionPath, { force: true })
-    ];
-  }
-
-  // A helper start refused before its launch started no process: it removes the helper's files and never the socket
-  // or metadata, whose owner it has not proved gone.
-  async function cleanupRefusedHelperStart(runtimeDir = "") {
-    const removals = await Promise.allSettled(removeCodexAppServerHelperFiles(runtimeDir));
-    return { cleanupFailed: removals.some(({ status }) => status === "rejected") };
-  }
-
   async function cleanupFailedCodexAppServerStart(runtimeDir = "", {
-    helper = false,
     executionId = "",
     neverStarted = false,
     pid = null,
@@ -214,10 +191,7 @@ export function createCodexAppServerRuntimeStop({ execution, runtimeQueue, start
     }
     forgetStartedRuntime(runtimeDir, normalizeNullableText(runtimeToken), processStop);
     // A managed runtime keeps its catalogue, which its next start reuses until the revision changes.
-    const removals = await Promise.allSettled([
-      ...(helper ? removeCodexAppServerHelperFiles(runtimeDir) : []),
-      ...removeCodexAppServerProcessFiles(runtimeDir)
-    ]);
+    const removals = await Promise.allSettled(removeCodexAppServerProcessFiles(runtimeDir));
     return {
       ...processStop,
       cleanupFailed: removals.some(({ status }) => status === "rejected")
@@ -335,7 +309,6 @@ export function createCodexAppServerRuntimeStop({ execution, runtimeQueue, start
     retireEarlierServer: retireEarlierServerRuntime,
     stopProcess: stopCodexAppServerProcess,
     cleanupFailedStart: cleanupFailedCodexAppServerStart,
-    cleanupRefusedHelperStart,
     stopRuntime: stopCodexAppServerRuntime
   });
 }

@@ -50,7 +50,6 @@ function emptyNativeHost() {
 /** Two provider keys name the same session runtime when every identity field matches. */
 function sameRuntimeIdentity(current, identity) {
   return current.sessionId === identity.sessionId &&
-    current.executionMode === identity.executionMode &&
     current.executionRoot === identity.executionRoot &&
     current.runtimeInstanceId === identity.runtimeInstanceId &&
     current.workdir === identity.workdir;
@@ -593,7 +592,7 @@ export function createCodexAppServerProviderOwner({
   async function readPlanUsage(sessionKey) {
     for (const [key, provider] of providers) {
       if (providerOwners.get(key)?.sessionKey === sessionKey && !transientReleases.has(key) &&
-          !provider.isHelperProvider() && provider.isAvailable()) {
+          provider.isAvailable()) {
         return provider.readPlanUsage();
       }
     }
@@ -604,7 +603,7 @@ export function createCodexAppServerProviderOwner({
   function liveSessionProvider(sessionKey) {
     for (const [key, provider] of providers) {
       if (providerOwners.get(key)?.sessionKey === sessionKey && !transientReleases.has(key) &&
-          !provider.isHelperProvider() && provider.isAvailable()) return provider;
+          provider.isAvailable()) return provider;
     }
     return null;
   }

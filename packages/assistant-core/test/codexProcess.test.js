@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import fsPromises, { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import fsPromises, { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { randomUUID } from "node:crypto";
 import { createServer as createHttpServer } from "node:http";
@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { assertCodexAuthPreflightReady } from "../src/server/conversation/codexAuthPreflight.js";
 import { CODEX_APP_SERVER_DEFAULT_ENVIRONMENT, CODEX_APP_SERVER_METADATA_SCHEMA_VERSION, CODEX_APP_SERVER_PROVIDER_ID,
-  codexAppServerHelperHomeDir, codexAppServerHelperWorkspaceDir, codexAppServerMetadataPath, codexAppServerSocketPath, codexAppServerTerminalEnvHash, tailTextFile,
+  codexAppServerMetadataPath, codexAppServerSocketPath, codexAppServerTerminalEnvHash, tailTextFile,
   writeCodexAppServerMetadata } from "../src/server/conversation/codexProcess.js";
 import { createCodexAppServerRuntime } from "../src/server/conversation/codexRuntime.js";
 import { CodexAppServerAgentProvider } from "../src/server/conversation/codexProvider.js";
@@ -21,93 +21,78 @@ const ONE_MODEL = "printf '%s' '{\"models\":[{\"slug\":\"fixture-model\"}]}'";
 const TEST_ENV = Object.freeze(testEnvironment());
 
 /**
- * Starts a runtime, with a stand-in Codex CLI whose `debug models` runs `exporter` and which records each call's home
- * and arguments and each export's working directory, under an execution host that records the launch, with the runtime
- * directory's entries and catalogue at that moment, and reports failure. `prepare` receives the runtime directory first
- * and may return more start options.
+ * Starts a runtime, with a stand-in Codex CLI which records each call's home and arguments, under an execution host
+ * that records the launch and reports failure. `prepare` receives the runtime directory first and may return more
+ * start options.
  */
-async function startRecorded(t, configuration = {}, executionMode = "interactive", exporter = ONE_MODEL, prepare = async () => {}) {
+async function startRecorded(t, configuration = {}, prepare = async () => {}) {
   const dir = await mkdtemp(join(tmpdir(), "jskit-codex-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const runtimeDir = join(dir, "runtime");
   await mkdir(runtimeDir);
   const startOptions = await prepare(runtimeDir);
   const calls = join(dir, "calls");
-  const exportDirs = join(dir, "export-dirs");
   const codexCommand = join(dir, "codex");
   await writeFile(codexCommand, [
     "#!/bin/sh",
     `printf '%s %s\\n' "$CODEX_HOME" "$*" >> '${calls}'`,
-    `if [ "$1 $2" = "debug models" ]; then pwd -P >> '${exportDirs}'; ${exporter}; exit; fi`,
     "exit 1",
     ""
   ].join("\n"), { mode: 0o755 });
   let request = null;
-  let launchEntries = null;
-  let launchCatalogue = null;
   const runtime = createCodexAppServerRuntime({
     configuration,
     credentials: { identity: async () => "account", generation: async () => "generation", assertCurrent: async () => {} },
     execution: {
       async run(value) {
         request = value;
-        launchEntries = (await readdir(runtimeDir)).sort();
-        launchCatalogue = await readFile(join(runtimeDir, "models.json"), "utf8").catch(() => null);
         return { ok: false, output: "recorded launch" };
       }
     }
   });
-  const error = await runtime.start({ codexCommand, env: TEST_ENV, executionMode, runtimeDir, ...startOptions })
+  const error = await runtime.start({ codexCommand, env: TEST_ENV, runtimeDir, ...startOptions })
     .then(() => null, (failure) => failure);
   const lines = async (file) => (await readFile(file, "utf8").catch(() => "")).split("\n").filter(Boolean);
-  return { request, error, runtimeDir, calls: () => lines(calls), exportDirs: () => lines(exportDirs), launchEntries, launchCatalogue };
+  return { request, error, runtimeDir, calls: () => lines(calls) };
 }
 
-// The default start of each execution mode, recorded once for the file: the tests that only read its launch share it.
+// The default start, recorded once for the file: the tests that only read its launch share it.
 const fileCleanups = [];
 after(async () => { for (const cleanup of fileCleanups.reverse()) await cleanup(); });
-const defaultStarts = new Map();
-function defaultStart(executionMode) {
-  if (!defaultStarts.has(executionMode)) {
-    defaultStarts.set(executionMode, startRecorded({ after: cleanup => fileCleanups.push(cleanup) }, {}, executionMode));
-  }
-  return defaultStarts.get(executionMode);
+let recordedDefaultStart = null;
+function defaultStart() {
+  recordedDefaultStart ||= startRecorded({ after: cleanup => fileCleanups.push(cleanup) }, {});
+  return recordedDefaultStart;
 }
 
 /** The launch a runtime start asks its execution host for. */
-async function launchRequest(t, configuration, executionMode = "interactive") {
-  const { request, error } = await startRecorded(t, configuration, executionMode);
+async function launchRequest(t, configuration) {
+  const { request, error } = await startRecorded(t, configuration);
   assert.match(error?.message ?? "", /recorded launch/);
   return request;
 }
 
 test("the default startup script keeps the shared-file umask in launch and process profile", async () => {
-  for (const executionMode of ["interactive", "helper"]) {
-    const { request, error } = await defaultStart(executionMode);
-    assert.match(error?.message ?? "", /recorded launch/);
-    assert.match(request.args[1], /^umask 0007\n/);
-    assert.equal(request.processProfile.startup, request.args[1]);
-  }
+  const { request, error } = await defaultStart();
+  assert.match(error?.message ?? "", /recorded launch/);
+  assert.match(request.args[1], /^umask 0007\n/);
+  assert.equal(request.processProfile.startup, request.args[1]);
 });
 
 test("an empty umask inherits the host's own and emits no umask line", async (t) => {
-  for (const executionMode of ["interactive", "helper"]) {
-    const request = await launchRequest(t, { umask: "" }, executionMode);
-    assert.doesNotMatch(request.args[1], /umask/);
-    assert.equal(request.processProfile.startup, request.args[1]);
-  }
+  const request = await launchRequest(t, { umask: "" });
+  assert.doesNotMatch(request.args[1], /umask/);
+  assert.equal(request.processProfile.startup, request.args[1]);
   assert.doesNotMatch((await launchRequest(t, { umask: null })).args[1], /umask/);
   assert.match((await launchRequest(t, { umask: "0022" })).args[1], /^umask 0022\n/);
 });
 
-test("main and helper app-servers start with plugin and app background work off", async () => {
-  for (const executionMode of ["interactive", "helper"]) {
-    const { request } = await defaultStart(executionMode);
-    const codexArgs = request.args.slice(request.args.indexOf("app-server"));
-    for (const feature of ["plugins", "apps"]) {
-      const index = codexArgs.indexOf(`features.${feature}=false`);
-      assert.ok(index > 0 && codexArgs[index - 1] === "-c", `${executionMode} app-server disables ${feature}`);
-    }
+test("the app-server starts with plugin and app background work off", async () => {
+  const { request } = await defaultStart();
+  const codexArgs = request.args.slice(request.args.indexOf("app-server"));
+  for (const feature of ["plugins", "apps"]) {
+    const index = codexArgs.indexOf(`features.${feature}=false`);
+    assert.ok(index > 0 && codexArgs[index - 1] === "-c", `the app-server disables ${feature}`);
   }
 });
 
@@ -120,90 +105,17 @@ test("a host's read hook is the main app-server's PostToolUse hook on shell comm
   assert.match(flag, /^hooks\.PostToolUse=\[\{matcher="\^Bash\$",hooks=\[\{type="command",command="node \/host\/hook\.js codex",timeout=30\}\]\}\]$/u);
   const none = await launchRequest(t, { commandHookCommand: "node /host/hook.js" });
   assert.equal(none.args.find((arg) => arg.startsWith("hooks.PostToolUse=")), undefined);
-  const helper = await launchRequest(t, { readHookCommand: "node /host/hook.js codex" }, "helper");
-  assert.equal(helper.args.find((arg) => arg.startsWith("hooks.PostToolUse=")), undefined);
 });
 
-test("a helper app-server starts with the catalogue its start exports from the binary's bundled models, in its own home", async () => {
-  const { request, error, runtimeDir, calls, launchCatalogue } = await defaultStart("helper");
-  assert.match(error?.message ?? "", /recorded launch/);
-  const catalogue = join(runtimeDir, "models.json");
-  // Last, after every other override: without it Codex fetches the provider's model list before each turn.
-  assert.deepEqual(request.args.slice(-2), ["-c", `model_catalog_json=${JSON.stringify(catalogue)}`]);
-  // Read as the launch found it: the failed start then removes it.
-  assert.deepEqual(JSON.parse(launchCatalogue).models.map((model) => model.slug), ["fixture-model"]);
-  // The bundled definitions: an export that fetches no model list (chatgpt.com, for OpenAI).
-  assert.deepEqual(await calls(), [`${codexAppServerHelperHomeDir(runtimeDir)} debug models --bundled -c check_for_update_on_startup=false`]);
-});
-
-test("a helper start exports its catalogue in its own home, never where the server runs", async () => {
-  const { error, runtimeDir, exportDirs } = await defaultStart("helper");
-  assert.match(error?.message ?? "", /recorded launch/);
-  // Codex reads a project's configuration from its working directory; the export must read none of the server's.
-  assert.notEqual(await realpath(process.cwd()), codexAppServerHelperHomeDir(await realpath(runtimeDir)));
-  assert.deepEqual(await exportDirs(), [codexAppServerHelperHomeDir(await realpath(runtimeDir))]);
-});
-
-test("a helper start that fails after its catalogue export leaves an empty runtime directory, as its stop leaves none; a managed one keeps its catalogue", async (t) => {
-  const helper = await defaultStart("helper");
-  assert.match(helper.error?.message ?? "", /recorded launch/);
-  assert.ok(helper.launchEntries.includes("models.json") && helper.launchEntries.includes("models.revision"),
-    "the helper's start exported its catalogue and revision before its launch");
-  assert.deepEqual(await readdir(helper.runtimeDir), []);
-
+test("a managed start that fails keeps its runtime's catalogue", async (t) => {
   // A managed start's leader reuses its runtime's catalogue until the revision changes, so a failed start keeps it.
-  const managed = await startRecorded(t, {}, "interactive", ONE_MODEL, async (runtimeDir) => {
+  const managed = await startRecorded(t, {}, async (runtimeDir) => {
     await writeFile(join(runtimeDir, "models.json"), "managed catalogue");
     await writeFile(join(runtimeDir, "models.revision"), "managed revision");
   });
   assert.match(managed.error?.message ?? "", /recorded launch/);
   assert.equal(await readFile(join(managed.runtimeDir, "models.json"), "utf8"), "managed catalogue");
   assert.equal(await readFile(join(managed.runtimeDir, "models.revision"), "utf8"), "managed revision");
-});
-
-test("a helper app-server whose catalogue cannot be exported is refused before it starts", async (t) => {
-  const { request, error, runtimeDir } = await startRecorded(t, {}, "helper", "echo broken >&2; false");
-  assert.equal(request, null, "no launch without a catalogue");
-  assert.equal(error?.code, "codex_helper_runtime_start_failed");
-  assert.equal(error?.message, "Codex isolated helper runtime could not export its model catalogue.");
-  // Refused, it leaves no helper home, workspace, log or catalogue.
-  assert.deepEqual(await readdir(runtimeDir), []);
-  assert.equal(error?.cleanupRequired, false);
-});
-
-test("a helper whose provider home cannot be copied is refused and leaves no helper home, workspace, log or catalogue", async (t) => {
-  const { request, error, runtimeDir } = await startRecorded(t, {}, "helper", ONE_MODEL, async (runtimeDir) => {
-    // A provider home without its config.toml cannot be copied.
-    const toolHomeSource = join(runtimeDir, "..", "tool-home");
-    await mkdir(join(toolHomeSource, ".codex"), { recursive: true });
-    return { providerHome: true, toolHomeSource };
-  });
-  assert.equal(request, null, "no launch without the provider home");
-  assert.equal(error?.code, "codex_helper_runtime_start_failed");
-  assert.equal(error?.message, "Codex isolated helper runtime could not copy the provider home.");
-  assert.deepEqual(await readdir(runtimeDir), []);
-  assert.equal(error?.cleanupRequired, false);
-});
-
-test("a helper whose workspace cannot be created is refused and leaves no helper home, workspace, log or catalogue", async (t) => {
-  const { request, error, runtimeDir } = await startRecorded(t, {}, "helper", ONE_MODEL, async (runtimeDir) => {
-    // The workspace's creation fails as a read-only or full disk fails it, once the home's has gone ahead.
-    const workspace = codexAppServerHelperWorkspaceDir(runtimeDir);
-    const { mkdir: created } = fsPromises;
-    fsPromises.mkdir = async (target, options) => {
-      if (target !== workspace) return created(target, options);
-      throw Object.assign(new Error(`EACCES: permission denied, mkdir '${target}'`), { code: "EACCES" });
-    };
-    syncBuiltinESMExports();
-    t.after(() => {
-      fsPromises.mkdir = created;
-      syncBuiltinESMExports();
-    });
-  });
-  assert.equal(request, null, "no launch without the workspace");
-  assert.equal(error?.code, "EACCES");
-  assert.deepEqual(await readdir(runtimeDir), []);
-  assert.equal(error?.cleanupRequired, false);
 });
 
 /** A file's bytes, or the kind of anything else. */
@@ -223,9 +135,9 @@ async function snapshot(dir) {
   return Object.fromEntries(values.sort(([a], [b]) => a.localeCompare(b)));
 }
 
-test("a helper start that finds its socket still owned refuses before it changes anything of the owner's", async (t) => {
+test("a start that finds its socket still owned refuses before it changes anything of the owner's", async (t) => {
   let before = null;
-  const { request, error, runtimeDir, calls } = await startRecorded(t, {}, "helper", ONE_MODEL, async (runtimeDir) => {
+  const { request, error, runtimeDir, calls } = await startRecorded(t, {}, async (runtimeDir) => {
     // A live owner whose runtime.json ensure could not read (a missing or unreadable one) reaches a start with its
     // socket undrained. It accepts connections and never answers, so the start cannot prove it gone.
     const owned = {
@@ -302,6 +214,47 @@ test("each removed cross-process option passed to a runtime call throws a TypeEr
   assert.deepEqual(await readdir(runtimeDir), [], "nothing written in the runtime directory");
   // A call without them runs: a stop with nothing recorded in its directory proves no app-server of this process left.
   assert.equal((await runtime.stop({ runtimeDir })).processExitVerified, true);
+});
+
+const HELPER_MODE_REMOVED = "Codex helpers run as scoped turns (`runScopedTurn`) on the interactive app-server";
+
+test("the removed `executionMode` throws a TypeError naming itself and where to remove it from, whatever its value", () => {
+  const removed = (where) => ({ name: "TypeError",
+    message: `\`executionMode\` was removed: ${HELPER_MODE_REMOVED}; remove it from the ${where} (see the assistant-core CHANGELOG).` });
+  for (const executionMode of ["helper", "interactive", "", undefined]) {
+    assert.throws(() => new CodexAppServerAgentProvider({ executionMode }, { credentials: {}, parameters: { runtimeDir: "/tmp/runtime" } }),
+      removed("Codex provider options"), String(executionMode));
+    assert.throws(() => new CodexAppServerAgentProvider({}, { credentials: {}, parameters: { runtimeDir: "/tmp/runtime", executionMode } }),
+      removed("runtime parameters"), String(executionMode));
+  }
+  assert.doesNotThrow(() => new CodexAppServerAgentProvider({ helperWorkdir: "/tmp/helper" }, { credentials: {}, parameters: { runtimeDir: "/tmp/runtime" } }));
+});
+
+test("the removed `executionMode` passed to a runtime call, and `helper` in the started runtime a failed start's cleanup gets, throw before anything runs", async (t) => {
+  const runtimeDir = await runtimeDirectory(t, "codex-app-server");
+  const used = [];
+  const runtime = standInRuntime({
+    async run(request) { used.push(["run", request]); return { ok: false }; },
+    async stop(executionId) { used.push(["stop", executionId]); return { ok: true, scopeEmpty: true }; }
+  });
+  const removed = (call) => ({ name: "TypeError",
+    message: `\`executionMode\` was removed: ${HELPER_MODE_REMOVED}; remove it from the runtime \`${call}\` options (see the assistant-core CHANGELOG).` });
+  for (const executionMode of ["helper", undefined]) {
+    const options = { runtimeDir, env: TEST_ENV, executionMode };
+    await assert.rejects(runtime.ensure(options), removed("ensure"));
+    await assert.rejects(runtime.start(options), removed("start"));
+    await assert.rejects(runtime.stop(options), removed("stop"));
+    await assert.rejects(runtime.isLive({}, options), removed("isLive"));
+    await assert.rejects(runtime.cleanupFailedStart(runtimeDir, { executionId: "execution" }, options), removed("cleanupFailedStart"));
+  }
+  for (const helper of [true, false]) {
+    await assert.rejects(runtime.cleanupFailedStart(runtimeDir, { executionId: "execution", helper }, { runtimeDir, env: TEST_ENV }), {
+      name: "TypeError",
+      message: `\`helper\` was removed: ${HELPER_MODE_REMOVED}; remove it from the started runtime given to \`cleanupFailedStart\` (see the assistant-core CHANGELOG).`
+    });
+  }
+  assert.deepEqual(used, []);
+  assert.deepEqual(await readdir(runtimeDir), [], "nothing written in the runtime directory");
 });
 
 test("the Codex sign-in check names itself to the execution host", async () => {
@@ -509,20 +462,16 @@ test("a ready launch whose history adapter names another runtime is stopped; one
 });
 
 test("a started runtime whose metadata cannot be published is stopped and refused, needing cleanup when its stop is not proved", async (t) => {
-  const helperCommand = join(await runtimeDirectory(t, "bin"), "codex");
-  await writeFile(helperCommand, `#!/bin/sh\nif [ "$1 $2" = "debug models" ]; then ${ONE_MODEL}; exit; fi\nexit 1\n`, { mode: 0o755 });
-  for (const [executionMode, stopProves, code, message] of [
-    ["interactive", true, "codex_app_server_metadata_failed", "Codex app-server runtime could not be published safely."],
-    ["helper", true, "codex_helper_runtime_metadata_failed", "Codex isolated helper runtime metadata could not be recorded."],
-    ["interactive", false, "codex_app_server_cleanup_required", "Codex app-server runtime could not be published safely."],
-    ["helper", false, "codex_helper_runtime_cleanup_required", "Codex isolated helper runtime metadata could not be recorded."]
-  ]) {
+  const codexCommand = join(await runtimeDirectory(t, "bin"), "codex");
+  await writeFile(codexCommand, `#!/bin/sh\nif [ "$1 $2" = "debug models" ]; then ${ONE_MODEL}; exit; fi\nexit 1\n`, { mode: 0o755 });
+  for (const [stopProves, code] of [[true, "codex_app_server_metadata_failed"], [false, "codex_app_server_cleanup_required"]]) {
+    const message = "Codex app-server runtime could not be published safely.";
     const runtimeDir = await runtimeDirectory(t);
     const { execution, launches, stops } = standInExecution(t, runtimeDir, { stopProves });
     const unwritable = new Error("The runtime's disk is full.");
-    const error = await standInRuntime(execution).ensure({ codexCommand: helperCommand, env: TEST_ENV, runtimeDir, compatibility, executionMode,
+    const error = await standInRuntime(execution).ensure({ codexCommand, env: TEST_ENV, runtimeDir, compatibility,
       runtimeMetadataWriter: async () => { throw unwritable; } }).then(() => assert.fail("The start must be refused."), (failure) => failure);
-    const label = `${executionMode}, stop ${stopProves ? "proved" : "not proved"}`;
+    const label = `stop ${stopProves ? "proved" : "not proved"}`;
     assert.deepEqual({ code: error.code, message: error.message, cleanupRequired: error.cleanupRequired, retryable: error.retryable, cause: error.cause },
       { code, message, cleanupRequired: !stopProves, retryable: false, cause: unwritable }, label);
     assert.equal(launches.length, 1, label);

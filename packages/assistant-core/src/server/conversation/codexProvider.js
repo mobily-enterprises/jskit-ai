@@ -1,10 +1,10 @@
-import { CODEX_APP_SERVER_EXECUTION_MODES, CODEX_APP_SERVER_PROCESS_STATE, CODEX_APP_SERVER_PROVIDER_ID, CODEX_APP_SERVER_TRANSPORT, codexAppServerExecutionMode, codexAppServerHelperWorkspaceDir, codexAppServerIsHelper, codexAppServerRuntimeIdentity, codexAppServerTerminalEnvHash, ensureWritablePrivateDirectory, tailTextFile } from "./codexProcess.js";
+import { CODEX_APP_SERVER_PROCESS_STATE, CODEX_APP_SERVER_PROVIDER_ID, CODEX_APP_SERVER_TRANSPORT, codexAppServerHelperWorkspaceDir, codexAppServerRuntimeIdentity, codexAppServerTerminalEnvHash, ensureWritablePrivateDirectory, tailTextFile } from "./codexProcess.js";
 import { CodexAppServerJsonRpcClient } from "./codexClient.js";
 import { codexAppServerTextHasControlCharacters } from "./codexConfiguration.js";
 import { codexAuthOutputRequiresReconnect, createCodexAccountReader } from "./codexAccountReader.js";
 import { codexAppServerModelCatalogError } from "./codexModelCatalog.js";
 import { createCodexConversationAdapter } from "./providers/codex.js";
-import { codexAppServerHelperRequestError, createCodexProviderAuth } from "./codexProviderAuth.js";
+import { createCodexProviderAuth } from "./codexProviderAuth.js";
 import { codexAppServerThreadRequestParams, createCodexProviderThreads, keepCodexThreadParams, resumeCodexThreadAsIs } from "./codexProviderThreads.js";
 import { createCodexProviderInventories } from "./codexProviderInventories.js";
 import { createCodexProviderTurns } from "./codexProviderTurns.js";
@@ -12,8 +12,6 @@ import { isRecord } from "@jskit-ai/kernel/shared/support/normalize";
 import { normalizeNullableText as normalizeAgentText } from "./normalize.js";
 import path from "node:path";
 import { assertNoRemovedCodexRuntimeOptions } from "./codexRuntime.js";
-
-const CODEX_APP_SERVER_HELPER_MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
 
 const CODEX_APP_SERVER_SERVER_INFO_USER_AGENT_MAX_LENGTH = 512;
 
@@ -34,8 +32,6 @@ function normalizeCodexAppServerInfo(initializeResult = null) {
     userAgent: rawUserAgent.trim()
   });
 }
-
-const CODEX_APP_SERVER_CHATGPT_REFRESH_METHOD = "account/chatgptAuthTokens/refresh";
 
 // Option callbacks an application leaves out.
 function readNoInstructions() {}
@@ -63,11 +59,12 @@ function runDirectly(operation) {
  */
 export class CodexAppServerAgentProvider {
   /**
-   * @param {object} options The provider options: execution mode, account selection and the application's
-   *   thread callbacks.
+   * @param {object} options The provider options: account selection, a scoped helper turn's working directory
+   *   (`helperWorkdir`) and the application's thread callbacks.
    * @param {object} host The native host: credentials, runtime, launch parameters, execution and configuration.
    */
   constructor(options, host) {
+    assertNoRemovedCodexRuntimeOptions("provider", options);
     assertNoRemovedCodexRuntimeOptions("parameters", host.parameters);
     this.host = host;
     this.credentials = host.credentials;
@@ -132,10 +129,6 @@ export class CodexAppServerAgentProvider {
       log: (event, fields, context) => log(event, fields, { ...context, connectionGeneration: this.connectionGeneration })
     });
 
-    this.selectedHelperAuth = auth.selectedHelperAuth;
-    this.assertHelperAccountIdentityCurrent = auth.assertHelperAccountIdentityCurrent;
-    this.authenticateHelperClient = auth.authenticateHelperClient;
-    this.refreshHelperChatgptAuth = auth.refreshHelperChatgptAuth;
     this.preflightAuth = auth.preflightAuth;
     this.assertRuntimeAuthReady = auth.assertRuntimeAuthReady;
     this.markReconnectRequired = auth.markReconnectRequired;
@@ -184,10 +177,6 @@ export class CodexAppServerAgentProvider {
 
   get threadEnvironmentTasks() { return this.conversationRuntime.threadEnvironmentTasks; }
 
-  isHelperProvider() {
-    return codexAppServerIsHelper(this.options);
-  }
-
   currentConnectionGeneration() {
     return this.connectionGeneration;
   }
@@ -210,17 +199,6 @@ export class CodexAppServerAgentProvider {
   }
 
   async handleServerRequest(request = {}, sourceClient = this.client) {
-    if (
-      this.isHelperProvider() &&
-      request.method === CODEX_APP_SERVER_CHATGPT_REFRESH_METHOD
-    ) {
-      return this.refreshHelperChatgptAuth(request.params);
-    }
-    if (this.isHelperProvider()) {
-      const error = new Error("Codex isolated helper execution does not accept server requests.");
-      error.code = -32601;
-      throw error;
-    }
     const threadHandler = request.method === "item/tool/call" && this.threadRequestHandlers.get(request.params?.threadId);
     if (threadHandler) {
       if (sourceClient !== this.client) {
@@ -291,15 +269,10 @@ export class CodexAppServerAgentProvider {
 
   async runRequest(operation, reason = "codex-app-server-request") {
     try {
-      await this.assertHelperAccountIdentityCurrent();
       const result = await operation();
-      await this.assertHelperAccountIdentityCurrent();
       await this.assertRuntimeAuthReady(reason);
       return result;
     } catch (error) {
-      if (this.isHelperProvider()) {
-        throw codexAppServerHelperRequestError(error, reason, this.errorPrefix);
-      }
       const observed = [
         error?.message || "",
         error?.observed || "",
@@ -322,7 +295,7 @@ export class CodexAppServerAgentProvider {
 
   async stopRuntimeAndRequireDrain(reason = "codex-app-server-stop") {
     const result = await this.stopRuntime({
-      preserveProcessExitProof: !this.isHelperProvider()
+      preserveProcessExitProof: true
     });
     if (
       result?.processExitVerified === true ||
@@ -332,9 +305,7 @@ export class CodexAppServerAgentProvider {
       return result;
     }
     const error = new Error("Codex app-server execution could not be proven empty.");
-    error.code = this.isHelperProvider()
-      ? `${this.errorPrefix}codex_helper_runtime_cleanup_required`
-      : `${this.errorPrefix}codex_app_server_cleanup_required`;
+    error.code = `${this.errorPrefix}codex_app_server_cleanup_required`;
     error.cleanupRequired = true;
     error.reason = normalizeAgentText(reason);
     error.retryable = false;
@@ -391,9 +362,6 @@ export class CodexAppServerAgentProvider {
           this.failObservation(error);
         }
       },
-      ...(this.isHelperProvider()
-        ? { maxMessageBytes: CODEX_APP_SERVER_HELPER_MAX_MESSAGE_BYTES }
-        : {}),
       requestTimeoutMs: this.options.requestTimeoutMs,
       WebSocketImpl: this.options.WebSocketImpl
     });
@@ -405,15 +373,12 @@ export class CodexAppServerAgentProvider {
         () => client.initialize({ clientInfo: this.configuration.clientInfo, ...this.options.initialize }),
         "codex-app-server-initialize"
       );
-      await this.authenticateHelperClient(client, runtime);
     } catch (error) {
       client.close();
       if (!runtime.runtimeDir) {
         throw error;
       }
-      const helper = this.isHelperProvider();
       const cleanup = await this.host.runtime.cleanupFailedStart(runtime.runtimeDir, {
-        helper,
         executionId: runtime.executionId,
         pid: runtime.pid,
         runtimeToken: runtime.runtimeToken
@@ -426,17 +391,9 @@ export class CodexAppServerAgentProvider {
         }
         : runtime;
       this.runtime = null;
-      if (helper) this.auth.blockHelper();
       if (cleanup.cleanupFailed) {
-        const failure = new Error(
-          helper
-            ? "Codex isolated helper runtime could not be retired after startup failed."
-            : "Codex app-server runtime could not be retired after initialization failed.",
-          { cause: error }
-        );
-        failure.code = helper
-          ? `${this.errorPrefix}codex_helper_runtime_cleanup_required`
-          : `${this.errorPrefix}codex_app_server_cleanup_required`;
+        const failure = new Error("Codex app-server runtime could not be retired after initialization failed.", { cause: error });
+        failure.code = `${this.errorPrefix}codex_app_server_cleanup_required`;
         failure.cleanupRequired = true;
         failure.retryable = false;
         throw failure;
@@ -453,7 +410,7 @@ export class CodexAppServerAgentProvider {
     this.initializeResult = normalizeCodexAppServerInfo(initializeResult);
     this.connectionGeneration += 1;
     return {
-      initializeResult: this.isHelperProvider() ? this.initializeResult : initializeResult,
+      initializeResult,
       runtime
     };
   }
@@ -475,7 +432,6 @@ export class CodexAppServerAgentProvider {
 
   async currentRuntimeInfo() {
     const runtime = this.runtime || {};
-    const executionMode = codexAppServerExecutionMode(this.options);
     const parameters = this.host.parameters;
     return Object.freeze({
       accountIdentitySignature: await this.credentials.identity(this.host.parameters, {
@@ -483,7 +439,6 @@ export class CodexAppServerAgentProvider {
       }),
       authStateSignature: await this.credentials.generation(parameters),
       endpoint: normalizeAgentText(runtime.endpoint),
-      executionMode,
       executionContextHash: normalizeAgentText(runtime.executionContextHash) ||
         normalizeAgentText(parameters.compatibility?.executionContextHash),
       provider: CODEX_APP_SERVER_PROVIDER_ID,
@@ -493,14 +448,14 @@ export class CodexAppServerAgentProvider {
       runtimesHash: normalizeAgentText(runtime.runtimesHash) ||
         normalizeAgentText(parameters.compatibility?.runtimesHash),
       terminalEnvHash: normalizeAgentText(runtime.terminalEnvHash) ||
-        codexAppServerTerminalEnvHash(this.isHelperProvider() ? {} : this.options.terminalEnv),
-      toolHomeSource: executionMode === CODEX_APP_SERVER_EXECUTION_MODES.HELPER
-        ? ""
-        : normalizeAgentText(this.options.toolHomeSource),
+        codexAppServerTerminalEnvHash(this.options.terminalEnv),
+      toolHomeSource: normalizeAgentText(this.options.toolHomeSource),
       transport: normalizeAgentText(runtime.transport) || CODEX_APP_SERVER_TRANSPORT.UNIX
     });
   }
 
+  // A scoped helper turn's execution context on this provider's runtime: its account, its own working directory, and
+  // the `helper` label the isolation owner requires of a context it runs a helper turn in.
   async currentHelperExecutionContext() {
     const runtime = await this.ensureRuntime();
     const cwd = normalizeAgentText(this.options.helperWorkdir)
@@ -518,7 +473,7 @@ export class CodexAppServerAgentProvider {
         includeInteractive: true
       }),
       cwd,
-      executionMode: CODEX_APP_SERVER_EXECUTION_MODES.HELPER
+      executionMode: "helper"
     });
   }
 
@@ -546,9 +501,7 @@ export class CodexAppServerAgentProvider {
       return this.availabilityPromise;
     }
     const operation = (async () => {
-      if (!this.isHelperProvider()) {
-        await this.preflightAuth("codex-app-server-ensure-available", modelProviderId);
-      }
+      await this.preflightAuth("codex-app-server-ensure-available", modelProviderId);
       const client = await this.activeClient();
       return {
         client,
@@ -625,7 +578,6 @@ export class CodexAppServerAgentProvider {
     this.client?.close();
     this.client = null;
     this.initializeResult = null;
-    this.auth.forgetHelper();
   }
 
   async stopRuntime({

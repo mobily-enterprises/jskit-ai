@@ -6,10 +6,9 @@ import { normalizePositiveInteger } from "@jskit-ai/kernel/shared/support/normal
 import { CodexAppServerJsonRpcClient, socketPathFromCodexAppServerEndpoint } from "./codexClient.js";
 import { normalizeNullableText } from "./normalize.js";
 import {
-  CODEX_APP_SERVER_DEFAULT_ENVIRONMENT, CODEX_APP_SERVER_ENDPOINT_STATUS, CODEX_APP_SERVER_EXECUTION_MODES,
+  CODEX_APP_SERVER_DEFAULT_ENVIRONMENT, CODEX_APP_SERVER_ENDPOINT_STATUS,
   CODEX_APP_SERVER_LIVENESS_TIMEOUT_MS, CODEX_APP_SERVER_METADATA_SCHEMA_VERSION, CODEX_APP_SERVER_PROCESS_STATE, CODEX_APP_SERVER_PROVIDER_ID, CODEX_APP_SERVER_READY_TIMEOUT_MS,
-  CODEX_APP_SERVER_RUNTIME_STATUS, CODEX_APP_SERVER_TRANSPORT, codexAppServerExecutionMode,
-  codexAppServerHelperWorkspaceDir, codexAppServerIsHelper, codexAppServerLivenessTimeoutMs,
+  CODEX_APP_SERVER_RUNTIME_STATUS, CODEX_APP_SERVER_TRANSPORT, codexAppServerLivenessTimeoutMs,
   codexAppServerTerminalEnvHash, codexHistoryAdapterUrlIsValid, ensureWritablePrivateDirectory, fileExists,
   normalizeCodexAppServerMetadata, readCodexAppServerMetadata, writeCodexAppServerMetadata
 } from "./codexProcess.js";
@@ -24,36 +23,55 @@ import { createCodexAppServerProcessStart } from "./codexRuntimeStart.js";
  * @property {() => Promise<void>} [prepare]
  */
 
-// The options of the cross-process proof, by where a host passed them: the provider's parameters, which reach every
-// runtime call, and the options of each runtime call that read them. A Codex app-server lives and ends with the server
-// that started it, so none is needed; each throws instead of being ignored.
-const REMOVED_CODEX_RUNTIME_CALL_OPTIONS = Object.freeze(["processIdentityInspector", "signalProcessGroup", "verifyOwnerScope",
-  "processGroupIsAlive"]);
+// Removed options, each with why: those of the cross-process proof, which a Codex app-server that lives and ends with
+// the server that started it never needs, and the Helper execution mode, whose separate helper runtime scoped turns
+// replaced. By where a host passed them: the runtime's execution and configuration, the provider's options and
+// parameters (which reach every runtime call), the options of each runtime call, and the started runtime a failed
+// start's cleanup gets. Each throws instead of being ignored.
+const CROSS_PROCESS_REMOVED = "a Codex app-server ends with its server";
+const HELPER_MODE_REMOVED = "Codex helpers run as scoped turns (`runScopedTurn`) on the interactive app-server";
+const REMOVED_CODEX_RUNTIME_CALL_OPTIONS = Object.freeze({
+  processIdentityInspector: CROSS_PROCESS_REMOVED,
+  signalProcessGroup: CROSS_PROCESS_REMOVED,
+  verifyOwnerScope: CROSS_PROCESS_REMOVED,
+  processGroupIsAlive: CROSS_PROCESS_REMOVED,
+  executionMode: HELPER_MODE_REMOVED
+});
 const REMOVED_CODEX_RUNTIME_OPTIONS = Object.freeze({
-  execution: Object.freeze(["stopOwned", "authoritative", "processGroupIsAlive"]),
-  configuration: Object.freeze(["commandHashEnvironmentName"]),
+  execution: Object.freeze({
+    stopOwned: CROSS_PROCESS_REMOVED, authoritative: CROSS_PROCESS_REMOVED, processGroupIsAlive: CROSS_PROCESS_REMOVED
+  }),
+  configuration: Object.freeze({ commandHashEnvironmentName: CROSS_PROCESS_REMOVED }),
+  provider: Object.freeze({ executionMode: HELPER_MODE_REMOVED }),
   parameters: REMOVED_CODEX_RUNTIME_CALL_OPTIONS,
   ensure: REMOVED_CODEX_RUNTIME_CALL_OPTIONS,
   start: REMOVED_CODEX_RUNTIME_CALL_OPTIONS,
   stop: REMOVED_CODEX_RUNTIME_CALL_OPTIONS,
   isLive: REMOVED_CODEX_RUNTIME_CALL_OPTIONS,
-  cleanupFailedStart: REMOVED_CODEX_RUNTIME_CALL_OPTIONS
+  cleanupFailedStart: REMOVED_CODEX_RUNTIME_CALL_OPTIONS,
+  started: Object.freeze({ helper: HELPER_MODE_REMOVED })
 });
-const CODEX_RUNTIME_HOST_OPTIONS = new Set(["execution", "configuration", "parameters"]);
+const CODEX_RUNTIME_OPTION_PLACES = Object.freeze({
+  execution: "runtime execution",
+  configuration: "runtime configuration",
+  provider: "Codex provider options",
+  parameters: "runtime parameters",
+  started: "started runtime given to `cleanupFailedStart`"
+});
 
 /**
- * Throws a TypeError naming the first removed option `options` still has.
- * @param {"execution" | "configuration" | "parameters" | "ensure" | "start" | "stop" | "isLive" | "cleanupFailedStart"} where
- *   what of the runtime's `options` are: its execution, configuration or provider parameters, or the options of one call
+ * Throws a TypeError naming the first removed option `options` still has, why it was removed and where to remove it.
+ * @param {"execution" | "configuration" | "provider" | "parameters" | "ensure" | "start" | "stop" | "isLive" |
+ *   "cleanupFailedStart" | "started"} where what of the runtime's `options` are: its execution or configuration, the
+ *   provider's options or parameters, the options of one call, or the started runtime `cleanupFailedStart` gets
  * @param {object} [options]
  */
 export function assertNoRemovedCodexRuntimeOptions(where, options) {
-  const removed = REMOVED_CODEX_RUNTIME_OPTIONS[where].find((key) => Object.hasOwn(options ?? {}, key));
-  if (removed) {
-    const from = CODEX_RUNTIME_HOST_OPTIONS.has(where) ? where : `\`${where}\` options`;
-    throw new TypeError(
-      `\`${removed}\` was removed: a Codex app-server ends with its server; remove it from the runtime ${from} (see the assistant-core CHANGELOG).`
-    );
+  const removed = REMOVED_CODEX_RUNTIME_OPTIONS[where];
+  const key = Object.keys(removed).find((name) => Object.hasOwn(options ?? {}, name));
+  if (key) {
+    const place = CODEX_RUNTIME_OPTION_PLACES[where] || `runtime \`${where}\` options`;
+    throw new TypeError(`\`${key}\` was removed: ${removed[key]}; remove it from the ${place} (see the assistant-core CHANGELOG).`);
   }
 }
 
@@ -182,14 +200,10 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
   function codexAppServerMetadataIsWellFormed(metadata = {}, options = {}) {
     const expectedAttachmentHostRoot = options.compatibility.attachmentHostRoot;
     const expectedAccountIdentitySignature = normalizeNullableText(options.accountIdentitySignature);
-    const expectedExecutionMode = codexAppServerExecutionMode(options);
-    const expectedToolHomeSource = codexAppServerIsHelper(options) ? "" : normalizeNullableText(options.toolHomeSource);
-    const expectedTerminalEnvHash = codexAppServerTerminalEnvHash(codexAppServerIsHelper(options) ? {} : options.terminalEnv);
+    const expectedToolHomeSource = normalizeNullableText(options.toolHomeSource);
+    const expectedTerminalEnvHash = codexAppServerTerminalEnvHash(options.terminalEnv);
     const expectedRuntimesHash = options.compatibility.runtimesHash;
     const expectedExecutionContextHash = options.compatibility.executionContextHash;
-    const expectedHelperProcessCwd = expectedExecutionMode === CODEX_APP_SERVER_EXECUTION_MODES.HELPER
-      ? codexAppServerHelperWorkspaceDir(metadata.runtimeDir)
-      : "";
     return Boolean(
       metadata.schemaVersion === CODEX_APP_SERVER_METADATA_SCHEMA_VERSION &&
       metadata.accountIdentitySignature === expectedAccountIdentitySignature &&
@@ -197,13 +211,10 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
       metadata.authStateSignature &&
       metadata.executionId &&
       metadata.executionContextHash === expectedExecutionContextHash &&
-      metadata.executionMode === expectedExecutionMode &&
       metadata.processCwd &&
       runtimeStop.processMetadataIsIdentifiable(metadata) &&
       metadata.processState === CODEX_APP_SERVER_PROCESS_STATE.RUNNING &&
-      (expectedExecutionMode === CODEX_APP_SERVER_EXECUTION_MODES.HELPER ||
-        codexHistoryAdapterUrlIsValid(metadata.historyAdapterBaseUrl, metadata.runtimeToken)) &&
-      (!expectedHelperProcessCwd || metadata.processCwd === expectedHelperProcessCwd) &&
+      codexHistoryAdapterUrlIsValid(metadata.historyAdapterBaseUrl, metadata.runtimeToken) &&
       metadata.provider === CODEX_APP_SERVER_PROVIDER_ID &&
       metadata.runtimesHash === expectedRuntimesHash &&
       metadata.terminalEnvHash === expectedTerminalEnvHash &&
@@ -421,26 +432,15 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
       await runtimeMetadataWriter(runtimeDir, started);
       await credentials.assertCurrent(started.authStateSignature, runtimeOptions);
     } catch (error) {
-      const helper = codexAppServerIsHelper(runtimeOptions);
       const cleanup = await runtimeStop.cleanupFailedStart(runtimeDir, {
-        helper,
         executionId: started.executionId,
         pid: started.pid,
         runtimeToken: started.runtimeToken
       }, runtimeOptions);
-      const failure = new Error(
-        helper
-          ? "Codex isolated helper runtime metadata could not be recorded."
-          : "Codex app-server runtime could not be published safely.",
-        { cause: error }
-      );
+      const failure = new Error("Codex app-server runtime could not be published safely.", { cause: error });
       failure.code = cleanup.cleanupFailed
-        ? (helper
-            ? `${errorPrefix}codex_helper_runtime_cleanup_required`
-            : `${errorPrefix}codex_app_server_cleanup_required`)
-        : (error?.code || (helper
-            ? `${errorPrefix}codex_helper_runtime_metadata_failed`
-            : `${errorPrefix}codex_app_server_metadata_failed`));
+        ? `${errorPrefix}codex_app_server_cleanup_required`
+        : (error?.code || `${errorPrefix}codex_app_server_metadata_failed`);
       failure.cleanupRequired = cleanup.cleanupFailed;
       failure.retryable = false;
       throw failure;
@@ -465,6 +465,7 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
 
   async function cleanupFailedCodexAppServerStart(runtimeDir, started, options) {
     assertNoRemovedCodexRuntimeOptions("cleanupFailedStart", options);
+    assertNoRemovedCodexRuntimeOptions("started", started);
     return runtimeStop.cleanupFailedStart(runtimeDir, started, options);
   }
 

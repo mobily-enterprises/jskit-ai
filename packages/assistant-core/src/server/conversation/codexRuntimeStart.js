@@ -4,17 +4,13 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { isRecord } from "@jskit-ai/kernel/shared/support/normalize";
 import { normalizeNullableText } from "./normalize.js";
-import {
-  codexModelCatalogArguments, codexProviderCatalogPath, copyCodexProviderHome, prepareCodexModelCatalog
-} from "./codexConfiguration.js";
 import { codexDisabledProcessFeatureArguments } from "./codexHomeStorage.js";
 import {
-  CODEX_APP_SERVER_DESKTOP_BUS_ENV_NAMES, CODEX_APP_SERVER_ENDPOINT_STATUS, CODEX_APP_SERVER_EXECUTION_MODES,
+  CODEX_APP_SERVER_DESKTOP_BUS_ENV_NAMES, CODEX_APP_SERVER_ENDPOINT_STATUS,
   CODEX_APP_SERVER_LIVENESS_TIMEOUT_MS, CODEX_APP_SERVER_METADATA_SCHEMA_VERSION, CODEX_APP_SERVER_PROCESS_STATE,
   CODEX_APP_SERVER_PROVIDER_ID, CODEX_APP_SERVER_READY_TIMEOUT_MS, CODEX_APP_SERVER_TRANSPORT,
   CODEX_APP_SERVER_UNIX_SOCKET_PATH_MAX_BYTES, assertExistingDirectory, codexAppServerCommandBaseEnv,
-  codexAppServerCredentialHome, codexAppServerExecutionMode, codexAppServerHelperCommandBaseEnv,
-  codexAppServerHelperHomeDir, codexAppServerHelperWorkspaceDir, codexAppServerLogPath, codexAppServerProcessCwd,
+  codexAppServerCredentialHome, codexAppServerLogPath, codexAppServerProcessCwd,
   codexAppServerProjectTrustOverride, codexAppServerSocketPath, codexAppServerSocketPathBytes,
   codexAppServerSocketPathTooLong, codexAppServerTerminalEnvHash, codexAppServerUnixEndpoint, codexCommandHookDefinition, codexReadHookDefinition,
   codexHistoryAdapterUrlIsValid, ensureWritablePrivateDirectory, fileExists, normalizeCodexAppServerTerminalEnv,
@@ -81,16 +77,6 @@ export function createCodexAppServerProcessStart({
     'exec "$@"'
   ].join("\n");
 
-  const CODEX_APP_SERVER_HELPER_STARTUP_SCRIPT = [
-    ...CODEX_APP_SERVER_UMASK_LINES,
-    "exec /usr/bin/env -i \\",
-    '  HOME="$HOME" LOGNAME="$LOGNAME" USER="$USER" PATH="$PATH" \\',
-    '  CODEX_HOME="$CODEX_HOME" LANG="$LANG" LC_ALL="$LC_ALL" LC_CTYPE="$LC_CTYPE" \\',
-    `  ${runtimeTokenEnvironmentName}="$${runtimeTokenEnvironmentName}" \\`,
-    '  SSL_CERT_DIR="$SSL_CERT_DIR" SSL_CERT_FILE="$SSL_CERT_FILE" TERM="$TERM" TMPDIR="$TMPDIR" TZ="$TZ" \\',
-    '  "$@"'
-  ].join("\n");
-
   function assertCodexAppServerSocketPathSupported(socketPath = "") {
     if (!codexAppServerSocketPathTooLong(socketPath)) {
       return;
@@ -102,13 +88,6 @@ export function createCodexAppServerProcessStart({
     );
   }
 
-  // A helper start refused before its launch removes the helper's files, so its copied provider home never stays on
-  // disk. The refusal stays the error thrown; cleanupRequired says whether those files remain, as on a failed start.
-  async function refusedHelperStart(runtimeDir, error) {
-    error.cleanupRequired = (await runtimeStop.cleanupRefusedHelperStart(runtimeDir)).cleanupFailed;
-    return error;
-  }
-
   async function startCodexAppServerProcess({
     providerHome = false,
     accountIdentitySignature = "",
@@ -116,7 +95,6 @@ export function createCodexAppServerProcessStart({
     codexCommand = "codex",
     env,
     executionRoot = "",
-    executionMode = CODEX_APP_SERVER_EXECUTION_MODES.INTERACTIVE,
     killTimeoutMs = 0,
     readyTimeoutMs = CODEX_APP_SERVER_READY_TIMEOUT_MS,
     // The pause between readiness checks; unset keeps waitForCodexAppServerEndpoint's 100 ms.
@@ -139,8 +117,6 @@ export function createCodexAppServerProcessStart({
       termTimeoutMs
     };
     await ensureWritablePrivateDirectory(runtimeDir);
-    const helper = codexAppServerExecutionMode({ executionMode }) ===
-      CODEX_APP_SERVER_EXECUTION_MODES.HELPER;
     const normalizedToolHomeSource = normalizeNullableText(toolHomeSource);
     if (normalizedToolHomeSource) {
       await assertExistingDirectory(normalizedToolHomeSource, "Codex credential home");
@@ -151,7 +127,7 @@ export function createCodexAppServerProcessStart({
     assertCodexAppServerSocketPathSupported(socketPath);
     const endpoint = codexAppServerUnixEndpoint(socketPath);
     // Before anything in the runtime directory changes: an owner this start has not proved gone (one whose runtime.json
-    // is missing, say) keeps its socket, metadata, log, catalogue and a helper's home and workspace.
+    // is missing, say) keeps its socket, metadata, log and catalogue.
     if (await fileExists(socketPath) && !socketOwnerDrained) {
       const endpointStatus = await codexAppServerEndpointStatus(endpoint, {
         timeoutMs: CODEX_APP_SERVER_LIVENESS_TIMEOUT_MS,
@@ -166,71 +142,17 @@ export function createCodexAppServerProcessStart({
       }
     }
     const logPath = codexAppServerLogPath(runtimeDir);
-    const helperHome = helper ? codexAppServerHelperHomeDir(runtimeDir) : "";
-    const helperWorkspace = helper ? codexAppServerHelperWorkspaceDir(runtimeDir) : "";
-    if (helper) {
-      await Promise.all([
-        rm(helperHome, { force: true, recursive: true }),
-        rm(helperWorkspace, { force: true, recursive: true })
-      ]);
-      // Both settle before a refusal's cleanup, so neither creation runs on after it.
-      const created = await Promise.allSettled([
-        ensureWritablePrivateDirectory(helperHome),
-        ensureWritablePrivateDirectory(helperWorkspace)
-      ]);
-      const failed = created.find(({ status }) => status === "rejected");
-      if (failed) throw await refusedHelperStart(runtimeDir, failed.reason);
-      if (providerHome) {
-        // The canonical home contains only our curated provider projection. Copy
-        // it into the existing isolated helper home; never load OpenAI auth here.
-        try {
-          await copyCodexProviderHome(path.join(normalizedToolHomeSource, ".codex"), helperHome);
-        } catch (cause) {
-          const error = new Error("Codex isolated helper runtime could not copy the provider home.", { cause });
-          error.code = `${errorPrefix}codex_helper_runtime_start_failed`;
-          throw await refusedHelperStart(runtimeDir, error);
-        }
-      }
-    }
-    const processCwd = helper
-      ? helperWorkspace
-      : codexAppServerProcessCwd({
-          executionRoot,
-          runtimeDir,
-          workdir
-        });
-    const projectTrustOverride = helper ? "" : codexAppServerProjectTrustOverride(workdir);
-    const normalizedTerminalEnv = normalizeCodexAppServerTerminalEnv(helper ? {} : terminalEnv);
-    const commandBaseEnv = helper
-      ? codexAppServerHelperCommandBaseEnv(env, helperHome)
-      : codexAppServerCommandBaseEnv({
-          env,
-          terminalEnv: normalizedTerminalEnv
-        });
-    // A managed start's leader (runCodexAppServerProcess) exports its catalogue; a helper has no leader, so its start
-    // exports one here, from the binary's bundled definitions (an export that never fetches a model list) and the
-    // copied provider home's rows, in the helper's own environment and in its home, never where this server runs, so
-    // the export reads no project's configuration. A helper never starts without one.
-    let helperCatalogArguments = [];
-    if (helper) {
-      try {
-        helperCatalogArguments = codexModelCatalogArguments(await prepareCodexModelCatalog({
-          command: codexCommand,
-          runtimeDir,
-          bundled: true,
-          additionalModels: providerHome
-            ? JSON.parse(await readFile(codexProviderCatalogPath(helperHome), "utf8")).models
-            : [],
-          codexHome: helperHome,
-          cwd: helperHome,
-          env: Object.fromEntries(Object.entries({ ...commandBaseEnv, HOME: helperHome }).filter(([, value]) => value))
-        }));
-      } catch (cause) {
-        const error = new Error("Codex isolated helper runtime could not export its model catalogue.", { cause });
-        error.code = `${errorPrefix}codex_helper_runtime_start_failed`;
-        throw await refusedHelperStart(runtimeDir, error);
-      }
-    }
+    const processCwd = codexAppServerProcessCwd({
+      executionRoot,
+      runtimeDir,
+      workdir
+    });
+    const projectTrustOverride = codexAppServerProjectTrustOverride(workdir);
+    const normalizedTerminalEnv = normalizeCodexAppServerTerminalEnv(terminalEnv);
+    const commandBaseEnv = codexAppServerCommandBaseEnv({
+      env,
+      terminalEnv: normalizedTerminalEnv
+    });
     await rm(socketPath, {
       force: true
     });
@@ -241,17 +163,15 @@ export function createCodexAppServerProcessStart({
       "--listen",
       endpoint,
       // App-server uses config overrides, not the top-level sandbox bypass flag.
-      ...(helper ? [] : [
-        "-c",
-        'approval_policy="never"',
-        "-c",
-        'sandbox_mode="danger-full-access"',
-        "-c",
-        `features.hooks=${Boolean(commandHookCommand || readHookCommand)}`,
-        ...(commandHookCommand ? ["-c", codexAppServerSessionCommandHookConfig()] : []),
-        // Trusted with the command hook: every enabled session-flags hook's hash (codexAppServerProjectHookTrustConfig).
-        ...(readHookCommand ? ["-c", `hooks.PostToolUse=${tomlInlineValue(codexReadHookDefinition(readHookCommand))}`] : [])
-      ]),
+      "-c",
+      'approval_policy="never"',
+      "-c",
+      'sandbox_mode="danger-full-access"',
+      "-c",
+      `features.hooks=${Boolean(commandHookCommand || readHookCommand)}`,
+      ...(commandHookCommand ? ["-c", codexAppServerSessionCommandHookConfig()] : []),
+      // Trusted with the command hook: every enabled session-flags hook's hash (codexAppServerProjectHookTrustConfig).
+      ...(readHookCommand ? ["-c", `hooks.PostToolUse=${tomlInlineValue(codexReadHookDefinition(readHookCommand))}`] : []),
       "-c",
       "check_for_update_on_startup=false",
       // Plugin and app startup syncs fill the home with unused catalogues.
@@ -261,8 +181,7 @@ export function createCodexAppServerProcessStart({
             "-c",
             projectTrustOverride
           ]
-        : []),
-      ...helperCatalogArguments
+        : [])
     ];
     const runtimeToken = randomUUID();
     const baseEnv = {
@@ -276,18 +195,17 @@ export function createCodexAppServerProcessStart({
     const startResult = await execution.run({
       args: [
         "-c",
-        helper ? CODEX_APP_SERVER_HELPER_STARTUP_SCRIPT : CODEX_APP_SERVER_MANAGED_STARTUP_SCRIPT,
+        CODEX_APP_SERVER_MANAGED_STARTUP_SCRIPT,
         processLabel,
-        ...(helper ? [] : [process.execPath, processPath, runtimeDir]),
+        process.execPath,
+        processPath,
+        runtimeDir,
         codexCommand,
         ...codexArgs
       ],
       baseEnv,
       command: CODEX_APP_SERVER_MANAGED_SHELL,
-      credentialHome: codexAppServerCredentialHome(
-        helper ? helperHome : normalizedToolHomeSource,
-        baseEnv
-      ),
+      credentialHome: codexAppServerCredentialHome(normalizedToolHomeSource, baseEnv),
       cwd: processCwd || process.cwd(),
       execution: {
         kind: "assistant",
@@ -297,11 +215,10 @@ export function createCodexAppServerProcessStart({
         ownerId: normalizeNullableText(ownerId) || stableHash(runtimeDir)
       },
       processProfile: profileBinary?.isFile() ? {
-        command: codexCommand, helper, executionMode,
+        command: codexCommand,
         binary: [profileBinary.dev, profileBinary.ino, profileBinary.size, profileBinary.mtimeMs, profileBinary.ctimeMs],
         platform: process.platform, architecture: process.arch,
-        startup: helper ? CODEX_APP_SERVER_HELPER_STARTUP_SCRIPT : CODEX_APP_SERVER_MANAGED_STARTUP_SCRIPT,
-        historyAdapter: !helper
+        startup: CODEX_APP_SERVER_MANAGED_STARTUP_SCRIPT
       } : null,
       logPath,
       inheritProcessEnv: false,
@@ -310,22 +227,14 @@ export function createCodexAppServerProcessStart({
     });
     if (!startResult.ok) {
       const cleanup = await runtimeStop.cleanupFailedStart(runtimeDir, {
-        helper,
         executionId: startResult.execution?.id,
         neverStarted: !Number.isSafeInteger(Number(startResult.pid)),
         pid: startResult.pid
       }, processLifecycleOptions);
-      const error = new Error(
-        startResult.output || startResult.error ||
-        (helper ? "Codex isolated helper runtime failed to start." : "Codex app-server failed to start.")
-      );
+      const error = new Error(startResult.output || startResult.error || "Codex app-server failed to start.");
       error.code = cleanup.cleanupFailed
-        ? (helper
-            ? `${errorPrefix}codex_helper_runtime_cleanup_required`
-            : `${errorPrefix}codex_app_server_cleanup_required`)
-        : (startResult.code || (helper
-            ? `${errorPrefix}codex_helper_runtime_start_failed`
-            : `${errorPrefix}codex_app_server_start_failed`));
+        ? `${errorPrefix}codex_app_server_cleanup_required`
+        : (startResult.code || `${errorPrefix}codex_app_server_start_failed`);
       error.cleanupRequired = cleanup.cleanupFailed;
       error.execution = startResult.execution;
       error.retryable = cleanup.cleanupFailed ? false : startResult.retryable === true;
@@ -340,26 +249,19 @@ export function createCodexAppServerProcessStart({
     if (!ready) {
       const logTail = await tailTextFile(logPath);
       const cleanup = await runtimeStop.cleanupFailedStart(runtimeDir, {
-        helper,
         executionId: startResult.execution?.id,
         pid: startResult.pid
       }, processLifecycleOptions);
-      if (!cleanup.cleanupFailed && !helper) {
+      if (!cleanup.cleanupFailed) {
         await credentials.observeFailure(logTail);
       }
       const error = new Error([
-        helper
-          ? "Codex isolated helper runtime did not become ready."
-          : `Codex app-server did not become ready at ${endpoint}.`,
+        `Codex app-server did not become ready at ${endpoint}.`,
         logTail ? `Recent log output:\n${logTail}` : ""
       ].filter(Boolean).join("\n"));
       error.code = cleanup.cleanupFailed
-        ? (helper
-            ? `${errorPrefix}codex_helper_runtime_cleanup_required`
-            : `${errorPrefix}codex_app_server_cleanup_required`)
-        : (helper
-            ? `${errorPrefix}codex_helper_runtime_start_failed`
-            : `${errorPrefix}codex_app_server_ready_timeout`);
+        ? `${errorPrefix}codex_app_server_cleanup_required`
+        : `${errorPrefix}codex_app_server_ready_timeout`;
       error.cleanupRequired = cleanup.cleanupFailed;
       error.retryable = false;
       throw error;
@@ -367,17 +269,14 @@ export function createCodexAppServerProcessStart({
 
     let historyAdapterBaseUrl = "";
     try {
-      if (!helper) {
-        const descriptor = JSON.parse(await readFile(path.join(runtimeDir, "history-adapter.json"), "utf8"));
-        if (descriptor.runtimeToken !== runtimeToken || !codexHistoryAdapterUrlIsValid(descriptor.baseUrl, runtimeToken)) {
-          throw new Error("Codex history adapter did not confirm the current runtime.");
-        }
-        historyAdapterBaseUrl = descriptor.baseUrl;
+      const descriptor = JSON.parse(await readFile(path.join(runtimeDir, "history-adapter.json"), "utf8"));
+      if (descriptor.runtimeToken !== runtimeToken || !codexHistoryAdapterUrlIsValid(descriptor.baseUrl, runtimeToken)) {
+        throw new Error("Codex history adapter did not confirm the current runtime.");
       }
+      historyAdapterBaseUrl = descriptor.baseUrl;
       await credentials.assertCurrent(resolvedAuthStateSignature);
     } catch (cause) {
       const cleanup = await runtimeStop.cleanupFailedStart(runtimeDir, {
-        helper,
         executionId: startResult.execution?.id,
         pid: startResult.pid
       }, processLifecycleOptions);
@@ -399,9 +298,6 @@ export function createCodexAppServerProcessStart({
       authStateSignature: resolvedAuthStateSignature,
       endpoint,
       executionId: normalizeNullableText(startResult.execution?.id),
-      executionMode: helper
-        ? CODEX_APP_SERVER_EXECUTION_MODES.HELPER
-        : CODEX_APP_SERVER_EXECUTION_MODES.INTERACTIVE,
       executionContextHash: compatibility.executionContextHash,
       healthz: "",
       historyAdapterBaseUrl,
@@ -418,7 +314,7 @@ export function createCodexAppServerProcessStart({
       socketPath,
       startedAt: new Date().toISOString(),
       terminalEnvHash: codexAppServerTerminalEnvHash(normalizedTerminalEnv),
-      toolHomeSource: helper ? "" : normalizedToolHomeSource,
+      toolHomeSource: normalizedToolHomeSource,
       transport: CODEX_APP_SERVER_TRANSPORT.UNIX
     };
   }
