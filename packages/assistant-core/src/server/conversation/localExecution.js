@@ -26,22 +26,31 @@ function unknownExecutionIsGone(id) {
   return boot !== bootId || !liveIds.has(id);
 }
 
+/** Starts a reaper and sends it every held group. One that ends while groups are held is replaced at once, but a
+ * replacement is not, so a reaper that cannot start, or ends as it starts, never respawns in a loop; the next held
+ * group starts another. */
+function startReaper(replacement = false) {
+  const child = spawn(process.execPath, [reaperPath, String(STOP_GRACE_MS)],
+    { cwd: "/", env: {}, detached: true, stdio: ["pipe", "ignore", "ignore"] });
+  reaper = child;
+  const ended = () => {
+    if (reaper !== child) return;
+    reaper = null;
+    if (heldGroups.size && !replacement) startReaper(true);
+  };
+  child.once("error", ended);
+  child.once("exit", ended);
+  child.stdin.on("error", () => {});
+  child.unref();
+  child.stdin.unref();
+  for (const held of heldGroups) child.stdin.write(`+${held}\n`);
+}
+
 /** Has the reaper end this group should this server end first; the reaper starts with the first group. */
 function holdGroup(pgid) {
-  if (!reaper) {
-    reaper = spawn(process.execPath, [reaperPath, String(STOP_GRACE_MS)],
-      { cwd: "/", env: {}, detached: true, stdio: ["pipe", "ignore", "ignore"] });
-    const child = reaper;
-    const forget = () => { if (reaper === child) reaper = null; };
-    child.once("error", forget);
-    child.once("exit", forget);
-    child.stdin.on("error", () => {});
-    child.unref();
-    child.stdin.unref();
-    for (const held of heldGroups) child.stdin.write(`+${held}\n`);
-  }
   heldGroups.add(pgid);
-  reaper.stdin.write(`+${pgid}\n`);
+  if (reaper) reaper.stdin.write(`+${pgid}\n`);
+  else startReaper();
 }
 
 /** Releases a group that is gone, so the reaper never signals a reused id; with none held, the reaper ends. */

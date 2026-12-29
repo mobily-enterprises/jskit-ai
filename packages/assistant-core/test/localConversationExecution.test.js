@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { test } from "node:test";
@@ -166,6 +166,63 @@ test("a process group the local host started ends when its server is killed with
     assert.equal(groupAlive(pgid), false, "the detached process group outlived its killed server");
   } finally {
     server.kill("SIGKILL");
+    if (pgid && groupAlive(pgid)) process.kill(-pgid, "SIGKILL");
+  }
+});
+
+/** The pids of the reapers a server started, from `ps` (POSIX). */
+function reapersOf(serverPid) {
+  return execFileSync("ps", ["-ww", "-A", "-o", "pid=", "-o", "ppid=", "-o", "args="], { encoding: "utf8" })
+    .split("\n").map((line) => line.trim().split(/\s+/u))
+    .filter(([, ppid, ...args]) => Number(ppid) === serverPid && args.some((arg) => arg.endsWith("localExecutionReaper.js")))
+    .map(([pid]) => Number(pid));
+}
+
+/** Polls, within a bound, until `found()` returns something; then that, or `undefined` once the bound passes. */
+async function pollFor(found, bound = 4_000) {
+  const deadline = Date.now() + bound;
+  for (let value = found(); ; value = found()) {
+    if (value || Date.now() >= deadline) return value;
+    await delay(25);
+  }
+}
+
+test("a reaper killed while groups are held is replaced at once, and the replacement ends them with its server", options, async () => {
+  // A stand-in server: it starts one detached execution, prints its process group id and keeps running.
+  const hostModule = new URL("../src/server/conversation/localExecution.js", import.meta.url).href;
+  const server = spawn(process.execPath, ["--input-type=module", "-e", `
+    import { createLocalConversationExecution } from ${JSON.stringify(hostModule)};
+    const execution = createLocalConversationExecution();
+    const started = await execution.run({ command: process.execPath, args: ["-e", "setInterval(() => {}, 1000);"],
+      cwd: process.cwd(), baseEnv: process.env, mode: "detached" });
+    process.stdout.write(started.pid + "\\n");
+    setInterval(() => {}, 1000);
+  `], { cwd: tmpdir(), env: testEnvironment(), stdio: ["ignore", "pipe", "inherit"] });
+  let pgid;
+  const reapers = new Set();
+  try {
+    let printed = "";
+    for await (const chunk of server.stdout) {
+      printed += chunk;
+      if (printed.includes("\n")) break;
+    }
+    pgid = Number(printed.trim());
+    assert.ok(Number.isSafeInteger(pgid) && pgid > 0, `the stand-in server printed ${JSON.stringify(printed)}`);
+    const first = await pollFor(() => reapersOf(server.pid)[0]);
+    assert.ok(first, "the stand-in server started no reaper");
+    reapers.add(first);
+    process.kill(first, "SIGKILL");
+    const replacement = await pollFor(() => reapersOf(server.pid).find((pid) => pid !== first));
+    if (replacement) reapers.add(replacement);
+    server.kill("SIGKILL");
+    await once(server, "exit");
+    const deadline = Date.now() + 4_000;
+    while (groupAlive(pgid) && Date.now() < deadline) await delay(25);
+    assert.equal(groupAlive(pgid), false, "the detached process group outlived its killed server after its reaper was killed");
+    assert.ok(replacement, "no reaper replaced the killed one");
+  } finally {
+    server.kill("SIGKILL");
+    for (const pid of reapers) { try { process.kill(pid, "SIGKILL"); } catch { /* Already ended. */ } }
     if (pgid && groupAlive(pgid)) process.kill(-pgid, "SIGKILL");
   }
 });
