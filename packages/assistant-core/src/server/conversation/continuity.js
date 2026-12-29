@@ -519,7 +519,8 @@ export const conversationNativeMessages = (history, options) => writtenMessages(
  * @returns {ConversationHistoryReader}
  */
 export function storedConversationHistory(read, shown = () => true, options = {}) {
-  const messagesOf = turn => shown(turn) ? distinctMessages(writtenMessages([turn], true, options)) : [];
+  const turnMessages = turn => distinctMessages(writtenMessages([turn], true, options));
+  const messagesOf = turn => shown(turn) ? turnMessages(turn) : [];
   return Object.freeze({
     readChangesAfter: after => read(async transaction => {
       const { revision, turns } = await transaction.readChangesAfter(after);
@@ -529,7 +530,7 @@ export function storedConversationHistory(read, shown = () => true, options = {}
         if (isCompletedEnvelopeTurn(turn)) continue;
         if (!shown(turn)) {
           // A turn the application took out of the history (supersededBy) takes all its messages out with it.
-          for (const { id, addedSequence = 0 } of distinctMessages(writtenMessages([turn], true, options))) removed.push({ id, addedSequence });
+          for (const { id, addedSequence = 0 } of turnMessages(turn)) removed.push({ id, addedSequence });
           continue;
         }
         for (const { changedSequence = 0, addedSequence = 0, ...message } of messagesOf(turn)) {

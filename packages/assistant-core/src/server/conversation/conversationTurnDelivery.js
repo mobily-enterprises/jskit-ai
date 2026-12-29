@@ -4,7 +4,7 @@ import { conversationHistoryVersions, conversationNativeMessages, conversationRe
 import { ignorePromptRejection, ignorePromptSending } from "./nativeCommandCallbacks.js";
 import { deliveryFailure, failure } from "./conversationRefusals.js";
 import { submittedMessage } from "./conversationReads.js";
-import { conversationRuntimeContinuity, conversationRuntimeRequest } from "./runtimeStateUpgrade.js";
+import { conversationRuntimeContinuity, conversationRuntimeRequest, markConversationRuntimeRequestNotSent } from "./runtimeStateUpgrade.js";
 
 /** @typedef {import("./conversationEntries.js").ConversationEntry} ConversationEntry */
 /** @typedef {import("./conversationTurns.js").ActiveTurn} ActiveTurn */
@@ -383,9 +383,7 @@ function createConversationTurnDelivery({ storage, streams, events, reads, deliv
           await storage.write(entry.id, async transaction => {
             const metadata = await transaction.readMetadata();
             if (metadata.runtime.request?.messageId === request.input.messageId) {
-              const attempt = conversationRuntimeContinuity(metadata.runtime).pending;
-              if (attempt?.messageId === request.input.messageId) attempt.attempted = false;
-              else metadata.runtime.request.attempted = false;
+              markConversationRuntimeRequestNotSent(metadata.runtime);
               await transaction.writeMetadata(metadata);
             }
           });

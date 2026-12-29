@@ -5,7 +5,7 @@ export function createCodexHelperOwnershipError({ applicationName = "Application
   return function codexAppServerHelperOwnershipError(message = "", details = {}) {
     const retryable = details.retryable !== false;
     const error = new AppError(409,
-      normalizeText(message) || `${applicationName} could not prove ownership of a persisted low-cost assistant thread.`,
+      normalizeText(message) || `${applicationName} could not confirm the Codex account that runs low-cost assistant work.`,
       {
         code: `${errorPrefix}codex_helper_ownership_blocked`,
         details: { ...details, retryable },

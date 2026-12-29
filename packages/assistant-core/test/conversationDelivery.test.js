@@ -5,6 +5,7 @@ import { createReentrantConversationStorage } from "../src/server/conversation/s
 import { createConversationTranscript } from "../src/server/conversation/transcript.js";
 import { createConversationReads } from "../src/server/conversation/conversationReads.js";
 import { createConversationDelivery } from "../src/server/conversation/conversationDelivery.js";
+import { conversationRuntimeRequest } from "../src/server/conversation/runtimeStateUpgrade.js";
 
 // Native delivery receipts of one runtime-stored Codex conversation, over the runtime's own storage, transcript and
 // reads. The engine's admission inspection is the double: it answers as a native owner does, and where another
@@ -46,12 +47,16 @@ function deliveryFixture({ canonicalTranscript = false, runtime = {}, inspectAdm
 }
 
 const pendingRequest = { messageId: "message-1", text: "Hello.", origin: "user", attachments: [], at, attempted: true };
+// The attempted request as version 4 stores it: the authored request, and its attempt as the engine's pending changeover entry.
+const { attempted: _attempted, ...authoredRequest } = pendingRequest;
+const attemptedRuntime = { request: authoredRequest,
+  changeover: { lastEngine: "codex", engines: { codex: { seen: {}, pending: { messageId: "message-1", attempted: true } } } } };
 const replacementPending = { statusCode: 409, code: "conversation_replacement_pending_before_recovery",
   message: "Finish the native replacement before recovering output.",
   messageCode: "assistant.conversation.replacementPendingBeforeRecovery" };
 
 test("a native delivery receipt is saved only on its own segment, with a history cursor and its own authored request", async () => {
-  const f = await deliveryFixture({ runtime: { request: pendingRequest } });
+  const f = await deliveryFixture({ runtime: attemptedRuntime });
   const state = f.delivery.changeoverState(f.entry, null);
   const before = await f.metadata();
 
@@ -63,10 +68,11 @@ test("a native delivery receipt is saved only on its own segment, with a history
 
   await state.write({ lastEngine: "codex", engines: { codex: { seen: { "000001/user/": "v1" }, pending: { messageId: "message-1", threadId: "thread-1" } } } });
   const saved = (await f.metadata()).runtime;
-  // The authored request stays on the runtime, and the receipt with its history cursor is the engine's changeover entry.
-  const { attempted: _attempted, ...authored } = pendingRequest;
-  assert.deepEqual(saved.changeover.engines.codex, { seen: { "000001/user/": "v1" }, pending: { messageId: "message-1", threadId: "thread-1" } });
-  assert.deepEqual(saved.request, authored);
+  // The authored request stays on the runtime, and the receipt with its history cursor is the engine's changeover entry: read
+  // together, the request is the saved one with the receipt's thread.
+  assert.deepEqual(saved.changeover.engines.codex.seen, { "000001/user/": "v1" });
+  assert.deepEqual(conversationRuntimeRequest(saved), { ...pendingRequest, threadId: "thread-1" });
+  assert.deepEqual(saved.request, authoredRequest);
 
   await f.changeRuntime(runtime => { runtime.segmentId = "segment-2"; });
   const moved = await f.metadata();
@@ -83,13 +89,13 @@ test("recovering a native goal continuation whose goal command is missing is ref
 });
 
 test("recovering a delivery while a native replacement is pending is refused before and after its inspection", async () => {
-  const waiting = await deliveryFixture({ runtime: { request: pendingRequest, replacement: { engine: "claude", request: { operation: "replace" } } },
+  const waiting = await deliveryFixture({ runtime: { ...attemptedRuntime, replacement: { engine: "claude", request: { operation: "replace" } } },
     inspectAdmission: () => assert.fail("No admission is inspected while a replacement is pending.") });
   await assert.rejects(waiting.delivery.recoverDelivery(waiting.entry, context, "message-1"), replacementPending);
 
   for (const canonicalTranscript of [true, false]) {
     let turnId;
-    const f = await deliveryFixture({ canonicalTranscript, runtime: { request: pendingRequest },
+    const f = await deliveryFixture({ canonicalTranscript, runtime: attemptedRuntime,
       async inspectAdmission(_input, fixture) {
         // A canonical engine writes its authored receipt as it confirms it; another server then starts a replacement.
         if (canonicalTranscript) turnId = await fixture.authored("message-1", { segmentId: "segment-1", status: "running" });
@@ -104,13 +110,13 @@ test("recovering a delivery while a native replacement is pending is refused bef
 });
 
 test("a canonical native receipt is recovered only when it saved its authored message on this segment", async () => {
-  const missing = await deliveryFixture({ canonicalTranscript: true, runtime: { request: pendingRequest },
+  const missing = await deliveryFixture({ canonicalTranscript: true, runtime: attemptedRuntime,
     inspectAdmission: () => ({ accepted: true, status: "completed" }) });
   await assert.rejects(missing.delivery.recoverDelivery(missing.entry, context, "message-1"),
     { message: "The native receipt did not persist its authored message." });
 
   let turnId;
-  const elsewhere = await deliveryFixture({ canonicalTranscript: true, runtime: { request: pendingRequest },
+  const elsewhere = await deliveryFixture({ canonicalTranscript: true, runtime: attemptedRuntime,
     async inspectAdmission(_input, fixture) {
       turnId = await fixture.authored("message-1", { segmentId: "segment-0", status: "running" });
       return { accepted: true, status: "completed" };

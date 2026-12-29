@@ -17,6 +17,7 @@ import { createCodexDriverConnection } from "./codexDriverConnection.js";
 import { createCodexDriverTurns, goalValue } from "./codexDriverTurns.js";
 import { conversationStop } from "../conversationRefusals.js";
 import { applicationMessageTurn, submittedConversationTurn } from "../codexConversationStore.js";
+import { changeoverPending } from "../changeoverRecord.js";
 
 /**
  * The mutable state of one open driver conversation, shared by its connection and its turns.
@@ -602,7 +603,7 @@ export function createCodexConversationDriver({ connections, host = {}, limits =
         const before = await revision();
         const beforeLog = before === undefined ? JSON.stringify(await runtime.store.readConversationLog(sessionId)) : "";
         // A store with no saved delivery metadata has no pending request to write.
-        const request = JSON.parse(await runtime.store.readMetadataValue(sessionId, "assistant_delivery") || "null")?.engines?.codex?.pending;
+        const request = changeoverPending(JSON.parse(await runtime.store.readMetadataValue(sessionId, "assistant_delivery") || "null"), "codex");
         if (request?.messageId === messageId) await owner.writeDeliveredUserMessage(runtime, sessionId,
           request.displayMessage, messageId, request.turnMetadata, request.displayAttachments,
           { threadId: session.binding.threadId, turnId: acceptedTurn?.id || "" }, request.data);

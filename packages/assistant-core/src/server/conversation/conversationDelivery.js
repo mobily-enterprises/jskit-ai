@@ -1,7 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
 import { notSentDeliveryReceipt } from "./providers/scoped.js";
 import { isCompletedEnvelopeTurn } from "./transcript.js";
-import { authoredConversationRequest, conversationNativeIdentity, conversationRuntimeContinuity, conversationRuntimeRequest } from "./runtimeStateUpgrade.js";
+import { authoredConversationRequest, conversationNativeIdentity, conversationReplacementsAwaitingBriefing, conversationRuntimeRequest,
+  markConversationRuntimeRequestNotSent } from "./runtimeStateUpgrade.js";
 import { createConversationChangeover, conversationNativeMessages, keepsConversationRevisions } from "./continuity.js";
 import { deliveryFailure, failure, stateErrorFields } from "./conversationRefusals.js";
 import { submittedMessage } from "./conversationReads.js";
@@ -68,23 +69,28 @@ function createConversationDelivery({ storage, transcript, events, entries, read
             if (saved.seenThrough === undefined) delete binding.seenThrough;
             else binding.seenThrough = saved.seenThrough;
           }
+          let kept = binding;
           if (binding.pending) {
             const authored = runtime.request?.messageId === binding.pending.messageId ? runtime.request
               : request?.input.messageId === binding.pending.messageId ? { ...request.input, at: request.at } : null;
             if (!authored) throw new Error("A native prompt has no matching authored request.");
             runtime.request = authoredConversationRequest(authored);
+            // The saved attempt of this message keeps what this write leaves out. An inspection-only attempt stays exactly as
+            // saved: attempted, so every retry inspects its receipt, and without a prompt, which is never manufactured.
+            if (previous?.messageId === binding.pending.messageId) {
+              kept = { ...binding, pending: previous.inspectionOnly ? previous : { ...previous, ...binding.pending } };
+            }
           } else if (runtime.request && (previous?.messageId === runtime.request.messageId || runtime.request.messageId === request?.input.messageId)) {
             delete runtime.request;
           }
           if (runtime.changeover.replacement?.status === "ready" && value.replacement?.status === "accepted") {
-            const predecessor = runtime.predecessors.findLast(segment => segment.successorId === runtime.segmentId &&
-              segment.segmentId !== runtime.segmentId && !segment.acceptedAt);
+            const predecessor = conversationReplacementsAwaitingBriefing(runtime).at(-1);
             if (predecessor) Object.assign(predecessor, { acceptedAt: value.replacement.acceptedAt, successorConversationId: value.replacement.successorConversationId });
             delete runtime.continuity;
             delete runtime.continuityAttachments;
           }
           // The whole record is kept, so a change to another engine's entry is kept too.
-          runtime.changeover = value;
+          runtime.changeover = kept === binding ? value : { ...value, engines: { ...value.engines, [entry.engine]: kept } };
           await current.writeMetadata(metadata);
         });
       }
@@ -225,9 +231,7 @@ function createConversationDelivery({ storage, transcript, events, entries, read
       await storage.write(entry.id, async transaction => {
         const current = await transaction.readMetadata();
         if (current.runtime.request?.messageId !== messageId) return;
-        const attempt = conversationRuntimeContinuity(current.runtime).pending;
-        if (attempt?.messageId === messageId) attempt.attempted = false;
-        else current.runtime.request.attempted = false;
+        markConversationRuntimeRequestNotSent(current.runtime);
         await transaction.writeMetadata(current);
       });
       return notSentDeliveryReceipt(messageId);

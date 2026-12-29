@@ -8,8 +8,7 @@ import { normalizeNullableText } from "./normalize.js";
 import {
   CODEX_APP_SERVER_DEFAULT_ENVIRONMENT, CODEX_APP_SERVER_ENDPOINT_STATUS, CODEX_APP_SERVER_EXECUTION_MODES,
   CODEX_APP_SERVER_LIVENESS_TIMEOUT_MS, CODEX_APP_SERVER_METADATA_SCHEMA_VERSION, CODEX_APP_SERVER_PROCESS_STATE, CODEX_APP_SERVER_PROVIDER_ID, CODEX_APP_SERVER_READY_TIMEOUT_MS,
-  CODEX_APP_SERVER_RUNTIME_STATUS, CODEX_APP_SERVER_TRANSPORT, codexAppServerExecutionMode, codexAppServerSocketPath,
-  codexAppServerUnixEndpoint,
+  CODEX_APP_SERVER_RUNTIME_STATUS, CODEX_APP_SERVER_TRANSPORT, codexAppServerExecutionMode,
   codexAppServerHelperWorkspaceDir, codexAppServerIsHelper, codexAppServerLivenessTimeoutMs,
   codexAppServerTerminalEnvHash, codexHistoryAdapterUrlIsValid, ensureWritablePrivateDirectory, fileExists,
   normalizeCodexAppServerMetadata, readCodexAppServerMetadata, writeCodexAppServerMetadata
@@ -92,12 +91,6 @@ function inCodexAppServerRuntimeQueue(runtimeDir, operation) {
   return current;
 }
 
-/** Whether this process started the app-server `metadata` records in `runtimeDir`. */
-function codexAppServerStartedHere(metadata, runtimeDir) {
-  const runtimeToken = startedCodexAppServerRuntimes.get(path.resolve(runtimeDir || metadata?.runtimeDir || ""));
-  return Boolean(runtimeToken) && metadata?.runtimeToken === runtimeToken;
-}
-
 // The pause between a starting app-server's checks: its socket file, then a probe of a socket not yet answering.
 const CODEX_APP_SERVER_READY_POLL_MS = 100;
 
@@ -152,7 +145,9 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
   const runtimeStop = createCodexAppServerRuntimeStop({
     execution,
     runtimeQueue: inCodexAppServerRuntimeQueue,
-    startedRuntimes: startedCodexAppServerRuntimes
+    startedRuntimes: startedCodexAppServerRuntimes,
+    endpointStatus: codexAppServerEndpointStatus,
+    errorPrefix
   });
   const processStart = createCodexAppServerProcessStart({
     execution,
@@ -268,15 +263,13 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
     ) {
       return {
         metadata: normalized,
-        replace: true,
         reusable: false,
         status: CODEX_APP_SERVER_RUNTIME_STATUS.EXITED
       };
     }
-    if (!codexAppServerStartedHere(normalized, options.runtimeDir) || !codexAppServerMetadataIsWellFormed(normalized, options)) {
+    if (!runtimeStop.startedHere(normalized, options.runtimeDir) || !codexAppServerMetadataIsWellFormed(normalized, options)) {
       return {
         metadata: normalized,
-        replace: true,
         reusable: false,
         status: CODEX_APP_SERVER_RUNTIME_STATUS.INCOMPATIBLE
       };
@@ -285,7 +278,6 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
     if (normalized.authStateSignature !== authStateSignature) {
       return {
         metadata: normalized,
-        replace: true,
         reusable: false,
         status: CODEX_APP_SERVER_RUNTIME_STATUS.INCOMPATIBLE
       };
@@ -297,7 +289,6 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
     if (endpoint.status === CODEX_APP_SERVER_ENDPOINT_STATUS.RESPONSIVE) {
       return {
         metadata: normalized,
-        replace: false,
         reusable: true,
         status: CODEX_APP_SERVER_RUNTIME_STATUS.LIVE
       };
@@ -305,7 +296,6 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
     if (endpoint.status === CODEX_APP_SERVER_ENDPOINT_STATUS.MISSING) {
       return {
         metadata: normalized,
-        replace: true,
         reusable: false,
         status: CODEX_APP_SERVER_RUNTIME_STATUS.MISSING
       };
@@ -313,14 +303,12 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
     if (endpoint.status === CODEX_APP_SERVER_ENDPOINT_STATUS.TIMEOUT) {
       return {
         metadata: normalized,
-        replace: false,
         reusable: true,
         status: CODEX_APP_SERVER_RUNTIME_STATUS.SUSPECT
       };
     }
     return {
       metadata: normalized,
-      replace: true,
       reusable: false,
       status: CODEX_APP_SERVER_RUNTIME_STATUS.MISSING
     };
@@ -349,10 +337,10 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
     return inCodexAppServerRuntimeQueue(runtimeDir, () => prepareCodexAppServerRuntime({ ...options, runtimeDir }));
   }
 
-  // An earlier server's app-server is never reused: its execution's stop must prove it gone, and its socket must no
-  // longer answer, before its files are removed for one new launch.
+  // An earlier server's app-server is never reused: the runtime stop retires it (the busy refusal is its own) before
+  // one new launch, and a retirement whose stop is not proved refuses the launch.
   async function retireEarlierServerRuntime(runtimeDir, metadata, runtimeOptions) {
-    const stopped = await runtimeStop.stopEarlierServer(metadata, runtimeOptions);
+    const stopped = await runtimeStop.retireEarlierServer(runtimeDir, metadata, runtimeOptions);
     if (stopped.processExitVerified !== true) {
       const error = new Error(
         `${clientInfo.title} found a Codex app-server an earlier server started and could not prove that its execution was stopped. It refused to start a replacement because two assistant processes could damage the session or worsen resource pressure.`
@@ -362,19 +350,6 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
       error.retryable = false;
       throw error;
     }
-    const endpoint = await codexAppServerEndpointStatus(codexAppServerUnixEndpoint(codexAppServerSocketPath(runtimeDir)), {
-      timeoutMs: codexAppServerLivenessTimeoutMs(runtimeOptions),
-      WebSocketImpl: runtimeOptions.WebSocketImpl
-    });
-    if (endpoint.status === CODEX_APP_SERVER_ENDPOINT_STATUS.RESPONSIVE || endpoint.status === CODEX_APP_SERVER_ENDPOINT_STATUS.TIMEOUT) {
-      const error = Object.assign(new Error(
-        "Codex is still reconnecting: an earlier server's app-server still answers on its socket. Please try again shortly."
-      ), { messageCode: "assistant.codex.stillReconnecting", messageParams: {} });
-      error.code = `${errorPrefix}codex_app_server_runtime_busy`;
-      error.retryable = true;
-      throw error;
-    }
-    await runtimeStop.removeEarlierServerFiles(runtimeDir);
   }
 
   async function prepareCodexAppServerRuntime(options) {
@@ -393,7 +368,7 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
 
     // The runtime queue keeps every other ensure and stop on this directory out until this one settles.
     const existing = await readCodexAppServerMetadata(runtimeDir);
-    const earlierServer = existing && !codexAppServerStartedHere(existing, runtimeDir);
+    const earlierServer = existing && !runtimeStop.startedHere(existing, runtimeDir);
     const existingStatus = existing && !earlierServer ? await codexAppServerRuntimeStatus(existing, runtimeOptions) : null;
     if (existingStatus?.reusable) {
       return {
@@ -437,7 +412,8 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
       const cleanup = await runtimeStop.cleanupFailedStart(runtimeDir, {
         helper,
         executionId: started.executionId,
-        pid: started.pid
+        pid: started.pid,
+        runtimeToken: started.runtimeToken
       }, runtimeOptions);
       const failure = new Error(
         helper

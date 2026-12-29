@@ -3,11 +3,11 @@ import path from "node:path";
 import { normalizeNullableText } from "./normalize.js";
 import { codexModelCatalogPaths } from "./codexConfiguration.js";
 import {
-  CODEX_APP_SERVER_METADATA_SCHEMA_VERSION, CODEX_APP_SERVER_PROCESS_STATE, CODEX_APP_SERVER_PROVIDER_ID,
-  codexAppServerHelperHomeDir, codexAppServerHelperWorkspaceDir, codexAppServerLogPath, codexAppServerMetadataPath,
-  codexAppServerRuntimeCleanupCanSkip, codexAppServerRuntimeDirIsManaged, codexAppServerRuntimeIdentity,
-  codexAppServerSocketPath, readCodexAppServerMetadata, removeCodexAppServerMetadataTemps, removeCodexAppServerRuntimeDir,
-  writeCodexAppServerMetadata
+  CODEX_APP_SERVER_ENDPOINT_STATUS, CODEX_APP_SERVER_METADATA_SCHEMA_VERSION, CODEX_APP_SERVER_PROCESS_STATE,
+  CODEX_APP_SERVER_PROVIDER_ID, codexAppServerHelperHomeDir, codexAppServerHelperWorkspaceDir, codexAppServerLivenessTimeoutMs,
+  codexAppServerLogPath, codexAppServerMetadataPath, codexAppServerRuntimeCleanupCanSkip, codexAppServerRuntimeDirIsManaged,
+  codexAppServerRuntimeIdentity, codexAppServerSocketPath, codexAppServerUnixEndpoint, readCodexAppServerMetadata,
+  removeCodexAppServerMetadataTemps, removeCodexAppServerRuntimeDir, writeCodexAppServerMetadata
 } from "./codexProcess.js";
 
 /** @typedef {ReturnType<typeof createCodexAppServerRuntimeStop>} CodexRuntimeStop */
@@ -19,9 +19,27 @@ import {
  * @param {<T>(runtimeDir: string, operation: () => Promise<T>) => Promise<T>} dependencies.runtimeQueue runs each
  *   operation on one runtime directory after the one before it, shared with the runtime's ensure
  * @param {Map<string, string>} dependencies.startedRuntimes each runtime directory's runtime token, of the app-servers
- *   this process started; a verified stop forgets its directory's
+ *   this process started; every stop that proves one gone forgets its directory's
+ * @param {(endpoint: string, options: { timeoutMs: number, WebSocketImpl?: unknown }) => Promise<{ status: string }>}
+ *   dependencies.endpointStatus whether an app-server answers on an endpoint
+ * @param {string} [dependencies.errorPrefix]
  */
-export function createCodexAppServerRuntimeStop({ execution, runtimeQueue, startedRuntimes }) {
+export function createCodexAppServerRuntimeStop({ execution, runtimeQueue, startedRuntimes, endpointStatus, errorPrefix = "" }) {
+
+  /** Whether this process started the app-server `metadata` records in `runtimeDir`. */
+  function codexAppServerStartedHere(metadata, runtimeDir) {
+    const runtimeToken = startedRuntimes.get(path.resolve(runtimeDir || metadata?.runtimeDir || ""));
+    return Boolean(runtimeToken) && metadata?.runtimeToken === runtimeToken;
+  }
+
+  // A runtime this process started, once proved stopped, is no longer one it may reuse or a stop waits for.
+  function forgetStartedRuntime(runtimeDir, runtimeToken, processStop) {
+    const key = path.resolve(runtimeDir);
+    if (processStop.processExitVerified === true && runtimeToken && startedRuntimes.get(key) === runtimeToken) {
+      startedRuntimes.delete(key);
+    }
+    return processStop;
+  }
 
   function codexAppServerProcessMetadataIsIdentifiable(metadata = {}, runtimeDir = "") {
     const normalizedRuntimeDir = normalizeNullableText(runtimeDir);
@@ -86,19 +104,40 @@ export function createCodexAppServerRuntimeStop({ execution, runtimeQueue, start
     };
   }
 
-  // An app-server an earlier server started, whatever schema its runtime.json has: only its execution's stop, with
-  // the record's scope recovered when the host has no record of it, proves it gone.
-  async function stopEarlierServerCodexAppServer(metadata = {}, options = {}) {
-    return stopOwnedCodexAppServerExecution(metadata, options);
-  }
-
-  // What an earlier server's app-server, proved stopped, leaves for a new launch to replace.
-  async function removeEarlierServerFiles(runtimeDir = "") {
-    await Promise.all([
+  // What an app-server proved stopped leaves for a new launch to replace: its socket, metadata and temporary files.
+  function removeCodexAppServerProcessFiles(runtimeDir) {
+    return [
       rm(codexAppServerSocketPath(runtimeDir), { force: true }),
       rm(codexAppServerMetadataPath(runtimeDir), { force: true }),
       removeCodexAppServerMetadataTemps(runtimeDir)
-    ]);
+    ];
+  }
+
+  /**
+   * Retires the app-server an earlier server started in `runtimeDir`, which `metadata` records, whatever its schema:
+   * an ensure before it launches a replacement, and a stop. Only its execution's stop, with the record's scope recovered
+   * when the host has no record of it, proves it gone; then, unless its socket still answers, its socket, metadata and
+   * temporary files are removed.
+   * @returns {Promise<object>} its execution's stop; unless `processExitVerified`, nothing was removed
+   * @throws a retryable busy error, with nothing removed, when its socket still answers after its execution's stop
+   */
+  async function retireEarlierServerRuntime(runtimeDir, metadata, options = {}) {
+    const processStop = await stopOwnedCodexAppServerExecution(metadata, options);
+    if (processStop.processExitVerified !== true) return processStop;
+    const endpoint = await endpointStatus(codexAppServerUnixEndpoint(codexAppServerSocketPath(runtimeDir)), {
+      timeoutMs: codexAppServerLivenessTimeoutMs(options),
+      WebSocketImpl: options.WebSocketImpl
+    });
+    if (endpoint.status === CODEX_APP_SERVER_ENDPOINT_STATUS.RESPONSIVE || endpoint.status === CODEX_APP_SERVER_ENDPOINT_STATUS.TIMEOUT) {
+      const error = Object.assign(new Error(
+        "Codex is still reconnecting: an earlier server's app-server still answers on its socket. Please try again shortly."
+      ), { messageCode: "assistant.codex.stillReconnecting", messageParams: {} });
+      error.code = `${errorPrefix}codex_app_server_runtime_busy`;
+      error.retryable = true;
+      throw error;
+    }
+    await Promise.all(removeCodexAppServerProcessFiles(runtimeDir));
+    return processStop;
   }
 
   async function stopCodexAppServerProcess(runtimeDir = "", options = {}) {
@@ -116,7 +155,7 @@ export function createCodexAppServerRuntimeStop({ execution, runtimeQueue, start
         stopped: false
       };
     }
-    return stopOwnedCodexAppServerExecution(metadata, options);
+    return forgetStartedRuntime(normalizedRuntimeDir, metadata.runtimeToken, await stopOwnedCodexAppServerExecution(metadata, options));
   }
 
   // What a helper start makes in its runtime directory beside its process's socket and metadata: its home (with the
@@ -144,7 +183,8 @@ export function createCodexAppServerRuntimeStop({ execution, runtimeQueue, start
     helper = false,
     executionId = "",
     neverStarted = false,
-    pid = null
+    pid = null,
+    runtimeToken = ""
   } = {}, options = {}) {
     let processStop = {
       processExitVerified: neverStarted === true,
@@ -172,12 +212,11 @@ export function createCodexAppServerRuntimeStop({ execution, runtimeQueue, start
         cleanupFailed: true
       };
     }
+    forgetStartedRuntime(runtimeDir, normalizeNullableText(runtimeToken), processStop);
     // A managed runtime keeps its catalogue, which its next start reuses until the revision changes.
     const removals = await Promise.allSettled([
       ...(helper ? removeCodexAppServerHelperFiles(runtimeDir) : []),
-      rm(codexAppServerSocketPath(runtimeDir), { force: true }),
-      rm(codexAppServerMetadataPath(runtimeDir), { force: true }),
-      removeCodexAppServerMetadataTemps(runtimeDir)
+      ...removeCodexAppServerProcessFiles(runtimeDir)
     ]);
     return {
       ...processStop,
@@ -196,15 +235,6 @@ export function createCodexAppServerRuntimeStop({ execution, runtimeQueue, start
       };
     }
     return runtimeQueue(path.resolve(runtimeDir), () => stopQueuedCodexAppServerRuntime(runtimeDir, options));
-  }
-
-  // A runtime this process started, once proved stopped, is no longer one it may reuse.
-  function forgetStartedRuntime(runtimeDir, metadata, processStop) {
-    const key = path.resolve(runtimeDir);
-    if (processStop.processExitVerified === true && startedRuntimes.get(key) === metadata?.runtimeToken) {
-      startedRuntimes.delete(key);
-    }
-    return processStop;
   }
 
   async function stopQueuedCodexAppServerRuntime(runtimeDir, options) {
@@ -231,7 +261,7 @@ export function createCodexAppServerRuntimeStop({ execution, runtimeQueue, start
       // Another owner may already have removed or replaced the shared runtime.
       // Prove this provider's exact execution stopped without touching its successor.
       return {
-        ...forgetStartedRuntime(runtimeDir, ownedRuntime, await stopOwnedCodexAppServerExecution(ownedRuntime, options)),
+        ...forgetStartedRuntime(runtimeDir, ownedRuntime.runtimeToken, await stopOwnedCodexAppServerExecution(ownedRuntime, options)),
         runtimeDirPreserved: Boolean(existing),
         runtimeDirRemoved: false
       };
@@ -258,8 +288,12 @@ export function createCodexAppServerRuntimeStop({ execution, runtimeQueue, start
         return { ownershipSuperseded: true, processExitVerified: false, runtimeDirRemoved: false, stopped: false };
       }
     }
-    processStop = forgetStartedRuntime(runtimeDir, existing, await stopCodexAppServerProcess(runtimeDir, options));
-    if (processStop.processExitVerified === true && preserveProcessExitProof) {
+    // An earlier server's app-server is retired as an ensure retires it; its files are then gone, so no proof is kept.
+    const startedHere = codexAppServerStartedHere(existing, runtimeDir);
+    processStop = startedHere
+      ? await stopCodexAppServerProcess(runtimeDir, options)
+      : await retireEarlierServerRuntime(runtimeDir, existing, options);
+    if (processStop.processExitVerified === true && preserveProcessExitProof && startedHere) {
       const metadata = await readCodexAppServerMetadata(runtimeDir);
       if (!codexAppServerProcessMetadataIsIdentifiable(metadata, runtimeDir)) {
         return {
@@ -297,8 +331,8 @@ export function createCodexAppServerRuntimeStop({ execution, runtimeQueue, start
 
   return Object.freeze({
     processMetadataIsIdentifiable: codexAppServerProcessMetadataIsIdentifiable,
-    stopEarlierServer: stopEarlierServerCodexAppServer,
-    removeEarlierServerFiles,
+    startedHere: codexAppServerStartedHere,
+    retireEarlierServer: retireEarlierServerRuntime,
     stopProcess: stopCodexAppServerProcess,
     cleanupFailedStart: cleanupFailedCodexAppServerStart,
     cleanupRefusedHelperStart,

@@ -415,7 +415,8 @@ export class CodexAppServerAgentProvider {
       const cleanup = await this.host.runtime.cleanupFailedStart(runtime.runtimeDir, {
         helper,
         executionId: runtime.executionId,
-        pid: runtime.pid
+        pid: runtime.pid,
+        runtimeToken: runtime.runtimeToken
       }, this.host.parameters);
       this.runtimeStopOwner = cleanup.processExitVerified === true
         ? {

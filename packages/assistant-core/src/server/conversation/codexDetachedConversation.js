@@ -109,14 +109,11 @@ export function createCodexDetachedConversation({
   errorPrefix
 }) {
   async function runDetachedCodexAppServerConversation(sessionId, input = {}, options = {}) {
-    // A helper runs as a scoped turn now: a detached run with an executionProfile is refused before anything is
-    // admitted, started or written, never run as an ordinary turn with tools.
     if (input.executionProfile !== undefined && input.executionProfile !== null) {
-      return codexAppServerConversationResult(() => {
-        throw Object.assign(new Error("Detached Codex helper turns were removed. Run a helper as a scoped turn (runScopedTurn)."), {
-          code: `${errorPrefix}codex_detached_helper_removed`, messageCode: "assistant.codex.detachedHelperRemoved", messageParams: {}
-        });
-      });
+      return conversationPreparation.failure(Object.assign(
+        new Error("Detached Codex helper turns were removed. Run a helper as a scoped turn (runScopedTurn)."),
+        { code: `${errorPrefix}codex_detached_helper_removed`, messageCode: "assistant.codex.detachedHelperRemoved", messageParams: {} }
+      ));
     }
     const preparation = conversationPreparation.detached(sessionId, input);
     const { admission } = preparation;

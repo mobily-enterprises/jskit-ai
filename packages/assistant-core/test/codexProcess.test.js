@@ -508,9 +508,9 @@ test("a started runtime whose metadata cannot be published is stopped and refuse
 });
 
 /**
- * A runtime.json as 0.2.174 wrote it, of an earlier server's app-server in `runtimeDir` under the execution
- * `earlier`: schema 19, running, and well-formed for this runtime's options, so only who started it keeps it from
- * being reused.
+ * A runtime.json exactly as 0.2.174 wrote it, of an earlier server's app-server in `runtimeDir` under the execution
+ * `earlier`: schema 19, running, its runtime token only inside its process identity. Its schema alone already keeps
+ * it from being reused.
  */
 function earlierServerRuntime(runtimeDir) {
   const runtimeToken = randomUUID();
@@ -520,10 +520,23 @@ function earlierServerRuntime(runtimeDir) {
     executionContextHash: "", executionId: "earlier", executionMode: "interactive", healthz: "",
     historyAdapterBaseUrl: `http://127.0.0.1:4100/${runtimeToken}/v2`, logPath: join(runtimeDir, "app-server.log"), pid: NO_PROCESS,
     processCwd: runtimeDir,
+    processIdentity: { version: 1, platform: "linux-proc", commandHash: "0123456789ab", runtimeToken, startTimeTicks: "123456" },
     processState: "running", provider: CODEX_APP_SERVER_PROVIDER_ID, readyz: "", runtimeDir, runtimesHash: "", schemaVersion: 19, socketPath,
     startedAt: "2026-11-30T09:00:00.000Z", terminalEnvHash: codexAppServerTerminalEnvHash(), toolHomeSource: "", transport: "unix"
   };
 }
+
+/**
+ * A runtime.json of this release's schema, well-formed for this runtime's options, of an app-server an earlier server
+ * on the same release started in `runtimeDir` under the execution `earlier`: only who started it keeps it from being
+ * reused.
+ */
+function sameReleaseEarlierServerRuntime(runtimeDir) {
+  const { processIdentity, ...record } = earlierServerRuntime(runtimeDir);
+  return { ...record, runtimeToken: processIdentity.runtimeToken, schemaVersion: CODEX_APP_SERVER_METADATA_SCHEMA_VERSION };
+}
+
+const pathExists = (file) => fsPromises.stat(file).then(() => true, () => false);
 
 test("a runtime.json an earlier server wrote is never reused: its execution is stopped before one launch replaces it", async (t) => {
   const runtimeDir = await runtimeDirectory(t);
@@ -605,4 +618,107 @@ test("an ensure and a stop on one runtime directory run one after the other", as
   const stopped = await stopping;
   assert.equal(stopped.processExitVerified, true);
   assert.deepEqual(events, ["ensure", "prepare", "launch", "prepare", "stop launched"]);
+});
+
+test("a runtime.json of this release an earlier server wrote is never reused: its execution is stopped before one launch replaces it", async (t) => {
+  const runtimeDir = await runtimeDirectory(t);
+  const earlier = sameReleaseEarlierServerRuntime(runtimeDir);
+  await writeCodexAppServerMetadata(runtimeDir, earlier);
+  const closeEarlier = await answerInitialize(t, earlier.socketPath);
+  const { execution, launches, stopOptions, events } = standInExecution(t, runtimeDir, { alsoStops: closeEarlier });
+  const ensured = await standInRuntime(execution).ensure({ codexCommand: "codex", env: TEST_ENV, runtimeDir, compatibility });
+  assert.equal(ensured.reused, false, "its token is not one this process started");
+  assert.notEqual(ensured.runtimeToken, earlier.runtimeToken);
+  assert.deepEqual(events, ["stop earlier", "launch"]);
+  assert.equal(stopOptions[0].allowMissingRecordScopeRecovery, true);
+  assert.equal(launches.length, 1);
+});
+
+/** A stand-in runtime whose credentials' generation is whatever `generation.value` holds when it is asked. */
+function runtimeWithGeneration(execution) {
+  const generation = { value: "generation" };
+  return { generation, runtime: standInRuntime(execution, { generation: async () => generation.value }) };
+}
+
+test("a runtime this process started that is no longer reusable and whose stop is not proved refuses a replacement", async (t) => {
+  const runtimeDir = await runtimeDirectory(t);
+  const { execution, launches, stops } = standInExecution(t, runtimeDir, { stopProves: false });
+  const { generation, runtime } = runtimeWithGeneration(execution);
+  const ensure = () => runtime.ensure({ codexCommand: "codex", env: TEST_ENV, runtimeDir, compatibility });
+  const first = await ensure();
+  generation.value = "a later generation";
+  await assert.rejects(ensure(), {
+    code: "codex_app_server_process_identity_unverified", cleanupRequired: true, retryable: false,
+    message: "JSKIT found an earlier Codex app-server but could not prove that its owned execution was stopped. It refused to start a replacement because two assistant processes could damage the session or worsen resource pressure."
+  });
+  assert.deepEqual(stops, ["launched"]);
+  assert.equal(launches.length, 1, "No replacement is launched");
+  assert.equal(JSON.parse(await readFile(codexAppServerMetadataPath(runtimeDir), "utf8")).runtimeToken, first.runtimeToken,
+    "Its runtime.json is kept");
+});
+
+test("a runtime this process started, stopped by an ensure whose replacement fails to launch, is no longer one a stop waits for", async (t) => {
+  const runtimeDir = await runtimeDirectory(t, "codex-app-server");
+  const { execution, stops } = standInExecution(t, runtimeDir);
+  const launch = execution.run;
+  let launched = 0;
+  execution.run = async (request) => (launched++ ? { ok: false, output: "the replacement could not launch" } : launch(request));
+  const { generation, runtime } = runtimeWithGeneration(execution);
+  const ensure = () => runtime.ensure({ codexCommand: "codex", env: TEST_ENV, runtimeDir, compatibility });
+  await ensure();
+  generation.value = "a later generation";
+  await assert.rejects(ensure(), { code: "codex_app_server_start_failed", message: "the replacement could not launch" });
+  assert.deepEqual(stops, ["launched"]);
+  assert.equal(await pathExists(codexAppServerMetadataPath(runtimeDir)), false);
+  const stopped = await runtime.stop({ runtimeDir });
+  assert.equal(stopped.processExitVerified, true, "its stop was proved, so nothing this process started remains");
+});
+
+test("a runtime this process started, removed by a failed start's cleanup, is no longer one a stop waits for", async (t) => {
+  const runtimeDir = await runtimeDirectory(t, "codex-app-server");
+  const { execution, stops } = standInExecution(t, runtimeDir);
+  const runtime = standInRuntime(execution);
+  const ensured = await runtime.ensure({ codexCommand: "codex", env: TEST_ENV, runtimeDir, compatibility });
+  // As a provider does when its first connection to a just-ensured runtime fails.
+  const cleanup = await runtime.cleanupFailedStart(runtimeDir, {
+    executionId: ensured.executionId, pid: ensured.pid, runtimeToken: ensured.runtimeToken
+  }, {});
+  assert.deepEqual([cleanup.processExitVerified, cleanup.cleanupFailed], [true, false]);
+  assert.deepEqual(stops, ["launched"]);
+  assert.equal(await pathExists(codexAppServerMetadataPath(runtimeDir)), false);
+  const stopped = await runtime.stop({ runtimeDir });
+  assert.equal(stopped.processExitVerified, true, "its cleanup proved it stopped, so nothing this process started remains");
+  assert.deepEqual(stops, ["launched"]);
+});
+
+test("a stop of a runtime.json as 0.2.174 wrote it, with no ensure first, stops its execution and removes its runtime", async (t) => {
+  const runtimeDir = await runtimeDirectory(t, "codex-app-server");
+  const earlier = earlierServerRuntime(runtimeDir);
+  await writeCodexAppServerMetadata(runtimeDir, earlier);
+  const closeEarlier = await answerInitialize(t, earlier.socketPath);
+  const { execution, launches, stops, stopOptions } = standInExecution(t, runtimeDir, { alsoStops: closeEarlier });
+  const stopped = await standInRuntime(execution).stop({ runtimeDir });
+  assert.deepEqual([stopped.processExitVerified, stopped.runtimeDirRemoved], [true, true]);
+  assert.deepEqual(stops, ["earlier"]);
+  assert.equal(stopOptions[0].allowMissingRecordScopeRecovery, true);
+  assert.deepEqual(launches, []);
+  assert.equal(await pathExists(codexAppServerMetadataPath(runtimeDir)), false);
+  assert.equal(await pathExists(earlier.socketPath), false);
+});
+
+test("a stop of an earlier server's runtime whose socket still answers after its execution's stop is busy, with its files kept", async (t) => {
+  for (const [shape, record] of [["as 0.2.174 wrote it", earlierServerRuntime], ["of this release", sameReleaseEarlierServerRuntime]]) {
+    const runtimeDir = await runtimeDirectory(t, "codex-app-server");
+    const earlier = record(runtimeDir);
+    await writeCodexAppServerMetadata(runtimeDir, earlier);
+    await answerInitialize(t, earlier.socketPath);
+    // Its stop proves the scope empty, yet something still answers on the socket.
+    const { execution, stops } = standInExecution(t, runtimeDir);
+    await assert.rejects(standInRuntime(execution).stop({ runtimeDir }), {
+      code: "codex_app_server_runtime_busy", retryable: true, messageCode: "assistant.codex.stillReconnecting"
+    }, shape);
+    assert.deepEqual(stops, ["earlier"], shape);
+    assert.deepEqual(JSON.parse(await readFile(codexAppServerMetadataPath(runtimeDir), "utf8")), earlier, shape);
+    assert.equal(await pathExists(earlier.socketPath), true, shape);
+  }
 });

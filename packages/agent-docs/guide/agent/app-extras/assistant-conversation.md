@@ -33,7 +33,8 @@ owners. The helper does not establish those host conditions or invoke providers.
 It preserves transcript messages, configuration and native history identity,
 clears copied execution handles, interrupts running turn projections and pauses
 active goal projections. Pending requests remain available for inspection with a
-copy diagnostic; preparation does not replay them. Version 3 state is required,
+copy diagnostic; preparation does not replay them. Version 4 state is required
+(see [Offline upgrade to version 4](#offline-upgrade-to-version-4)),
 and unfinished replacements fail before writes. Upgrade the parent through its
 normal state upgrade process rather than using this helper as a migration.
 
@@ -2044,7 +2045,39 @@ application hid (`metadata.runtime.supersededBy`) before a delivery are reported
 removed again if that turn changes later. A storage without the revision reads,
 and a bound conversation whose transcript does not offer the changeover's
 `readChangesAfter`, `readRecentMessages` and `readMessage`, keep the list of
-versions and read the whole history at each send, as before. All
+versions and read the whole history at each send, as before.
+
+A runtime-owned conversation (one whose records JSKIT stores itself) keeps these
+delivery records, the API engine's included, in its version 4 runtime state as
+`metadata.runtime.changeover`: the same record, in the same shape, that
+`createConversationChangeover()` reads and writes for a host (below), so the
+same record readers answer for both. Every write keeps the whole record, so a
+change to another engine's entry is kept too. A conversation saved by an earlier
+release, at version 2 or 3, opens only after its
+[offline upgrade](#offline-upgrade-to-version-4).
+
+The changeover's history reader over storage that keeps revisions (its
+transactions offer `readRevision()`, `readChangesAfter()` and
+`findMessageTurnId()`, as `createConversationStorage`'s do) is
+`storedConversationHistory(read, shown, options)`, and
+`conversationNativeMessages(history, options)` turns a list of saved turns into
+the changeover's list of messages. Both are exported from
+`@jskit-ai/assistant-core/server/conversation`, so a host that keeps its own
+transcript reads it the way JSKIT does instead of copying the reader. `options`
+(the `ConversationHistoryOptions` type) says how turns are read, and the defaults
+read JSKIT's own turns:
+
+- `engineOf(turn)` names the engine that wrote a turn's replies. The default reads
+  `turn.metadata.runtime.engine`.
+- `receipts: true` keeps `receipt: false` on a message still waiting for its
+  native receipt. The default, `false`, leaves that field out.
+- `data: false` leaves each message's `data` out of the message and out of its
+  version hash. A host whose saved versions were hashed without `data` reads with
+  `data: false`, so the versions it saved still match and nothing is delivered
+  again. The default, `true`, gives each message its `data` and hashes it.
+
+Message ids are the same whatever the options, and with the defaults the ids and
+versions are exactly those the reader produced before these options existed. All
 corrections are included, even outside the recent-history window; if they exceed
 `maxContinuityCharacters`, delivery fails with an instruction to renew the context
 with a briefing. Nothing is silently dropped. The application remains responsible
@@ -2064,9 +2097,43 @@ truncate a returning engine's missed/edited messages. Attachment references and
 removed-message identities retain their existing delivery ownership. The direct
 API's initial continuity policy is separate and is unchanged by these limits.
 
-The lower-level `createConversationChangeover()` owner additionally accepts
-`maximumHistoryBytes`, a positive UTF-8 byte limit on the quoted history JSON.
-This includes message metadata, escaped text, attachment references and removed
+The lower-level `createConversationChangeover()` owner's
+`remember({ engineId, messages })` (or `{ engineId, history }` with a history
+reader) records, after a turn, the replies the conversation's last engine wrote,
+so that engine is not sent its own replies again as missed messages. It records
+them for the record's `lastEngine` whatever engine key it is given: only the last
+engine can have replies it was not sent. A record with no last engine (a
+fresh or replaced conversation) is written back unchanged. When the last engine
+has no entry in the record yet, `remember` starts one. With no saved record it
+starts one for the named engine, holding the current history as already seen.
+
+The record `createConversationChangeover()` reads and writes (the host's
+changeover record) has readers exported from
+`@jskit-ai/assistant-core/server/conversation`, so a host does not parse its
+fields itself. Each takes the parsed record, or `null` or `undefined` when none is
+stored, reads records shaped as earlier releases stored them (no `seenThrough`, a
+completed `rewind`, no `replacement`) the same way, and throws a `TypeError` for
+any other value, an array included:
+
+- `changeoverPending(record, engineId)`: the delivery attempt that engine has not
+  yet confirmed, or `null`.
+- `changeoverPendingMessages(record)`: every engine's unconfirmed delivery
+  attempt, each with its `engineId`.
+- `changeoverCaughtUp(record, engineId)`: whether that engine is the record's
+  last engine, so it needs no catch-up; `true` when no record is stored.
+- `changeoverReplacement(record)`: the native conversation replacement in
+  progress or last accepted, or `null`.
+- `changeoverBriefingPending(record)`: whether a prepared replacement (status
+  `"ready"`) still waits for its briefing to be delivered.
+- `changeoverRetiredConversations(record)`: a copy of the list of native
+  conversations that replacements retired.
+
+A runtime-owned conversation's `metadata.runtime.changeover` is such a record, so
+these readers take it as they take a host's.
+
+That owner additionally accepts `maximumHistoryBytes`, a positive UTF-8 byte
+limit on the quoted history JSON. This includes message metadata, escaped text,
+attachment references and removed
 message IDs. It bounds both initial history and returning missed/corrected
 messages, dropping complete oldest messages until the remainder fits. Set
 `maximumInitialMessages: Infinity` together with a finite byte budget to select
@@ -2154,6 +2221,18 @@ await conversation.replace({
 await conversation.send({ messageId: nextMessageId, text: "Continue." });
 ```
 
+A host-bound native conversation (one whose `transcript`, `state` and native
+owners the host supplies; a logical conversation with its own `commands` and a
+scoped one keep their own rules) keeps its engine and settings in the host's
+hands, so its `replace()` accepts only `reason: "renewal"`, with no `engine` or
+`configuration`; any other reason, or either field, is refused with
+`conversation_replacement_request_invalid` (HTTP 400, message code
+`assistant.conversation.hostReplacementRenewalOnly`). A renewal still needs its
+`briefing`. `select()` and `configure()` on such a conversation always refuse
+with `conversation_host_selection_required` (HTTP 409); the host changes its
+engine or settings through its own authorized operation. The runtime no longer
+reads a host `selection` field.
+
 Replacement performs no inference. It saves the operation, confirms predecessor
 cleanup, retains the predecessor's native binding and installs the successor.
 The first native submission carries the saved briefing and bounded recent written
@@ -2174,33 +2253,113 @@ changes on the current native history; it does not silently replace that history
 
 Conversation Undo/rewind is not exposed. Completed historical branch markers
 remain readable, and their admission receipts remain reserved. An unfinished
-historical Undo blocks opening or replacing the conversation and fails offline
-preflight without changing its saved state. Complete that operation with the
-previous release before upgrading; the runtime does not guess a new boundary.
+historical Undo blocks opening the conversation and fails offline preflight
+without changing its saved state; `replace()` does not check for one again,
+since a conversation it can replace is already open. Complete that operation
+with the previous release before upgrading; the runtime does not guess a new boundary.
 Application checkpoints and file restoration remain separate application actions.
 
+#### Offline upgrade to version 4
+
+A runtime-owned conversation opens only when its saved runtime state
+(`metadata.runtime`) is version 4 and holds a `changeover` record. Any other
+saved runtime, a version 2 or 3 record from an earlier release included, is
+refused at open with `conversation_storage_version` (HTTP 409), whose message
+names the offline upgrade, `upgradeConversationRuntimeState`. Nothing saved is
+replayed or changed, and normal startup never rewrites the record. A host runs
+the upgrade offline, with its service stopped, over every stored runtime record
+before it opens a conversation.
+
+`@jskit-ai/assistant-runtime` does this for the conversations its SQL storage
+keeps: its migration converts every version 3 record in
+`assistant_conversations` when the application runs its migrations, before the
+new release starts. It leaves a version 2 record, which needs its transcript,
+and a record the upgrade refuses unchanged, and warns once with each refused
+conversation's id and reason. A host with its own storage, such as
+`createFileConversationStorage`, runs the upgrade itself.
+
 The pure `upgradeConversationRuntimeState({ metadata, conversationLog, retirement })`
-transform can accept an explicit Codex metadata retirement. The server-owned
-`retirement` object supplies string `operationId` and `successorSegmentId`, the exact
-`expectedSegmentId`, `expectedThreadId` and `expectedToolSchemaIdentity`, and trusted
-physical `workdir` and `configRoot` paths matching the saved binding. It retains the
+transform, exported from `@jskit-ai/assistant-core/server/conversation`, takes a
+conversation's metadata and its complete stored transcript (the list of its
+turns), and returns `{ metadata, changed, warnings }` without changing its input:
+
+- Metadata without `runtime` is returned unchanged, with `changed: false`.
+- A version 4 record is checked and returned unchanged, with `changed: false`.
+- A version 3 record is converted to version 4.
+- A version 2 record first takes its last-delivered engine from the transcript
+  (the engine of the last turn the application did not hide that holds a user
+  or system message), as the version 3 upgrade did, and is converted to version 4 in the same call.
+
+The conversion stores as `changeover` exactly the record earlier releases
+derived from the version 3 record at each read:
+
+- `lastEngine` is the version 3 record's last-delivered engine.
+- `engines[engine]` holds, for each engine, the `seen` and `seenThrough` of its
+  latest retained segment, the API engine's included. They are copied as saved,
+  never recomputed, so the first send after the upgrade sends the same prompt as
+  before it and delivers nothing again.
+- A native request already rendered or attempted keeps its delivery fields
+  (its frozen prompt, its native identity, its cursor) in its engine's
+  `engines[engine].pending`, and `request` keeps only the fields the application
+  authored. A version 2 request, saved without its rendered prompt, becomes a
+  receipt to inspect (`inspectionOnly`) and adds a warning to `warnings`; it is
+  never replayed. An unsent reservation stays on `request`.
+- `replacement` holds a `replace` still preparing (`status: "preparing"`; the
+  allocation in `metadata.runtime.replacement` stays), or a successor whose
+  briefing is not delivered yet (`status: "ready"`).
+- `retiredConversations` lists each accepted predecessor, in predecessor order,
+  as `{ engineId, conversationId, operationId, successorConversationId, acceptedAt }`.
+
+Everything else in the record stays where it was: the segment, engine,
+configuration and binding, the retained predecessors with their restore
+snapshots, the continuity handed over by a replacement, and the authored request.
+
+Each refusal has the code `conversation_runtime_upgrade_unavailable` and leaves
+the input unchanged:
+
+- `metadata` that is not an object, or a `conversationLog` that is not a list;
+  for version 2, a transcript turn without a list of messages or an accepted
+  turn whose engine is unknown.
+- A runtime version other than 2, 3 or 4.
+- An unfinished historical Undo (above).
+- A version 3 record that already holds a `changeover` record.
+- More than one unfinished replacement: a `replace` still preparing together with
+  a successor waiting for its briefing, or more than one successor waiting.
+- A version 4 record whose `changeover` is malformed: an `engines` value that is
+  not an object, a `replacement` whose `status` is not `preparing`, `ready` or
+  `accepted`, or a `retiredConversations` that is not a list.
+- A version 3 record with an invalid last-delivered engine.
+- An unsupported segment, a native segment without its saved binding, or an
+  OpenCode conversation that uses an older private database binding (its
+  database is not changed).
+- An unsupported pending request: a frozen prompt or native identity that does
+  not match its segment, a native request without its exact saved conversation
+  identity, an inspection-only request that conflicts with its identity or
+  prompt, or a version 2 request holding native delivery fields.
+- An unsupported unfinished replacement, or one whose request has no saved binding.
+- A version 3 record whose current segment shares its engine's delivery state
+  with a later retained segment of that engine (one OpenCode integration, then
+  another, then a return to the first): selecting another engine or integration
+  before upgrading, or inspecting the saved state, resolves it.
+
+The same transform can accept an explicit Codex metadata retirement. The
+server-owned `retirement` object supplies string `operationId` and
+`successorSegmentId`, the exact `expectedSegmentId`, `expectedThreadId` and
+`expectedToolSchemaIdentity`, and trusted physical `workdir` and `configRoot`
+paths matching the saved binding. It works on version 4 records: it retains the
 old predecessor and written history, and produces the same inert binding and
-seen/last-delivered reset as live fresh selection. Omission preserves the existing
-upgrade behavior; it never automatically retires an eligible-looking binding.
+seen/last-delivered reset as live fresh selection. Omission preserves the
+ordinary upgrade; it never automatically retires an eligible-looking binding.
 
 This is only a metadata transform. It does not stop native work, inspect goals,
 verify accounts or filesystem authorization, exclude concurrent writers, or publish
 state. The application must establish those facts through its existing owners
-before a separately approved stopped-service numbered upgrade. Pending current
-requests/replacements, mismatched identities, reused IDs and unsupported formats
-refuse without changing input. Verified BEFORE metadata and stable IDs produce
+before a separately approved stopped-service numbered upgrade. With a
+`retirement`, a pending current request or replacement, mismatched identities,
+reused IDs, a version 2 record and unsupported formats refuse without changing
+input. Verified BEFORE metadata and stable IDs produce
 the same output; applying the old tuple to AFTER refuses. Publication backups and
 retry remain the application's upgrade-owner responsibility, with no lazy repair.
-
-The unreleased common runtime now validates its versioned metadata. Earlier local
-development records with an older runtime version fail with an explicit export/restart
-message; normal startup does not rewrite them. Consumer migration of published
-application records requires that application's explicit upgrade process.
 
 ### Admission and recovery
 
@@ -2548,6 +2707,26 @@ The supplied memory and file adapters also provide `readMetadata()`,
 storage transactions. Runtime state occupies `metadata.runtime` at conversation
 and turn level. Custom adapters must commit that state with accepted messages in
 the same transaction. The file adapter remains one-writer storage.
+
+A conversation's `metadata.runtime` is version 4 (`version: 4`). Beside its
+registry (`segmentId`, `engine`, `configuration`, `binding`, the retained
+`predecessors` and the continuity a replacement handed over), it holds:
+
+- `request`: the current request, with only the fields the application authored.
+- `replacement`: a replacement's allocation, only while one is unfinished.
+- `changeover`: the conversation's changeover record, the shape a host's record
+  has: `lastEngine`, `engines` (each engine's `seen`, `seenThrough` and the
+  delivery attempt it has not confirmed, `pending`, the API engine's under
+  `api`), `replacement` (`status` `preparing`, `ready` or `accepted`) and
+  `retiredConversations`.
+
+A new conversation starts with
+`changeover: { lastEngine, engines: { [engine]: { seen: {} } } }`. When a
+replacement is accepted, its predecessor in `predecessors` keeps `acceptedAt` and
+`successorConversationId`, the record lists the retired native conversation in
+`changeover.retiredConversations`, and `changeover.replacement` stays, with
+`status: "accepted"`. Opening refuses any other version
+([offline upgrade](#offline-upgrade-to-version-4)).
 
 `createConversationStorage({ readRecord, writeRecord, deleteRecord, recordVersion })` is exported
 for custom single-writer record stores. Each record contains `{ turns: Map,
@@ -3227,10 +3406,20 @@ canonical final receipts. Failed native cleanup retains its original retry owner
 Advanced hosts may supply `host.execution` with `start`/`stop`, `host.env`,
 `host.commands.claude` and `host.limits`. The common execution request carries the
 executable, arguments, directory, environment, stream requirement and resource
-limits. The supplied local facility rejects unenforceable resource limits. It
-does not recover ownership of an unknown process after a hard application crash;
-that requires operator cleanup or a host with durable execution ownership. Clean
-runtime shutdown drains its owned processes and preserves native history for resume.
+limits. The supplied local facility rejects unenforceable resource limits. Each
+process it starts leads its own process group, and its processes live and end
+with the server that started them: with its first process group it starts a
+reaper process, which ends every group still held when the server ends in any
+way (a crash, `SIGKILL`, a closed terminal), with `SIGTERM` and then `SIGKILL`
+after the 3-second grace an ordinary stop gives. Each execution id it hands out
+is `<bootId>:<uuid>`, where `bootId` is new for each server process. A
+`stop(id, { allowMissingRecordScopeRecovery: true })` for an id the facility
+does not hold answers `{ ok: true, scopeEmpty: true, stopped: false }` when the
+id is another boot's (the reaper ended that server's groups) or a finished one
+of this boot, and `{ ok: false, scopeEmpty: false }` when another local facility
+in this process still holds it or the id has no boot prefix; without that option
+the stop throws. Clean runtime shutdown drains its owned processes and preserves
+native history for resume.
 
 For account inspection, an explicitly supplied `host.execution.run` receives
 the native status command with `mode: "capture"`, `cwd`, `baseEnv`, `signal`,
@@ -3239,25 +3428,6 @@ finite account-check policy independently of the conversation service policy;
 the status command runs in the credential home. Hosts without this operation
 retain the supplied streaming capture and cleanup path. Applications still use
 the same conversation API.
-
-Advanced execution hosts can use `createConversationProcessIdentity()` from
-`/server/conversation` for the extracted Linux process-group ownership checks.
-Supply the environment variable names carrying the runtime token and command
-hash. `capture()` records the leader's start time; `inspect()` checks the leader
-and marked descendant groups; `stop()` rechecks ownership before signalling and
-escalation. Ambiguous or unreadable ownership does not authorize signalling.
-A process table that cannot be read (`/proc` on Linux, `ps` on macOS), or a
-process in it whose stat or environment read fails for any reason but its
-having gone or belonging to another user, refuses the check: `inspect()` is
-`ambiguous` with `processTableError` naming the error, and `stop()` returns
-it with `processExitVerified: false`. The Codex runtime then neither reuses
-nor replaces its earlier app-server: `ensure` fails with
-`<errorPrefix>codex_app_server_process_identity_unreadable`, retryable. An
-ambiguous group whose table was read, such as one whose members are still
-settling, stays reusable.
-The caller must validate its persisted metadata contract before requesting these
-operations and must retain managed-execution authority where one exists. This
-facility leaves native server sharing and conversation lifetime to their owners.
 
 ### Supplied Codex integration
 
@@ -3274,6 +3444,24 @@ observer connections on a shared server per account/runtime scope. Stopping or
 closing one conversation leaves other consumers' work and shared server intact. The
 former process-per-conversation launcher has been removed.
 
+A Codex app-server lives and ends with the server process that started it, as
+Claude and OpenCode processes do. The runtime reuses only an app-server this
+process started (its `runtime.json`, schema 20, records the `runtimeToken` this
+process gave it). Any other `runtime.json` in the runtime directory, whatever
+its schema, including one an earlier release wrote, is an earlier server's: its
+app-server is retired, never reused. Before a single new launch the runtime
+stops it through `execution.stop(executionId, { allowMissingRecordScopeRecovery: true })`,
+and only an answer of `scopeEmpty: true` proves it gone. An unproven stop
+refuses the launch with `<errorPrefix>codex_app_server_cleanup_required`
+(`cleanupRequired: true`, not retryable); a socket that still answers after a
+proven stop refuses it with `<errorPrefix>codex_app_server_runtime_busy`,
+retryable. An app-server this process started is stopped the same way before it
+is replaced, and an unproven stop refuses with
+`<errorPrefix>codex_app_server_process_identity_unverified`
+(`cleanupRequired: true`, not retryable). `ensure` and `stop` on one runtime
+directory run one after the other in this process; there is no cross-process
+lock, process-identity check or command hash.
+
 Every Codex process this owner launches (the shared app-server in interactive and
 Helper mode, and a local `codexInteractiveArguments()` terminal) starts with
 `-c features.plugins=false -c features.apps=false`. Codex otherwise syncs the
@@ -3285,14 +3473,14 @@ processes pass `-c features.daemon_auto_start=false`, because Codex's terminal
 (on by default in 0.163) otherwise starts a shared app-server daemon whose detached
 updater keeps it running after the terminal closes.
 
-The existing owner preserves per-directory startup serialization, waiter
+The existing owner preserves per-directory serialization of `ensure` and `stop`, waiter
 revalidation, compatibility and liveness checks, verified retirement, helper
 preparation and startup/publication cleanup. Execution and credential facilities
 supply host policy; native threads remain independent.
 The extracted `runCodexAppServerProcess()` leader already owns startup catalogue
 preparation and the combined Codex/history-adapter lifetime. Its caller supplies
 the command, runtime directory, runtime token and offered model definitions;
-the shared runtime coordinates reuse and recovery around this leader.
+the shared runtime coordinates in-process reuse and recovery around this leader.
 
 The existing native connection/thread owner has also moved into
 `CodexAppServerAgentProvider` under `/server/codex-provider`. It consumes that shared
@@ -3355,11 +3543,11 @@ account requires restoring that account or opening a new conversation.
 
 The supplied host uses a stable private account/runtime directory, independent
 of the conversation's workdir. `host.runtimeDirectory` can select an absolute
-application-owned base directory. Runtime metadata, locks, the history adapter
-and the Unix socket belong to this shared scope. Closing one conversation retains
+application-owned base directory. Runtime metadata, the history adapter and the
+Unix socket belong to this shared scope. Closing one conversation retains
 the service while another conversation uses it. Closing the last consumer stops
-the service and preserves native history. Runtime retirement requires the existing
-execution or persisted native process-identity proof.
+the service and preserves native history. Runtime retirement requires a stop of
+its execution that proves its scope empty (`scopeEmpty: true`).
 
 The same owner coordinates provider acquisition, account invalidation and lost
 observation across consumers. Recovery first attempts to stop the affected native
@@ -3435,8 +3623,7 @@ one. When the
 application's `identity.write` returns `supersededRuntimeDir` (the runtime
 directory the session recorded before), the owner removes that directory once
 its runtime has verifiably stopped; a stale runtime still finishing its turn
-keeps no exit proof when it stops. Helper cleanup treats an absent directory as
-retired.
+keeps no exit proof when it stops.
 
 The application owns independently saved orchestrator/provider records and
 validation before publication. This native lifecycle facility copies no keys
@@ -3444,9 +3631,18 @@ and validates no other provider. Changed account fingerprints still require an
 explicit existing replacement/selection operation or another conversation;
 provider retirement does not weaken the native account guard.
 
-A custom Codex execution facility supplies `run()` for capture/detached requests
-and `stop()` with confirmed scope cleanup. The supplied local facility supports
-both. An existing managed native integration may supply `host.codex({ providerId })`
+A custom Codex execution facility supplies `run()` for capture/detached requests,
+`stop(id, options)` with confirmed scope cleanup and an optional `prepare()`,
+which the runtime awaits before it stops or starts an app-server. `stop` must
+accept `allowMissingRecordScopeRecovery: true` for an execution it holds no
+record of, answering `scopeEmpty: true` only when it can prove that execution's
+scope is empty. The supplied local facility supports `run()` and `stop()`.
+`createCodexAppServerRuntime()` throws a `TypeError` naming any removed option
+it is still given: `stopOwned`, `authoritative` or `processGroupIsAlive` on its
+`execution`, or `commandHashEnvironmentName` in its `configuration`.
+`CodexAppServerAgentProvider` throws the same way for `processIdentityInspector`,
+`signalProcessGroup`, `verifyOwnerScope` or `processGroupIsAlive` in its
+`host.parameters`. An existing managed native integration may supply `host.codex({ providerId })`
 with its prepared runtime, parameters, credential-state and execution facilities,
 configuration and native options. This is a host-policy seam for existing managed
 integrations; it supplies no alternative native process or protocol algorithm.
@@ -3482,7 +3678,8 @@ configuration and external skills are disabled. Native history is kept under
 `host.stateDirectory`, defaulting to `.assistant/native/opencode` beneath the
 working directory, in the shared account directory's `opencode.db`. Keep this directory alongside application conversation storage
 across restarts. The private process directory is removed only after confirmed
-cleanup. The local host has the hard-crash ownership limitation described above.
+cleanup. The local host's reaper ends this process when its server ends in any
+way, as described for the Claude integration above.
 
 Instructions are installed through the native system transformation hook before
 each inference, including after automatic compaction. Updating instructions keeps
@@ -3564,7 +3761,7 @@ owners. A custom host does not create another sender, monitor or receipt journal
 | `/server/opencode-client` | Preserve and retire authorized native history through the existing shared client. |
 | `/shared/native-providers` | Native provider/model facts; the application still chooses its offerings and permissions. |
 
-The advanced storage, transcript, hook and process-identity helpers already
+The advanced storage, transcript and hook helpers already
 exported by `/server/conversation` support an application's existing storage or
 execution boundary. They are not required beside `createConversationRuntime`
 and a supplied storage adapter. The sections below explain their contracts.
@@ -3755,13 +3952,13 @@ independently and together, and then forgets them. A session that cannot close
 is reported by ID in `failed` (with a combined `error`) while every other session
 still stops.
 Codex stops each scoped conversation through the provider that observes it,
-then retires saved Helper records through the providers it stops, and stops every
-provider of the project's sessions, including one that a Temporary chat or a
-read borrowed and no Main thread names. A conversation
-that cannot be stopped is reported in `failed` while the others still stop. A
-saved Helper record that cannot be restored (for example, one whose account was
-removed) stays on disk for a later connection; the result reports it under
-`helperRestore.failed` with its session and thread instead of failing the stop.
+then stops every provider of the project's sessions, including one that a
+Temporary chat or a read borrowed and no Main thread names. A conversation
+that cannot be stopped is reported in `failed` while the others still stop.
+Helper ledger files that earlier releases wrote under the project's runtime root
+(`codex-helper-thread-ownership/`) are no longer read: they never block closing,
+reconciling or deleting a conversation, and JSKIT leaves them untouched. A host
+may delete them.
 
 `runtime.invalidateNativeRuntimes({ context, input })` uses the same trusted
 server boundary for account changes and shutdown. Its configured host receives
@@ -4051,7 +4248,7 @@ and configured managed execution; application admission, renewal policy and
 terminal/attachment cleanup remain outside that native release sequence.
 The same provider owner releases preserved process-exit proof only after its
 original shared-peer and persisted-runtime checks. It reuses the existing
-disk-locked stop and post-stop existence evidence; authorized lifecycle policy,
+verified stop and post-stop existence evidence; authorized lifecycle policy,
 metadata-to-host preparation and application result/error projection stay with
 the host.
 For supplied provider sessions, output preparation returns identity and lazy runtime
@@ -4074,11 +4271,8 @@ reuses the host's existing terminal snapshot before attaching, records the
 returned terminal ID on that target, and clears matching IDs after the host's
 existing PTY close resolves. The host supplies only its original read, close
 and namespace functions; a thrown close keeps the native attachment retryable.
-Project cleanup closes the scoped native conversations, then restores the same
-Helper records and selects their providers through these existing owners; a
-record it cannot restore is reported rather than keeping providers running.
-Conversation preparation also applies Helper restoration or ordinary-thread
-ledger exclusion before admission. Native activity and plan-usage queries read
+Project cleanup closes the scoped native conversations, then selects and stops
+their providers through these existing owners. Native activity and plan-usage queries read
 the same owned maps; hosts retain authorization and result presentation.
 
 `createOpenCodeConversationPlugin` from `/server/opencode-process` owns the native
@@ -4597,9 +4791,11 @@ Supply the already-configured shared isolation owner once as
 `conversationPreparation.isolation`; the run owner uses that same instance for
 compatibility checks and scoped create/resume/turn execution. The execution
 projection does not return another isolation reference. These preparation
-functions supply policy and application effects, not alternate native algorithms. The `helperThreads` ledger is described below. It is
-required whenever the run owner is given `providerSessions` (the run owner
-refuses to start without it), and otherwise optional.
+functions supply policy and application effects, not alternate native algorithms.
+The run owner has no helper-thread ledger: Codex helpers run as scoped turns
+(`runScopedTurn`). A run owner given a `helperThreads` key, whatever its value,
+throws a `TypeError` naming the fix: remove `helperThreads` and
+`createCodexHelperThreadLedgerOwner` from the run owner.
 
 For a bound Codex conversation, the application's existing `prepareInput`
 projects its final authorized actor into `actorContext`. The driver passes that
@@ -4624,8 +4820,9 @@ reconciliation-task collections. Shutdown retains its cached two-sweep operation
 start invalidation before draining existing work, preserve original error
 priority, then complete the second sweep. The host supplies project inventory,
 authorized preparation and result policy. Its private reconciliation facet owns
-the original batch restoration, concurrent Helper inventory, stale-generation
-pruning and startup unsubscribe/retirement. It uses that same task/generation
+the original stale-generation pruning and startup unsubscribe/retirement; a host
+supplies no helper restoration or helper inventory to it, and its result carries
+no helper fields. It uses that same task/generation
 state. Session and receipt reads, source-write leases and result presentation
 remain supplied by the host; no second native recovery loop is created.
 The run owner's `outputProvider` keeps active-provider reuse ahead of lazy host
@@ -4636,9 +4833,9 @@ retain their distinct configuration timing.
 The existing goal owner also selects first-goal readiness before native acquisition;
 later goal controls retain their authorized pinned command context. The host
 supplies readiness health/storage policy and the stored-goal/result projection.
-The provider-selection facet restores Helper ownership before model discovery or
-account description, retaining supplied-provider reuse, lifecycle gating and the
-original per-connection catalog cache. Authorized scope/account preparation,
+The provider-selection facet performs model discovery and account description,
+retaining supplied-provider reuse, lifecycle gating and the original
+per-connection catalog cache. Authorized scope/account preparation,
 deadlines and result policy remain with the host.
 Provider lifecycle work retains its owner-local FIFO and shutdown task tracking.
 Its shared critical sections serialize only the same native runtime directory;
@@ -4649,37 +4846,25 @@ Rejected work leaves both queues usable, and a settled runtime tail cannot remov
 newer queued work. Peer inventory, exit proof and recovery barriers are unchanged.
 Legacy detached host operations use that same owner's `acquireDetachedThread`,
 `detachedThreadId` and `dispatchDetachedTurn`. The ID projection accepts the
-original native response shapes and requested-thread fallback after either
-ordinary acquisition or retained Helper preparation. Applications retain
-account/profile policy, bounds and result policy around those operations. The run owner's
-`helperThreads` facility (required with `providerSessions`) owns durable native-thread identity, mutation/start and
-cleanup coordination, provider retirement, queued restart restoration and
-isolated Helper inventory. Restoration revalidates the same ledger revision and
-native identity before attachment; failed retirement retains retryable records.
-A managed host supplies its
-codec-bound ledger owner and retains its authorized storage root and selection
-policy; it does not implement another ledger or retirement algorithm.
-The ledger owner supplies `matchesExecutionProfile(recorded, expected)` using its
-canonical profile snapshot. A host can retain its existing shorthand-profile
-policy through that named method. Native control checks ownership,
-lifecycle, provider, workdir and turn identity before invoking that policy.
-The host retains admission/frozen-state projection. Native conversation commands
-call the same Helper owner directly for thread lookup and retirement, without a
-host inspection callback. A returned retirement promise retains the original
-admission-release order; native dispatch remains awaited.
-It also rejects ordinary access to a retained Helper thread and aggregates
-restoration failures without changing their retryability. An unreadable ledger
-or a host notice the host refuses is reported as a restoration failure, not a
-rejection. The host decides when successful restoration is required and supplies
-its authorized storage root; the required-restoration error names the first
-failing session, thread and cause. Closing a session or project reports
-unrestorable records and still stops its live work. Reconciliation continues
-for every session and retires each stale provider independently. Account-change
-invalidation does not restore saved records.
+original native response shapes and requested-thread fallback after ordinary
+acquisition. Applications retain account/profile policy, bounds and result
+policy around those operations. A detached Codex run whose input carries an
+`executionProfile` (any value but `undefined` or `null`) is refused before
+anything is admitted, started or written, with code
+`<errorPrefix>codex_detached_helper_removed` and message code
+`assistant.codex.detachedHelperRemoved`, through the host's
+`conversationPreparation.failure` projection; it never runs as an ordinary turn
+with tools. Run a helper as a scoped turn (`runScopedTurn`) instead.
+Interrupting or deleting a thread goes straight to Codex, with no helper
+inspection first.
+Reconciliation continues for every session and retires each stale provider
+independently.
 Stable-account capture and completion validation also belong to the shared run
-owner, independently of the optional retained Helper ledger. They preserve the
-account check after native resume, and the exact current-turn guard before
-completion changes state. Hosts supply profile/output policy and synchronous
+owner. They preserve the account check after native resume, and the exact
+current-turn guard before completion changes state. A scoped Codex helper turn
+whose account changes before it completes is refused with
+`<errorPrefix>codex_helper_ownership_blocked` (message code
+`assistant.codex.helperAccountChangedBeforeRun`) and returns no output. Hosts supply profile/output policy and synchronous
 application result projection; they do not mutate native completion state.
 
 Internally the retained run owner composes its original journal, message and
@@ -4697,18 +4882,7 @@ host facility interprets native token-usage updates and validates their counts
 and context window. Applications retain current-conversation checks, storage
 and renewal presentation around the returned usage facts.
 
-`createCodexHelperThreadLedgerOwner({ executionProfile, snapshotExecutionProfile,
-errorPrefix })` from `/server/codex-turn` binds the host's strict persisted-profile
-codec. The optional snapshot codec defaults to that codec; use the existing
-normalizer when accepted inputs need normalization before strict persistence.
-The returned `createCodexHelperThreadLedger({ projectRuntimeRoot })` retains the
-original versioned record shape, immutable native identity, revision comparisons,
-atomic writes, file locks and retryable cleanup. Moving this owner does not
-migrate or reinterpret existing records. It uses the shared kernel's
-`tryAcquireExclusiveFileLock` from `/server/support`; `errorCode` retains a host's
-existing failure contract where required. These are advanced host facilities;
-ordinary persistent conversations use the supplied runtime and storage.
-For that advanced integration, `/server/codex-turn` also exposes
+For an advanced integration, `/server/codex-turn` exposes
 `sendPreparedCodexAppServerHelperTurn(provider, prepared, helperIsolation)`.
 The host first validates its policy and supplies `prepared` with `threadId`,
 `input`, `executionProfile` and `turnSettings(cwd)`. The shared operation obtains

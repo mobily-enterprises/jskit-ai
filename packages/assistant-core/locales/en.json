@@ -410,7 +410,7 @@
         "backgroundTaskStopRefused": "Claude could not stop this background task."
       },
       "codex": {
-        "helperOwnershipBlocked": "{applicationName} could not prove ownership of a persisted low-cost assistant thread.",
+        "helperOwnershipBlocked": "{applicationName} could not confirm the Codex account that runs low-cost assistant work.",
         "detachedHelperRemoved": "Detached Codex helper turns were removed. Run a helper as a scoped turn (runScopedTurn).",
         "threadDeleteUnavailable": "Codex app-server thread deletion is not available.",
         "goalActionInvalid": "Choose set, pause, resume, or cancel.",

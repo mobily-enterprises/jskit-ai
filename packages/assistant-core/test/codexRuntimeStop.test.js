@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { CODEX_APP_SERVER_METADATA_SCHEMA_VERSION, CODEX_APP_SERVER_PROVIDER_ID, codexAppServerMetadataPath, writeCodexAppServerMetadata } from "../src/server/conversation/codexProcess.js";
+import { CODEX_APP_SERVER_ENDPOINT_STATUS, CODEX_APP_SERVER_METADATA_SCHEMA_VERSION, CODEX_APP_SERVER_PROVIDER_ID, codexAppServerMetadataPath, writeCodexAppServerMetadata } from "../src/server/conversation/codexProcess.js";
 import { createCodexAppServerRuntimeStop } from "../src/server/conversation/codexRuntimeStop.js";
 
 async function runtimeDir(t) {
@@ -14,10 +14,14 @@ async function runtimeDir(t) {
   return dir;
 }
 
-/** A runtime stop whose execution host refuses every stop, with `startedRuntimes` as the app-servers this process started. */
+/**
+ * A runtime stop whose execution host refuses every stop and on whose runtime sockets nothing answers, with
+ * `startedRuntimes` as the app-servers this process started.
+ */
 function runtimeStop(startedRuntimes = new Map()) {
   return createCodexAppServerRuntimeStop({
     execution: { stop: () => assert.fail("no recorded execution is stopped") },
+    endpointStatus: async () => ({ status: CODEX_APP_SERVER_ENDPOINT_STATUS.MISSING }),
     runtimeQueue: (runtimeDir, operation) => operation(),
     startedRuntimes
   });

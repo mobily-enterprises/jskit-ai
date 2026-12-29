@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { conversationNativeIdentity, upgradeConversationRuntimeState } from "../src/server/conversation/runtimeStateUpgrade.js";
+import { conversationNativeIdentity, conversationRuntimeRequest, releaseConversationRuntimeBinding,
+  upgradeConversationRuntimeState } from "../src/server/conversation/runtimeStateUpgrade.js";
 
 // The offline upgrade to version 4 stores, as `runtime.changeover`, exactly what the version 3 runtime projected
 // from a version 3 record (its delivery's changeover state, kept below as that release read it). Version 4 also
@@ -93,6 +94,21 @@ function projectionOf(changeover) {
   return { ...rest, engines };
 }
 
+// A version 4 pending attempt holds its message id and what its engine was given; the authored fields (text, attachments,
+// at, origin, error, attachmentManifest and the rest) stay on `request` alone, so no second copy of them can go stale.
+const pendingFields = ["messageId", "message", "displayMessage", "displayAttachments", "attachmentIds", "data", "seen", "seenThrough",
+  "attempted", "threadId", "turnMetadata", "contextText", "contextAttachments", "inspectionOnly"];
+const nativeOf = pending => Object.fromEntries(Object.entries(pending).filter(([name]) => pendingFields.includes(name)));
+
+// Today's projection without the authored fields its pending attempts repeated from their request.
+function withoutAuthoredFields(changeover) {
+  return { ...changeover, engines: Object.fromEntries(Object.entries(changeover.engines).map(([engine, entry]) =>
+    [engine, entry.pending ? { ...entry, pending: nativeOf(entry.pending) } : entry])) };
+}
+
+// The property: version 4's changeover is today's projection, less the API entry and the retired conversations (checked on their
+// own below) and less the authored fields each pending attempt repeated; the current request read with its pending attempt
+// is the request today's runtime read.
 test("every version 3 record's changeover is exactly what today's runtime reads from it", async () => {
   for (const [name, runtime] of Object.entries(fixtures)) {
     const before = structuredClone(runtime);
@@ -100,7 +116,8 @@ test("every version 3 record's changeover is exactly what today's runtime reads 
     assert.equal(result.changed, true, name);
     assert.equal(result.metadata.runtime.version, 4, name);
     assert.deepEqual(result.metadata.application, { retained: true }, name);
-    assert.deepEqual(projectionOf(result.metadata.runtime.changeover), await todaysChangeover(before), name);
+    assert.deepEqual(projectionOf(result.metadata.runtime.changeover), withoutAuthoredFields(await todaysChangeover(before)), name);
+    assert.deepEqual(conversationRuntimeRequest(result.metadata.runtime), before.request, name);
     assert.deepEqual(runtime, before, `${name}: the source is not mutated`);
   }
 });
@@ -110,7 +127,10 @@ test("version 4 keeps the registry and moves continuity, the native prompt and t
   const { seen: _seen, seenThrough: _seenThrough, lastEngine: _lastEngine, request, ...registry } = midDelivery;
   assert.deepEqual(runtime, { ...registry, version: 4,
     request: { messageId: "m-7", text: "Hi", attachments: [], at, origin: "user" },
-    changeover: { lastEngine: "codex", engines: { codex: { seen: { "turn-1/user/": "v1" }, seenThrough: 41, pending: request } } } });
+    changeover: { lastEngine: "codex", engines: { codex: { seen: { "turn-1/user/": "v1" }, seenThrough: 41, pending: { messageId: "m-7",
+      message: "Earlier context\n\nHi", displayMessage: "Hi", displayAttachments: [], attachmentIds: [], seen: {}, seenThrough: 41,
+      attempted: true, threadId: "t-1", turnMetadata: { runtime: { engine: "codex" } } } } } } });
+  assert.deepEqual(conversationRuntimeRequest(runtime), request, "The request read with its pending attempt is the version 3 request");
   assert.notEqual(runtime.changeover.engines.codex.seen, midDelivery.seen, "Seen maps are copied, not shared");
 });
 
@@ -160,7 +180,7 @@ test("an API segment keeps its history in changeover and its predecessor's pendi
   assert.equal(runtime.historyAfterTurnId, "turn-1");
   assert.deepEqual(runtime.predecessors, api.predecessors);
   assert.deepEqual(runtime.changeover.engines, { api: { seen: { "turn-2/user/": "v2" }, seenThrough: 12 },
-    codex: { seen: { "turn-1/user/": "v1" }, seenThrough: 41, pending: api.predecessors[0].request } });
+    codex: { seen: { "turn-1/user/": "v1" }, seenThrough: 41, pending: nativeOf(api.predecessors[0].request) } });
 });
 
 test("a version 2 inspection-only request becomes a pending receipt inspection in the same call", async () => {
@@ -172,11 +192,55 @@ test("a version 2 inspection-only request becomes a pending receipt inspection i
   assert.match(result.warnings[0], /not reconstructed.*not be replayed/);
   assert.deepEqual(result.metadata.runtime.request, request);
   assert.deepEqual(result.metadata.runtime.changeover, { lastEngine: "codex", engines: { codex: { seen: { "turn-1/user/": "v1" },
-    pending: { ...request, inspectionOnly: true, threadId: "t-1", attempted: true, displayMessage: "Old", displayAttachments: request.attachments } } } });
+    pending: { messageId: "m-2", inspectionOnly: true, threadId: "t-1", attempted: true, displayMessage: "Old", displayAttachments: request.attachments } } } });
   // The version 3 record the earlier upgrade made of it: the request marked for receipt inspection, the delivered engine from the log.
   const version3 = { ...version2, version: 3, lastEngine: "codex", request: { ...request, inspectionOnly: true, threadId: "t-1" } };
-  assert.deepEqual(result.metadata.runtime.changeover, await todaysChangeover(version3));
+  assert.deepEqual(result.metadata.runtime.changeover, withoutAuthoredFields(await todaysChangeover(version3)));
   assert.deepEqual(version2, before);
+});
+
+// OpenCode integration A, then integration B, then Claude, then back to A: version 3 read integration B's segment as OpenCode's
+// changeover entry, though A is current and keeps its own history cursor and request. Version 4 has one entry per engine, so it
+// cannot store today's read without losing A's own continuity.
+const integration = name => ({ ...configuration, integrationId: name });
+const shadowed = request => ({ version: 3, segmentId: "oc-a", engine: "opencode", configuration: integration("a"),
+  binding: { sessionId: "s-a", databasePath: "/shared/a.db", workdir: "/workspace" }, seen: { "turn-1/user/": "v1", "turn-3/user/": "v3" },
+  seenThrough: 12, lastEngine: "claude", ...(request.a ? { request: request.a } : {}),
+  predecessors: [{ segmentId: "oc-a", engine: "opencode", configuration: integration("a"),
+    binding: { sessionId: "s-a", databasePath: "/shared/a.db", workdir: "/workspace" }, seen: { "turn-1/user/": "v1" }, seenThrough: 4,
+    successorId: "oc-b", replacement: { operationId: "to-b", expectedSegmentId: "oc-a", operation: "select" } },
+  { segmentId: "oc-b", engine: "opencode", configuration: integration("b"),
+    binding: { sessionId: "s-b", databasePath: "/shared/b.db", workdir: "/workspace" }, seen: { "turn-2/user/": "v2" }, seenThrough: 8,
+    ...(request.b ? { request: request.b } : {}),
+    successorId: "claude-1", replacement: { operationId: "to-claude", expectedSegmentId: "oc-b", operation: "select" } },
+  { segmentId: "claude-1", engine: "claude", configuration, binding: { conversationId: "c-1" }, seen: {}, seenThrough: 10,
+    successorId: "oc-a", replacement: { operationId: "back-to-a", expectedSegmentId: "claude-1", operation: "select" } }] });
+const attemptOn = (messageId, threadId) => ({ messageId, text: "Hello", attachments: [], at, origin: "user", message: "Hello",
+  displayMessage: "Hello", displayAttachments: [], attachmentIds: [], seen: {}, attempted: true, threadId });
+
+test("a current segment whose engine entry another retained segment shadows is refused, in each request state", () => {
+  for (const [name, requests] of [["B pending, A without a request", { b: attemptOn("m-b", "s-b") }],
+    ["A and B each pending", { a: attemptOn("m-a", "s-a"), b: attemptOn("m-b", "s-b") }],
+    ["A pending, B without a request", { a: attemptOn("m-a", "s-a") }]]) {
+    const metadata = { runtime: shadowed(requests) };
+    const before = structuredClone(metadata);
+    assert.throws(() => upgradeConversationRuntimeState({ metadata, conversationLog }),
+      { code: "conversation_runtime_upgrade_unavailable" }, name);
+    assert.deepEqual(metadata, before, name);
+  }
+});
+
+test("a selection's restored engine entry holds only its pending attempt's native fields", () => {
+  const attempt = attemptOn("m-c", "c-1");
+  const state = upgrade(midDelivery).metadata.runtime;
+  delete state.request;
+  delete state.changeover.engines.codex.pending;
+  const request = { operationId: "to-claude", expectedSegmentId: "segment-1", engine: "claude", operation: "select" };
+  releaseConversationRuntimeBinding(state, { segmentId: "claude-1", engine: "claude", configuration, binding: { conversationId: "c-1" },
+    seen: {}, continuity: undefined, continuityAttachments: [], submission: attempt }, request, "claude");
+  assert.deepEqual(state.changeover.engines.claude, { seen: {}, pending: nativeOf(attempt) });
+  assert.deepEqual(state.request, { messageId: "m-c", text: "Hello", attachments: [], at, origin: "user" });
+  assert.deepEqual(conversationRuntimeRequest(state), attempt);
 });
 
 test("a version 4 record is returned unchanged", () => {

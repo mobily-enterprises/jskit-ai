@@ -19,10 +19,11 @@ export function hasUnfinishedConversationRewind(runtime) {
     Array.isArray(pending?.supersededTurns) && pending.supersededTurns.length > 0;
 }
 
-function validateSegment(segment) {
+// A segment's registry and, unless its continuity lives in a version 4 changeover record (`continuity: false`), its history cursor.
+function validateSegment(segment, { continuity = true } = {}) {
   if (!object(segment) || !engines.has(segment.engine) || typeof segment.segmentId !== "string" ||
-      !segment.segmentId || !object(segment.configuration) || !object(segment.seen) ||
-      Object.values(segment.seen).some(value => typeof value !== "string") || badCursor(segment) ||
+      !segment.segmentId || !object(segment.configuration) ||
+      continuity && (!object(segment.seen) || Object.values(segment.seen).some(value => typeof value !== "string") || badCursor(segment)) ||
       Object.hasOwn(segment, "preparedAt") && typeof segment.preparedAt !== "string") {
     invalid("Conversation runtime has an unsupported segment. Inspect its saved state before upgrading.");
   }
@@ -98,16 +99,35 @@ export function createConversationRuntimeReplacement({ request, engine, configur
     ...(destination ? { binding: destination.binding || null, submission: destination.request } : {}) };
 }
 
-// The native delivery fields a version 3 request carries beside its authored ones. Version 4 keeps them in its
-// engine's changeover entry (`changeover.engines[engine].pending`) and the authored ones on `request`.
-const nativeRequestFields = ["message", "displayMessage", "displayAttachments", "attachmentIds", "attempted", "threadId", "turnMetadata",
-  "inspectionOnly", "contextText", "contextAttachments", "seen", "seenThrough"];
+// The fields of a pending native attempt, which version 4 keeps in its engine's changeover entry
+// (`changeover.engines[engine].pending`): its message id and what its engine was given. The authored fields stay on `request`.
+const pendingPromptFields = ["messageId", "message", "displayMessage", "displayAttachments", "attachmentIds", "data", "seen", "seenThrough",
+  "attempted", "threadId", "turnMetadata", "contextText", "contextAttachments", "inspectionOnly"];
+// The native delivery fields a version 3 request carries beside its authored ones; its message id and data are both.
+const nativeRequestFields = pendingPromptFields.filter(name => !["messageId", "data"].includes(name));
 
 // A version 3 request's pending prompt, as the changeover reads it: a frozen prompt, or a receipt to inspect.
 function pendingPrompt(request) {
   if (typeof request?.message !== "string" && !request?.inspectionOnly) return undefined;
-  return structuredClone({ ...request,
-    ...(request.inspectionOnly ? { attempted: true, displayMessage: request.text, displayAttachments: request.attachments } : {}) });
+  const prompt = { ...request,
+    ...(request.inspectionOnly ? { attempted: true, displayMessage: request.text, displayAttachments: request.attachments } : {}) };
+  return structuredClone(Object.fromEntries(Object.entries(prompt).filter(([name]) => pendingPromptFields.includes(name))));
+}
+
+/** The changeover record of the replacement `predecessor` prepared, whose briefing waits for `engine`'s first delivery. */
+function readyChangeoverReplacement(engine, predecessor) {
+  return { engineId: engine, status: "ready", operationId: predecessor.replacement.operationId,
+    handover: predecessor.replacement.briefing || "", previous: { engineId: predecessor.engine, conversationId: conversationNativeIdentity(predecessor) },
+    ...(predecessor.preparedAt ? { preparedAt: predecessor.preparedAt } : {}) };
+}
+
+/**
+ * The retained segments whose native replacement (`replace`) still waits for this native segment, its successor, to deliver
+ * its briefing: one at most once a conversation runs on version 4. A selection's predecessor waits for nothing.
+ */
+export function conversationReplacementsAwaitingBriefing(state) {
+  return state.engine === "api" ? [] : state.predecessors.filter(segment => segment.successorId === state.segmentId &&
+    segment.segmentId !== state.segmentId && segment.replacement?.operation === "replace" && !segment.acceptedAt);
 }
 
 /** A request without its native delivery fields: the authored request version 4 keeps on `request`. */
@@ -125,8 +145,15 @@ export function conversationRuntimeContinuity(runtime) {
  * pending attempt of it, the one record a version 3 request was.
  */
 export function conversationRuntimeRequest(runtime) {
-  const pending = runtime.changeover?.engines[runtime.engine]?.pending;
+  const pending = runtime.changeover.engines[runtime.engine]?.pending;
   return runtime.request && pending?.messageId === runtime.request.messageId ? { ...runtime.request, ...pending } : runtime.request;
+}
+
+/** Records that a version 4 runtime's current request was not sent: its engine's pending attempt of it, or else the request. */
+export function markConversationRuntimeRequestNotSent(runtime) {
+  const attempt = conversationRuntimeContinuity(runtime).pending;
+  if (attempt?.messageId === runtime.request.messageId) attempt.attempted = false;
+  else runtime.request.attempted = false;
 }
 
 /** Drops the current request of a version 4 runtime, with its engine's pending attempt of it. */
@@ -176,13 +203,9 @@ export function finishConversationRuntimeReplacement(state, { engine, selection,
     }
     // A native segment that succeeds a replacement no native conversation prepared, or that a selection returns to,
     // still delivers that replacement's briefing first; another one has no replacement waiting for it.
-    const predecessor = engine !== "api" && state.predecessors.findLast(segment => segment.successorId === state.segmentId &&
-      segment.segmentId !== state.segmentId && segment.replacement?.operation === "replace" && !segment.acceptedAt);
-    if (predecessor) {
-      state.changeover.replacement = { engineId: engine, status: "ready", operationId: predecessor.replacement.operationId,
-        handover: predecessor.replacement.briefing || "", previous: { engineId: predecessor.engine, conversationId: conversationNativeIdentity(predecessor) },
-        ...(predecessor.preparedAt ? { preparedAt: predecessor.preparedAt } : {}) };
-    } else if (state.changeover.replacement?.status === "ready") delete state.changeover.replacement;
+    const predecessor = conversationReplacementsAwaitingBriefing(state).at(-1);
+    if (predecessor) state.changeover.replacement = readyChangeoverReplacement(engine, predecessor);
+    else if (state.changeover.replacement?.status === "ready") delete state.changeover.replacement;
   }
   delete state.replacement;
 }
@@ -240,19 +263,22 @@ function validateConversationRuntimeState(runtime, warnings) {
     validateSegment(segment);
     inspectRequest(segment.request, segment, runtime.version, warnings);
   }
-  if (runtime.replacement !== undefined) {
-    const pending = runtime.replacement;
-    if (!object(pending) || !engines.has(pending.engine) || typeof pending.segmentId !== "string" ||
-        !pending.segmentId || !object(pending.configuration) ||
-        Object.hasOwn(pending, "preparedAt") && typeof pending.preparedAt !== "string") {
-      invalid("Conversation runtime has an unsupported unfinished replacement. Finish or inspect it before upgrading.");
-    }
-    if (pending.binding) {
-      validateSegment(pending);
-      inspectRequest(pending.submission, pending, runtime.version, warnings);
-    } else if (pending.submission !== undefined) {
-      invalid("An unfinished replacement has a request without its exact saved binding. Inspect it before upgrading.");
-    }
+  validateReplacementAllocation(runtime.replacement, runtime.version, warnings);
+}
+
+/** An unfinished replacement's allocation: its destination's registry and the request it restores. */
+function validateReplacementAllocation(pending, version, warnings) {
+  if (pending === undefined) return;
+  if (!object(pending) || !engines.has(pending.engine) || typeof pending.segmentId !== "string" ||
+      !pending.segmentId || !object(pending.configuration) ||
+      Object.hasOwn(pending, "preparedAt") && typeof pending.preparedAt !== "string") {
+    invalid("Conversation runtime has an unsupported unfinished replacement. Finish or inspect it before upgrading.");
+  }
+  if (pending.binding) {
+    validateSegment(pending);
+    inspectRequest(pending.submission, pending, version, warnings);
+  } else if (pending.submission !== undefined) {
+    invalid("An unfinished replacement has a request without its exact saved binding. Inspect it before upgrading.");
   }
 }
 
@@ -260,15 +286,19 @@ const changeoverStatuses = new Set(["preparing", "ready", "accepted"]);
 
 /** Version 3 to 4: stores the changeover projection version 3 records left to every read, and keeps the registry. */
 function convertToVersion4(runtime) {
-  const readyPredecessors = runtime.engine === "api" ? [] : runtime.predecessors.filter(segment => segment.successorId === runtime.segmentId &&
-    segment.segmentId !== runtime.segmentId && segment.replacement?.operation === "replace" && !segment.acceptedAt);
+  const readyPredecessors = conversationReplacementsAwaitingBriefing(runtime);
   const preparing = runtime.replacement?.request?.operation === "replace" ? runtime.replacement : null;
   if (readyPredecessors.length > 1 || preparing && readyPredecessors.length) {
     invalid("This conversation has more than one unfinished replacement. Inspect which one its native engine accepted before upgrading.");
   }
   const [predecessor] = readyPredecessors;
-  // The latest retained segment of each engine; a segment saved twice counts once, as its latest copy.
+  // The latest retained segment of each engine; a segment saved twice counts once, as its latest copy, at its first place.
   const retained = [...new Map([...runtime.predecessors, runtime].map(segment => [segment.segmentId, segment])).values()];
+  // Version 3 read a later retained segment of the current engine (another OpenCode integration) as that engine's entry, while
+  // the current segment kept its own history cursor and request. One entry per engine cannot keep both.
+  if (retained.findLast(segment => segment.engine === runtime.engine) !== runtime) {
+    invalid("This conversation's current segment shares its engine's delivery state with a later retained segment of that engine (another OpenCode integration). Select another engine or integration before upgrading, or inspect its saved state; it was not changed.");
+  }
   const engines = Object.fromEntries(retained.map(segment => {
     const pending = segment.engine === "api" ? undefined : pendingPrompt(segment.request);
     return [segment.engine, { seen: structuredClone(segment.seen), ...cursorOf(segment), ...(pending ? { pending } : {}) }];
@@ -281,14 +311,10 @@ function convertToVersion4(runtime) {
       operationId: preparing.request.operationId, handover: preparing.request.briefing || "",
       bindingNames: ["binding"], previous: { engineId: runtime.engine, conversationId: conversationNativeIdentity(runtime) },
       ...(preparing.preparedAt ? { preparedAt: preparing.preparedAt } : {}) } }
-      : predecessor ? { replacement: { engineId: runtime.engine, status: "ready",
-        operationId: predecessor.replacement.operationId, handover: predecessor.replacement.briefing || "",
-        previous: { engineId: predecessor.engine, conversationId: conversationNativeIdentity(predecessor) },
-        ...(predecessor.preparedAt ? { preparedAt: predecessor.preparedAt } : {}) } } : {}),
+      : predecessor ? { replacement: readyChangeoverReplacement(runtime.engine, predecessor) } : {}),
     ...(retiredConversations.length ? { retiredConversations } : {}) };
-  if (engines[runtime.engine]?.pending) {
-    runtime.request = authoredConversationRequest(runtime.request);
-  }
+  // The current request's own pending prompt moves to its engine's entry, its authored fields stay.
+  if (runtime.engine !== "api" && pendingPrompt(runtime.request)) runtime.request = authoredConversationRequest(runtime.request);
   delete runtime.seen;
   delete runtime.seenThrough;
   delete runtime.lastEngine;
@@ -296,14 +322,36 @@ function convertToVersion4(runtime) {
   runtime.changeover = changeover;
 }
 
+/** Whether a saved runtime is a version 4 record: its segment, its predecessors and its changeover record. */
+export function isConversationRuntimeVersion4(runtime) {
+  const changeover = runtime?.changeover;
+  return object(runtime) && runtime.version === 4 && typeof runtime.segmentId === "string" && runtime.segmentId !== "" &&
+    Array.isArray(runtime.predecessors) && object(changeover) && typeof changeover.lastEngine === "string" &&
+    object(changeover.engines) && Object.values(changeover.engines).every(object) &&
+    (changeover.replacement === undefined || object(changeover.replacement) && changeoverStatuses.has(changeover.replacement.status)) &&
+    (changeover.retiredConversations === undefined || Array.isArray(changeover.retiredConversations));
+}
+
 function validateVersion4(runtime) {
   const changeover = runtime.changeover;
-  if (!Array.isArray(runtime.predecessors) || !object(changeover) || typeof changeover.lastEngine !== "string" ||
-      !object(changeover.engines) || Object.values(changeover.engines).some(value => !object(value)) ||
-      changeover.replacement !== undefined && (!object(changeover.replacement) || !changeoverStatuses.has(changeover.replacement.status)) ||
-      changeover.retiredConversations !== undefined && !Array.isArray(changeover.retiredConversations)) {
+  if (!isConversationRuntimeVersion4(runtime)) {
     invalid("A version 4 conversation runtime has an unsupported changeover record. Inspect it before opening it.");
   }
+  if (hasUnfinishedConversationRewind(runtime)) {
+    invalid("This conversation has an unfinished Undo operation from an earlier runtime. Inspect its saved native and local history offline before upgrading; no history was changed.");
+  }
+  if (changeover.lastEngine && !engines.has(changeover.lastEngine)) {
+    invalid("Conversation runtime has an invalid last-delivered engine. Inspect it before upgrading.");
+  }
+  // The registry is version 3's: retained segments keep their snapshots and requests as version 3 saved them, and the current
+  // segment's request, read with its engine's pending attempt, is a version 3 request.
+  for (const segment of runtime.predecessors) {
+    validateSegment(segment);
+    inspectRequest(segment.request, segment, 3, []);
+  }
+  validateSegment(runtime, { continuity: false });
+  inspectRequest(conversationRuntimeRequest(runtime), runtime, 3, []);
+  validateReplacementAllocation(runtime.replacement, 3, []);
 }
 
 /** Pure offline transform. The application owns enumeration, backups and publication.

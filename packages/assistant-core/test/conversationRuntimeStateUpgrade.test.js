@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { upgradeConversationRuntimeState, prepareConversationRuntimeCopy } from "../src/server/conversation/runtimeStateUpgrade.js";
+import { conversationRuntimeRequest, upgradeConversationRuntimeState, prepareConversationRuntimeCopy } from "../src/server/conversation/runtimeStateUpgrade.js";
 import { createMemoryConversationStorage } from "../src/server/conversation/memoryStorage.js";
 import { codexAppServerTurnStateFromAgentRun } from "../src/server/conversation/codexTurnState.js";
 
@@ -214,13 +214,41 @@ test("current journals distinguish an unsent reservation from a frozen attempted
     displayAttachments: request.attachments, attachmentIds: ["file"], contextText: "The exact private history",
     contextAttachments: [{ attachmentId: "earlier-file" }], attachmentManifest: "\n\nAttached files:\n@file \"name\": \"/authorized/file\"" } });
   const attempted = upgradeConversationRuntimeState(frozen).metadata.runtime;
-  assert.deepEqual(attempted.changeover.engines.codex.pending, frozen.metadata.runtime.request, "The frozen prompt is kept exactly");
+  // The pending attempt holds the frozen prompt's native fields exactly, and the request its authored ones.
+  const { text: _text, origin: _origin, attachments: _attachments, at: _at, attachmentManifest: _manifest, ...native } = frozen.metadata.runtime.request;
+  assert.deepEqual(attempted.changeover.engines.codex.pending, native, "The frozen prompt is kept exactly");
+  assert.deepEqual(conversationRuntimeRequest(attempted), frozen.metadata.runtime.request);
   assert.equal(Object.hasOwn(attempted.request, "message"), false);
   for (const patch of [{ attempted: undefined }, { message: undefined }, { threadId: "another-thread" },
     { inspectionOnly: false }, { contextAttachments: undefined }, { attachmentManifest: null }]) {
     assert.throws(() => upgradeConversationRuntimeState({ ...frozen,
       metadata: { ...frozen.metadata, runtime: { ...frozen.metadata.runtime,
         request: { ...frozen.metadata.runtime.request, ...patch } } } }), { code: "conversation_runtime_upgrade_unavailable" });
+  }
+});
+
+test("a version 4 copy, retirement or upgrade refuses an invalid binding, database binding or request, as version 3 did", async () => {
+  const unsupportedOpenCode = segment("opencode", { segmentId: "earlier-segment", binding: { ...bindings.opencode, databasePath: undefined } });
+  const cases = [
+    ["a current native segment without its binding", runtime => { delete runtime.binding; }],
+    ["a retained native segment without its binding", runtime => { delete runtime.predecessors[0].binding; }],
+    ["a retained older OpenCode database binding", runtime => { runtime.predecessors[0] = unsupportedOpenCode; },
+      /complete offline native-history upgrade.*database was not changed/],
+    ["a retained unsupported request", runtime => { runtime.predecessors[0].request = { messageId: "earlier", text: 1 }; }]
+  ];
+  for (const [name, mutate, message] of cases) {
+    const value = codexRetirementRecord();
+    mutate(value.metadata.runtime);
+    const before = structuredClone(value);
+    const refusal = { code: "conversation_runtime_upgrade_unavailable", ...(message ? { message } : {}) };
+    assert.throws(() => upgradeConversationRuntimeState(value), refusal, `${name}: retirement`);
+    const { retirement: _retirement, ...withoutRetirement } = value;
+    assert.throws(() => upgradeConversationRuntimeState(withoutRetirement), refusal, `${name}: upgrade`);
+    let wrote = false;
+    await assert.rejects(prepareConversationRuntimeCopy({ readMetadata: async () => structuredClone(value.metadata), listTurnIds: async () => [],
+      writeMetadata: async () => { wrote = true; } }, { at: "2026-10-15T00:00:00Z" }), refusal, `${name}: copy`);
+    assert.equal(wrote, false, name);
+    assert.deepEqual(value, before, name);
   }
 });
 

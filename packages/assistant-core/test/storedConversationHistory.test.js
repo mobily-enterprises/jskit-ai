@@ -73,6 +73,16 @@ test("the stored history reader's defaults give today's ids, versions and fields
   ]);
 });
 
+test("by default a message's engine is the one its turn's metadata.runtime names, and a host's engineOf overrides it", async () => {
+  const turn = { turnId: "000001", metadata: { runtime: { engine: "claude" }, assistantSelection: { engineId: "codex" } },
+    messages: [{ role: "assistant", messageId: "a1", text: "Done." }] };
+  assert.deepEqual(conversationNativeMessages([turn]).map(message => message.engineId), ["claude"]);
+  assert.deepEqual(conversationNativeMessages([turn], { engineOf: hostEngine }).map(message => message.engineId), ["codex"]);
+  const read = operation => operation({ async findMessageTurnId() { return "000001"; }, async readTurn() { return turn; } });
+  assert.equal((await storedConversationHistory(read).readMessage("a1")).engineId, "claude");
+  assert.equal((await storedConversationHistory(read, undefined, { engineOf: hostEngine }).readMessage("a1")).engineId, "codex");
+});
+
 test("a seen map saved by a host's own reader causes no catch-up through the reader with its engine and without data", async () => {
   // A host's own reader saved this binding: its versions hash each message's role, text and attachments without
   // `data`, and it names a turn's engine from metadata.assistantSelection. These versions were computed by that

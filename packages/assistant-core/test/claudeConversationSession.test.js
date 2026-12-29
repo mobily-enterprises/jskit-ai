@@ -2721,6 +2721,7 @@ test("completed Claude retained wake exclusions cannot change on a same-ID retry
       const metadata = await tx.readMetadata();
       metadata.runtime.request = { messageId: "old-exclusions", origin: "application", text: "Read a number", attachments: [],
         at: "2026-10-10T00:00:00.000Z", attempted: false };
+      delete metadata.runtime.changeover.engines.claude.pending;
       await tx.writeMetadata(metadata);
     });
     const old = await f.storage.read("conversation", tx => tx.readMetadata());

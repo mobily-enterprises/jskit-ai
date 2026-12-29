@@ -447,7 +447,7 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
         }
         // The versions saved before a summary, or before the segment began, still stand for the turns this read skips. A storage that keeps
         // revisions records a revision instead (recordApiHistory).
-        const seen = () => historyAfterTurnId ? { ...metadata.runtime.changeover?.engines.api?.seen, ...conversationHistoryVersions(activeHistory) }
+        const seen = () => historyAfterTurnId ? { ...metadata.runtime.changeover.engines.api?.seen, ...conversationHistoryVersions(activeHistory) }
           : conversationHistoryVersions(activeHistory);
         const priorFiles = await readAttachments(metadata.runtime.continuityAttachments || []);
         // The application's note for this turn goes before the request, to the model alone: the saved

@@ -2268,6 +2268,14 @@ replayed or changed, and normal startup never rewrites the record. A host runs
 the upgrade offline, with its service stopped, over every stored runtime record
 before it opens a conversation.
 
+`@jskit-ai/assistant-runtime` does this for the conversations its SQL storage
+keeps: its migration converts every version 3 record in
+`assistant_conversations` when the application runs its migrations, before the
+new release starts. It leaves a version 2 record, which needs its transcript,
+and a record the upgrade refuses unchanged, and warns once with each refused
+conversation's id and reason. A host with its own storage, such as
+`createFileConversationStorage`, runs the upgrade itself.
+
 The pure `upgradeConversationRuntimeState({ metadata, conversationLog, retirement })`
 transform, exported from `@jskit-ai/assistant-core/server/conversation`, takes a
 conversation's metadata and its complete stored transcript (the list of its
@@ -2308,7 +2316,7 @@ Each refusal has the code `conversation_runtime_upgrade_unavailable` and leaves
 the input unchanged:
 
 - `metadata` that is not an object, or a `conversationLog` that is not a list;
-  a transcript turn without a list of messages, or, for version 2, an accepted
+  for version 2, a transcript turn without a list of messages or an accepted
   turn whose engine is unknown.
 - A runtime version other than 2, 3 or 4.
 - An unfinished historical Undo (above).
@@ -2327,6 +2335,10 @@ the input unchanged:
   identity, an inspection-only request that conflicts with its identity or
   prompt, or a version 2 request holding native delivery fields.
 - An unsupported unfinished replacement, or one whose request has no saved binding.
+- A version 3 record whose current segment shares its engine's delivery state
+  with a later retained segment of that engine (one OpenCode integration, then
+  another, then a return to the first): selecting another engine or integration
+  before upgrading, or inspecting the saved state, resolves it.
 
 The same transform can accept an explicit Codex metadata retirement. The
 server-owned `retirement` object supplies string `operationId` and
@@ -2340,9 +2352,10 @@ ordinary upgrade; it never automatically retires an eligible-looking binding.
 This is only a metadata transform. It does not stop native work, inspect goals,
 verify accounts or filesystem authorization, exclude concurrent writers, or publish
 state. The application must establish those facts through its existing owners
-before a separately approved stopped-service numbered upgrade. Pending current
-requests/replacements, mismatched identities, reused IDs and unsupported formats
-refuse without changing input. Verified BEFORE metadata and stable IDs produce
+before a separately approved stopped-service numbered upgrade. With a
+`retirement`, a pending current request or replacement, mismatched identities,
+reused IDs, a version 2 record and unsupported formats refuse without changing
+input. Verified BEFORE metadata and stable IDs produce
 the same output; applying the old tuple to AFTER refuses. Publication backups and
 retry remain the application's upgrade-owner responsibility, with no lazy repair.
 
@@ -3528,11 +3541,11 @@ account requires restoring that account or opening a new conversation.
 
 The supplied host uses a stable private account/runtime directory, independent
 of the conversation's workdir. `host.runtimeDirectory` can select an absolute
-application-owned base directory. Runtime metadata, locks, the history adapter
-and the Unix socket belong to this shared scope. Closing one conversation retains
+application-owned base directory. Runtime metadata, the history adapter and the
+Unix socket belong to this shared scope. Closing one conversation retains
 the service while another conversation uses it. Closing the last consumer stops
-the service and preserves native history. Runtime retirement requires the existing
-execution or persisted native process-identity proof.
+the service and preserves native history. Runtime retirement requires a stop of
+its execution that proves its scope empty (`scopeEmpty: true`).
 
 The same owner coordinates provider acquisition, account invalidation and lost
 observation across consumers. Recovery first attempts to stop the affected native
@@ -3663,7 +3676,8 @@ configuration and external skills are disabled. Native history is kept under
 `host.stateDirectory`, defaulting to `.assistant/native/opencode` beneath the
 working directory, in the shared account directory's `opencode.db`. Keep this directory alongside application conversation storage
 across restarts. The private process directory is removed only after confirmed
-cleanup. The local host has the hard-crash ownership limitation described above.
+cleanup. The local host's reaper ends this process when its server ends in any
+way, as described for the Claude integration above.
 
 Instructions are installed through the native system transformation hook before
 each inference, including after automatic compaction. Updating instructions keeps

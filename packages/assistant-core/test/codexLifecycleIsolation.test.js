@@ -79,7 +79,7 @@ test("closing a Codex project stops its sessions' live work, then its providers"
     debugLog() {},
     debugError: (error) => error?.message
   });
-  const result = await cleanup.closeProject({ projectContextRoot: "/project" }, {});
+  const result = await cleanup.closeProject({ projectContextRoot: "/project" });
   assert.deepEqual(events, ["conversations:session-1", "stop:/project"]);
   assert.equal(result.ok, true);
   assert.equal(result.stopped, 1);
@@ -303,7 +303,8 @@ test("reconciliation keeps every session and prune retires past one failed provi
 });
 
 // A reconciliation over one project's managed providers, whose stale ones it retires.
-function projectReconciliation({ managed = new Map(), reconcileThread, retired = [] } = {}) {
+function projectReconciliation({ managed = new Map(), reconcileThread, retired = [],
+  runtime = { projectContextRoot: "/project" } } = {}) {
   let generation = 0;
   return createCodexSessionReconciliation({
     readiness: {
@@ -318,7 +319,7 @@ function projectReconciliation({ managed = new Map(), reconcileThread, retired =
       reconcileTasks: new Set(),
       async retireProvider(providerKey) { retired.push(providerKey); }
     },
-    createRuntime: async () => ({ projectContextRoot: "/project" }),
+    createRuntime: async () => runtime,
     namespace: (id) => `codex:${id}`,
     turnState: codexAppServerTurnState,
     sessionIdRequiredError: "A session is required.",
@@ -441,11 +442,16 @@ test("an earlier release's Helper ledger files block no close, reconcile or dele
   const ledgerRoot = await writeEarlierReleaseLedger(root);
   const before = await directoryBytes(ledgerRoot);
   assert.equal(Object.keys(before).length, 2, "the record and its lock are on disk");
+  const authority = path.join(root, "authority");
 
+  // Each preparation names the project's runtime root where earlier releases read the ledger from it.
+  const released = [];
   const cleanup = createCodexSessionCleanup({
     namespace: (id) => `codex:${id}`,
     runOwner: {},
     providerSessions: { managed: new Map(), keyFields: () => ({}), owner: {
+      async drainThreadEnvironmentTasks() {},
+      async releaseSession(sessionKey) { released.push(sessionKey); return { exitFailure: null }; },
       async stopProvidersForProject(input) {
         return { failed: [], ok: true, projectContextRoot: input.projectContextRoot, providerCount: 0, results: [], stopped: 0 };
       }
@@ -456,21 +462,32 @@ test("an earlier release's Helper ledger files block no close, reconcile or dele
     debugLog() {},
     debugError: (error) => error?.message
   });
-  const closed = await cleanup.closeProject({ projectContextRoot: path.join(root, "authority"), projectRuntimeRoot: root }, {});
+  const completed = [];
+  await cleanup.closeSession("session-1", {
+    sessionKey: "codex:session-1",
+    async read() {
+      return { projectRuntimeRoot: root, session: {}, async complete(exitFailure) { completed.push(exitFailure); } };
+    }
+  });
+  assert.deepEqual(released, ["codex:session-1"]);
+  assert.deepEqual(completed, [null]);
+  const closed = await cleanup.closeProject({ projectContextRoot: authority, projectRuntimeRoot: root });
   assert.equal(closed.ok, true, JSON.stringify(closed));
   assert.deepEqual(closed.failed, []);
 
-  const reconciliation = projectReconciliation({
+  const reconciliation = projectReconciliation({ runtime: { projectContextRoot: authority, stateRoot: root },
     managed: new Map([["provider-1", { sessionId: "session-1", projectContext: { targetRoot: root } }]]) });
-  const reconciled = await reconciliation.reconcileSessions(["session-1"], { projectRuntimeRoot: root }, reconcilePreparation(
+  const reconciled = await reconciliation.reconcileSessions(["session-1"], {}, reconcilePreparation(
     async (sessionId) => ({ context: { projectRuntimeRoot: root, session: { sessionId } }, thread: {} })));
   assert.equal(reconciled.ok, true, JSON.stringify(reconciled));
   assert.deepEqual(reconciled.failed, []);
 
+  // The ledger's own thread: earlier releases refused an ordinary conversation on it.
   const deleted = [];
   const commands = conversationCommands({
     context: async (sessionId) => ({
       context: { projectRuntimeRoot: root, session: { sessionId } },
+      projectRuntimeRoot: root,
       managedIdentity: {},
       providerOptions: { projectRuntimeRoot: root },
       project: (provider) => ({ provider })
@@ -478,10 +495,10 @@ test("an earlier release's Helper ledger files block no close, reconcile or dele
     borrowSessionProvider: async () => ({ release() {},
       provider: { async deleteThread(threadId) { deleted.push(threadId); return {}; } } })
   });
-  const removed = await commands.deleteScopedCodexAppServerConversation("session-1", { conversationId: "chat-1" }, {});
+  const removed = await commands.deleteScopedCodexAppServerConversation("session-1", { conversationId: "thread-1" }, {});
   assert.equal(removed.ok, true, JSON.stringify(removed));
   assert.equal(removed.status, "deleted");
-  assert.deepEqual(deleted, ["chat-1"]);
+  assert.deepEqual(deleted, ["thread-1"]);
 
   assert.deepEqual(await directoryBytes(ledgerRoot), before, "the earlier release's files remain byte-identical");
 });

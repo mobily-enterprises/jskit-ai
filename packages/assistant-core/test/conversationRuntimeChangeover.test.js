@@ -203,6 +203,70 @@ test("a renewed segment's briefing waits only while that segment is current, and
   assert.deepEqual(returned.changeover.replacement, ready, "Returning to the renewed segment waits for its briefing again");
 });
 
+test("a renewed segment's briefing is delivered once, however often a selection returns to it", async () => {
+  // Renewal, a selection away and back, the briefing's delivery, then another selection away and back.
+  const f = await fixture(codexRecord({ lastEngine: "codex", engines: { codex: { seen: seenHistory } } }, { binding: { threadId: "" } }));
+  const entry = f.entry();
+  const change = async (operation, selection) => {
+    await f.replacement.replace(entry, context, { expectedSegmentId: entry.segmentId, ...operation }, selection, "canonical");
+    return (await f.metadata()).runtime;
+  };
+  const away = { engine: "opencode", configuration: { ...configuration, integrationId: "a" } };
+  const back = { engine: "codex", configuration };
+  const prompts = [];
+  const deliver = async (messageId, threadId) => {
+    const engine = nativeEngine(threadId);
+    const delivered = await f.delivery.nativeChangeover(entry, context, authoredRequest(messageId, "Continue."), engine.sendMessage)
+      .send({ engineId: "codex", messages: history, input: sendInput(messageId, "Continue.") });
+    assert.equal(delivered.delivered, true);
+    prompts.push(...engine.prompts);
+  };
+  const renewed = await change({ operationId: "renew-1", reason: "renewal", briefing: "The colour is blue." }, false);
+  await change({ operationId: "away-1", ...away }, true);
+  assert.equal((await change({ operationId: "back-1", ...back }, true)).changeover.replacement.status, "ready");
+  await deliver("m-2", "t-2");
+  await change({ operationId: "away-2", ...away }, true);
+  const returned = await change({ operationId: "back-2", ...back }, true);
+  assert.equal(returned.segmentId, renewed.segmentId);
+  await deliver("m-3", "t-3");
+
+  assert.equal(prompts.length, 2);
+  assert.equal(prompts.filter(prompt => prompt.includes("The colour is blue.")).length, 1, "The briefing is delivered exactly once");
+  const saved = (await f.metadata()).runtime;
+  assert.equal(saved.changeover.replacement.status, "accepted");
+  assert.deepEqual(saved.changeover.retiredConversations, [{ engineId: "codex", conversationId: "", operationId: "renew-1",
+    successorConversationId: "t-2", acceptedAt: saved.changeover.replacement.acceptedAt }]);
+  assert.deepEqual(saved.predecessors.filter(segment => segment.acceptedAt).map(segment => segment.replacement.operationId), ["renew-1"],
+    "The renewal's own predecessor is the one accepted");
+});
+
+test("an inspection-only request its engine did not admit stays inspection-only and attempted, and is never sent", async () => {
+  const request = { messageId: "m-2", text: "Old", attachments: [], at, origin: "user" };
+  const { metadata } = upgradeConversationRuntimeState({ metadata: { runtime: { version: 2, engine: "codex", segmentId: "segment-1",
+    configuration, binding: { threadId: "t-1" }, seen: seenHistory, predecessors: [], request } }, conversationLog: [] });
+  const pending = metadata.runtime.changeover.engines.codex.pending;
+  assert.equal(pending.inspectionOnly, true);
+  const f = await fixture(metadata.runtime);
+  const answers = [{ notAdmitted: true }, { accepted: false }];
+  const inspected = [];
+  const entry = f.entry({ provider: { async inspectAdmission(input) {
+    inspected.push(input.messageId);
+    return answers.shift();
+  } } });
+  const engine = nativeEngine("t-1");
+  const send = inspectOnly => f.delivery.nativeChangeover(entry, context, inspectOnly ? null : authoredRequest("m-2", "Old"), engine.sendMessage)
+    .send({ engineId: "codex", messages: history, input: sendInput("m-2", "Old"), inspectOnly });
+
+  assert.equal((await send(true)).notSent, true);
+  assert.deepEqual((await f.metadata()).runtime.changeover.engines.codex.pending, pending,
+    "The not-admitted receipt leaves the saved inspection-only attempt as it was");
+  const retried = await send(false);
+  assert.equal(retried.delivered, false);
+  assert.equal(retried.code, "conversation_delivery_uncertain");
+  assert.deepEqual(engine.prompts, [], "Its missing prompt is not sent");
+  assert.deepEqual(inspected, ["m-2", "m-2"], "Each retry inspects its native receipt again");
+});
+
 test("a conversation sends the same prompt before and after its upgrade, with nothing delivered again", async () => {
   const v3 = { version: 3, engine: "codex", segmentId: "segment-1", configuration, binding: { threadId: "t-1" }, predecessors: [],
     lastEngine: "codex", seen: seenHistory };

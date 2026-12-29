@@ -572,7 +572,7 @@ Exports
 - `missedTestFiles(defaultFiles, cwd)`
 - `planTestPool(groups, { concurrency = testConcurrency() } = {})`
 - `planTestRuns(args, { cwd = process.cwd(), concurrency = testConcurrency() } = {})`
-- `runTestPool(groups)`
+- `runTestPool(groups, { reporters = [] } = {})`
 - `runTests(args)`
 - `runnerInvocation(options)`
 - `withTimeReporter(run, destination)`
@@ -667,12 +667,16 @@ Local functions
 - `refusal(command, host, port)`
 - `connectTarget(args)`
 
+### `scripts/testing/reporters.mjs`
+Exports
+- `loadReporter(name)`
+Local functions
+- `reporterSpecifier(name)`
+
 ### `scripts/testing/run-files.mjs`
 Exports
 - None
 Local functions
-- `reporterSpecifier(name)`
-- `loadReporter(name)`
 - `interrupt()`
 
 ### `scripts/testing/runs.mjs`

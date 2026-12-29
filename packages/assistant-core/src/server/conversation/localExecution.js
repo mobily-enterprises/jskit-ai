@@ -73,6 +73,12 @@ export function createLocalConversationExecution() {
     catch (error) { if (error.code === "ESRCH") return false; throw error; }
   }
 
+  // Only a group the probe finds absent is gone: one it cannot probe (EPERM, say) stays held, never thrown from an event.
+  function groupIsGone(pid) {
+    try { return !groupExists(pid); }
+    catch { return false; }
+  }
+
   function signalGroup(pid, signal) {
     try { process.kill(-pid, signal); }
     catch (error) { if (error.code !== "ESRCH") throw error; }
@@ -153,7 +159,7 @@ export function createLocalConversationExecution() {
     });
     const exited = new Promise((resolve) => child.once("close", (code, signal) => {
       // A leader that exited may leave members behind; the group stays held until it is gone.
-      if (child.pid && !groupExists(child.pid)) releaseGroup(child.pid);
+      if (child.pid && groupIsGone(child.pid)) releaseGroup(child.pid);
       resolve({ code, signal });
     }));
     const entry = { child, started, exited, stopping: null };

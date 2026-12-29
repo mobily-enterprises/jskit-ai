@@ -373,6 +373,17 @@ Exports
 Local functions
 - `boundedResponseSchema(outputSchema, descriptors)`
 
+### `src/server/conversation/changeoverRecord.js`
+Exports
+- `changeoverPending(record, engineId)`
+- `changeoverPendingMessages(record)`
+- `changeoverCaughtUp(record, engineId)`
+- `changeoverReplacement(record)`
+- `changeoverBriefingPending(record)`
+- `changeoverRetiredConversations(record)`
+Local functions
+- `changeoverRecord(record)`
+
 ### `src/server/conversation/claudeAdmissionWindows.js`
 Exports
 - `acknowledgedPrompt(frame)`
@@ -614,7 +625,7 @@ Local functions
 
 ### `src/server/conversation/codexConversations.js`
 Exports
-- `createCodexConversationCommands({ checkpoint, codexAppServerConversationMessageId, codexAppServerStreamMessage, conversationPreparation, ensureCodexAppServerProviderForActiveTurn, errorPrefix, helperLifecycle, helperOwnershipError, interruptFailedCode, namespace, providerSessions, ensureSessionProvider, borrowSessionProvider, steerFailedCode, turnOutcomes, deferCheckpoint, isClosing, captureContext, runInContext })`
+- `createCodexConversationCommands({ checkpoint, codexAppServerConversationMessageId, codexAppServerStreamMessage, conversationPreparation, ensureCodexAppServerProviderForActiveTurn, errorPrefix, helperOwnershipError, interruptFailedCode, namespace, providerSessions, ensureSessionProvider, borrowSessionProvider, steerFailedCode, turnOutcomes, deferCheckpoint, isClosing, captureContext, runInContext })`
 - `type CodexConversationRegistry`
 - `type CodexConversationLookup`
 - `type CodexConversationStateUpdate`
@@ -630,7 +641,7 @@ Local functions
 
 ### `src/server/conversation/codexConversationStops.js`
 Exports
-- `createCodexConversationStops({ codexAppServerConversations, codexAppServerConversation, codexAppServerConversationContext, codexAppServerConversationResult, withProviderBorrow, forgetObservation, holdWhileActive, conversationPreparation, helperLifecycle, providerSessions, namespace, errorPrefix, interruptFailedCode, turnOutcomes })`
+- `createCodexConversationStops({ codexAppServerConversations, codexAppServerConversation, codexAppServerConversationContext, codexAppServerConversationResult, withProviderBorrow, forgetObservation, holdWhileActive, conversationPreparation, providerSessions, namespace, errorPrefix, interruptFailedCode, turnOutcomes })`
 - `type CodexConversationStops`
 
 ### `src/server/conversation/codexConversationStore.js`
@@ -662,7 +673,7 @@ Exports
 - `codexAppServerDetachedThreadId(thread, requestedThreadId)`
 - `dispatchCodexAppServerDetachedTurn({ provider, prompt, threadId }, authorized)`
 - `runDetachedCodexAppServerTurn({ provider, threadId, timeoutMs, onEvent: emitDetachedEvent, onFailure } = {}, operation)`
-- `createCodexDetachedConversation({ conversationPreparation, codexAppServerConversationResult, codexAppServerConversationContext, helperLifecycle, helperOwnershipError })`
+- `createCodexDetachedConversation({ conversationPreparation, codexAppServerConversationResult, codexAppServerConversationContext, errorPrefix })`
 - `type CodexDetachedConversation`
 Local functions
 - `ignoreDetachedConversationEvent()`
@@ -722,34 +733,6 @@ Exports
 - `readCodexAppServerAccountIdentity(provider, codexAppServerHelperOwnershipError)`
 - `assertCodexAppServerHelperAccountIdentity(provider, expectedSignature = "", codexAppServerHelperOwnershipError)`
 - `sendPreparedCodexAppServerHelperTurn(provider, prepared, helperIsolation)`
-- `prepareDetachedCodexHelperThread(owner, scope, preparation, { applicationName = "Application" } = {})`
-
-### `src/server/conversation/codexHelperThreadLedger.js`
-Exports
-- `createCodexHelperThreadLedgerOwner({ executionProfile, snapshotExecutionProfile = executionProfile, errorPrefix = "codex_helper_" })`
-Local functions
-- `observeNoLock()`
-
-### `src/server/conversation/codexHelperThreadRecord.js`
-Exports
-- `CODEX_HELPER_THREAD_LEDGER_SCHEMA_VERSION`
-- `CODEX_HELPER_THREAD_LIFECYCLES`
-- `createCodexHelperThreadRecordSchema({ executionProfile, errorPrefix })`
-
-### `src/server/conversation/codexHelperThreadRecovery.js`
-Exports
-- `createCodexHelperThreadRecovery(lifecycle, { providerOwner, applicationName, errorPrefix })`
-
-### `src/server/conversation/codexHelperThreads.js`
-Exports
-- `createCodexHelperThreadLifecycle({ providerOwner, ledgerOwner, applicationName = "Application", errorPrefix = "" })`
-- `type CodexHelperThreadLifecycle`
-Local functions
-- `codexAppServerHelperThreadKey({ projectRuntimeRoot = "", sessionId = "", threadId = "" } = {})`
-- `codexAppServerProviderKeyFingerprint(providerKey = "")`
-- `codexAppServerRuntimeIdentityMatches(expected = {}, actual = {}, { requireAccount = true, requireEndpoint = true } = {})`
-- `codexAppServerHelperThreadOwnershipMatches(record = {}, { providerKey = "", runtime = {}, server = null } = {}, options = {})`
-- `ignoreHelperThreadRetired()`
 
 ### `src/server/conversation/codexHistoryAdapter.js`
 Exports
@@ -851,7 +834,6 @@ Exports
 - `writeCodexAppServerMetadata(runtimeDir = "", metadata = {})`
 - `fileExists(filePath = "")`
 - `tailTextFile(filePath = "", maxBytes = 4096)`
-- `acquireCodexRuntimeLock(runtimeDir = "", { busyCode = "codex_runtime_busy", timeoutMs = CODEX_APP_SERVER_LOCK_TIMEOUT_MS } = {})`
 - `stableHash(value)`
 - `codexAppServerExecutionMode(options = {})`
 - `codexAppServerIsHelper(options = {})`
@@ -877,7 +859,6 @@ Exports
 - `codexAppServerTerminalEnvHash(terminalEnv = {})`
 - `codexHistoryAdapterUrlIsValid(baseUrl, token)`
 - `codexAppServerLivenessTimeoutMs(options = {})`
-- `codexAppServerProcessCommandHash({ codexArgs = [], codexCommand = "", executionMode = "", processCwd = "", runtimeDir = "" } = {})`
 - `codexCommandHookDefinition(command)`
 - `codexReadHookDefinition(command)`
 - `CODEX_APP_SERVER_EXECUTION_MODES`
@@ -892,13 +873,9 @@ Exports
 - `CODEX_APP_SERVER_ENDPOINT_STATUS`
 - `CODEX_APP_SERVER_RUNTIME_STATUS`
 - `CODEX_APP_SERVER_PROCESS_STATE`
-- `CODEX_APP_SERVER_PROCESS_IDENTITY_STATUS`
 - `CODEX_APP_SERVER_DEFAULT_ENVIRONMENT`
 Local functions
 - `ensurePrivateDirectory(dirPath = "")`
-- `codexAppServerLockDir(runtimeDir = "")`
-- `readLockOwner(lockDir = "")`
-- `lockIsStale(lockDir = "")`
 
 ### `src/server/conversation/codexProcessLeader.js`
 Exports
@@ -969,7 +946,7 @@ Exports
 
 ### `src/server/conversation/codexProviderSelection.js`
 Exports
-- `createCodexProviderSelection({ providerSessions, turnState, helperLifecycle, helperOwnershipError, modelCatalogCacheMs, errorPrefix })`
+- `createCodexProviderSelection({ providerSessions, turnState, helperOwnershipError, modelCatalogCacheMs, errorPrefix })`
 - `type CodexProviderSelection`
 
 ### `src/server/conversation/codexProviderThreads.js`
@@ -981,7 +958,6 @@ Exports
 - `codexAppServerThreadHasReadableHistory(provider, threadId = "")`
 - `inspectCodexAppServerMessageAdmission({ provider, threadId, messageId } = {})`
 - `deleteCodexAppServerThread({ provider, threadId } = {})`
-- `deleteCodexAppServerHelperThread({ provider, threadId, turnId = "" } = {})`
 - `codexApplicationToolConfiguration(tools)`
 - `assertCodexApplicationToolSchemaIdentity(threadId, savedIdentity, toolSchemaIdentity)`
 - `ensureCodexAppServerThread({ observeThread, provider, settings, projectHooks = false, identity, applicationTools, providerReady, workdir = "", onStage = () => {} } = {})`
@@ -992,7 +968,6 @@ Exports
 - `CODEX_APP_SERVER_INVALID_REQUEST_CODE`
 - `type CodexAppServerAgentProvider`
 Local functions
-- `codexHelperDeletionSupport(provider)`
 - `assertCodexThreadPreparation({ observeThread, identity, applicationTools })`
 - `normalizeAgentThread(value = {})`
 
@@ -1056,14 +1031,14 @@ Local functions
 
 ### `src/server/conversation/codexRuntime.js`
 Exports
+- `assertNoRemovedCodexRuntimeOptions(where, options)`
 - `waitForCodexAppServerEndpoint(socketPath, { timeoutMs, probe, pollMs })`
 - `createCodexAppServerRuntime({ execution, credentials, configuration = {} })`
 - `type CodexRuntimeExecution`
-- `type CodexProcessIdentity`
 - `type CodexRuntimeCredentials`
 - `type CodexRuntimeSettings`
 Local functions
-- `codexAppServerLivenessIdentity(pid, alive)`
+- `inCodexAppServerRuntimeQueue(runtimeDir, operation)`
 
 ### `src/server/conversation/codexRuntimeInventory.js`
 Exports
@@ -1081,8 +1056,7 @@ Exports
 
 ### `src/server/conversation/codexRuntimeLifecycle.js`
 Exports
-- `createCodexRuntimeLifecycle({ pendingWork, observer, checkManagedConnection, providerSessions, helperLifecycle, captureContext, runInContext, continueGoalAfterAccountChange, debugLog, debugError, closingError = null, leaveTurnsToNextServer = leaveNoTurns })`
-- `type CodexHelperThreadLifecycle`
+- `createCodexRuntimeLifecycle({ pendingWork, observer, checkManagedConnection, providerSessions, captureContext, runInContext, continueGoalAfterAccountChange, debugLog, debugError, closingError = null, leaveTurnsToNextServer = leaveNoTurns })`
 - `type CodexNotificationObserver`
 - `type CodexRuntimeLifecycle`
 - `type CodexRunOwner`
@@ -1092,22 +1066,22 @@ Local functions
 
 ### `src/server/conversation/codexRuntimeStart.js`
 Exports
-- `createCodexAppServerProcessStart({ execution, credentials, codexProcessIdentity, runtimeStop, codexAppServerEndpointStatus, waitForCodexAppServer, settings })`
+- `createCodexAppServerProcessStart({ execution, credentials, runtimeStop, codexAppServerEndpointStatus, waitForCodexAppServer, settings })`
 Local functions
 - `tomlInlineValue(value)`
 
 ### `src/server/conversation/codexRuntimeStop.js`
 Exports
-- `createCodexAppServerRuntimeStop({ execution, codexProcessIdentity, errorPrefix })`
+- `createCodexAppServerRuntimeStop({ execution, runtimeQueue, startedRuntimes, endpointStatus, errorPrefix = "" })`
 - `type CodexRuntimeStop`
 
 ### `src/server/conversation/codexSessionCleanup.js`
 Exports
-- `createCodexSessionCleanup({ namespace, runOwner, providerSessions, sessionClosures, helperLifecycle, journal, conversations, debugLog, debugError })`
+- `createCodexSessionCleanup({ namespace, runOwner, providerSessions, sessionClosures, journal, conversations, debugLog, debugError })`
 
 ### `src/server/conversation/codexSessionReconciliation.js`
 Exports
-- `createCodexSessionReconciliation({ readiness, recoverSessionObservationLoss, providerSessions, helperLifecycle, lifecycle, createRuntime, namespace, turnState, sessionIdRequiredError, debugLog, debugError })`
+- `createCodexSessionReconciliation({ readiness, recoverSessionObservationLoss, providerSessions, lifecycle, createRuntime, namespace, turnState, sessionIdRequiredError, debugLog, debugError })`
 
 ### `src/server/conversation/codexStopOutcome.js`
 Exports
@@ -1145,7 +1119,7 @@ Exports
 
 ### `src/server/conversation/codexTurn.js`
 Exports
-- `createCodexAppServerRunOwner({ namespace = normalizeText, normalizeRunState = normalizeCodexAppServerRunState, debugLog = ignoreDebugLog, debugError = error => normalizeText(error?.message || error), createRuntime, createStore, publish = answerNothing, acquireProvider = answerNothing, providerSessions, serverClosingError, helperThreads = null, modelCatalogCacheMs = 30_000, conversationPreparation, sessionIdRequiredError = "A session ID is required.", turnAlreadyRunningError = "Codex is already working on this session.", messageIdPrefix = "codex:", idlePublishPayload, checkpoint = answerNothing, deferCheckpoint, messageMetadata = {}, persistCommentary = true, deliveryStateMetadataKey = "assistant_delivery", hasRuntime = () => true, recoverAdmission, admissionTaskFinished = () => false, outcomeNotice = answerNothing, resultDeliveryFailureMessage = codexResultDeliveryFailureMessage, orphanedPromptMessage = "The application restarted before Codex confirmed the message. Your message is safe; retry it.", onNotificationSignal = answerNothing, captureContext = captureNoContext, runInContext = runInNoContext, continueGoalAfterAccountChange, notificationQueue = null, activeReconcileMs = 2000, finalizingGraceMs = 10000, finalizingGraceAfterHistoryRead = false, failureDetailGraceMs = 0, steerFailedCode = "codex_turn_steer_failed", interruptFailedCode = "codex_turn_interrupt_failed", errorPrefix = "", afterCompaction = answerNoHostNote, logger = silentLogger })`
+- `createCodexAppServerRunOwner({ namespace = normalizeText, normalizeRunState = normalizeCodexAppServerRunState, debugLog = ignoreDebugLog, debugError = error => normalizeText(error?.message || error), createRuntime, createStore, publish = answerNothing, acquireProvider = answerNothing, providerSessions, serverClosingError, modelCatalogCacheMs = 30_000, conversationPreparation, sessionIdRequiredError = "A session ID is required.", turnAlreadyRunningError = "Codex is already working on this session.", messageIdPrefix = "codex:", idlePublishPayload, checkpoint = answerNothing, deferCheckpoint, messageMetadata = {}, persistCommentary = true, deliveryStateMetadataKey = "assistant_delivery", hasRuntime = () => true, recoverAdmission, admissionTaskFinished = () => false, outcomeNotice = answerNothing, resultDeliveryFailureMessage = codexResultDeliveryFailureMessage, orphanedPromptMessage = "The application restarted before Codex confirmed the message. Your message is safe; retry it.", onNotificationSignal = answerNothing, captureContext = captureNoContext, runInContext = runInNoContext, continueGoalAfterAccountChange, notificationQueue = null, activeReconcileMs = 2000, finalizingGraceMs = 10000, finalizingGraceAfterHistoryRead = false, failureDetailGraceMs = 0, steerFailedCode = "codex_turn_steer_failed", interruptFailedCode = "codex_turn_interrupt_failed", errorPrefix = "", afterCompaction = answerNoHostNote, logger = silentLogger, ...otherOptions })`
 - `CODEX_APP_SERVER_RUN_STATE`
 - `normalizeCodexAppServerRunState`
 - `codexAppServerRunStateIsActive`
@@ -1305,7 +1279,7 @@ Exports
 - `type ConversationEntry`
 - `type CompletedResponses`
 Local functions
-- `seenReplyVersion(transaction, runtime, assistantId, current)`
+- `seenReplyVersion(transaction, binding, assistantId, current)`
 - `newerCompletedResponse(transaction, turnId, segmentId)`
 
 ### `src/server/conversation/configuration.js`
@@ -1319,17 +1293,18 @@ Exports
 - `conversationMessageIdentity(turnId, message)`
 - `conversationMessageVersion(message, { includeData = false } = {})`
 - `createConversationChangeover({ state, transcript, agent, identity, presentation = {}, log = logNothing, captureContext = false, applicationMessages = false, maximumInitialMessages = 30, maximumInitialMessageCharacters = Infinity, maximumHistoryBytes = Infinity })`
-- `storedConversationHistory(read, shown = () => true)`
+- `storedConversationHistory(read, shown = () => true, options = {})`
 - `keepsConversationRevisions(transaction)`
 - `conversationHistoryVersions(history)`
 - `conversationRequestText({ text, origin, data, author })`
 - `conversationContinuity({ history, briefing = "", maximumCharacters = 128_000 })`
-- `conversationNativeMessages(history)`
+- `conversationNativeMessages(history, options)`
+- `type ConversationHistoryOptions`
 - `type ConversationHistoryReader`
 Local functions
 - `distinctMessages(messages)`
 - `logNothing()`
-- `writtenMessages(history, native = false)`
+- `writtenMessages(history, native = false, { engineOf = turn => turn.metadata?.runtime?.engine, receipts = false, data = true } = {})`
 
 ### `src/server/conversation/conversationDelivery.js`
 Exports
@@ -1377,7 +1352,7 @@ Local functions
 ### `src/server/conversation/conversationReads.js`
 Exports
 - `createConversationReads({ storage, transcript, streams, turnLeases, attachmentsOffered, completedEnvelope })`
-- `pendingSuccessor(state)`
+- `deliveryUnconfirmed(entry, state)`
 - `retainedSegments(state)`
 - `submittedMessage(turn)`
 - `type ConversationEntry`
@@ -1500,6 +1475,13 @@ Exports
 - `createConversationChangeover`
 - `conversationRequestText`
 - `storedConversationHistory`
+- `conversationNativeMessages`
+- `changeoverPending`
+- `changeoverPendingMessages`
+- `changeoverCaughtUp`
+- `changeoverReplacement`
+- `changeoverBriefingPending`
+- `changeoverRetiredConversations`
 - `createMemoryConversationStorage`
 - `createConversationStorage`
 - `createReentrantConversationStorage`
@@ -1518,7 +1500,6 @@ Exports
 - `prepareConversationRuntimeCopy`
 - `createConversationHookBridge`
 - `nativeConversationStoragePolicy`
-- `createConversationProcessIdentity`
 - `validateConversationOutputSchema`
 - `conversationAttachmentIds`
 - `conversationStop`
@@ -1527,6 +1508,18 @@ Exports
 Exports
 - `createLocalConversationExecution()`
 - `type ConversationExecution`
+Local functions
+- `unknownExecutionIsGone(id)`
+- `holdGroup(pgid)`
+- `releaseGroup(pgid)`
+
+### `src/server/conversation/localExecutionReaper.js`
+Exports
+- None
+Local functions
+- `alive(pgid)`
+- `signal(pgid, name)`
+- `reap()`
 
 ### `src/server/conversation/memoryStorage.js`
 Exports
@@ -1735,16 +1728,6 @@ Local functions
 - `settledUnlessAborted(promise, signal)`
 - `openCodeCredentialFailure(value = "")`
 
-### `src/server/conversation/processIdentity.js`
-Exports
-- `createConversationProcessIdentity({ runtimeTokenEnvironmentName = "JSKIT_EXECUTION_RUNTIME_TOKEN", commandHashEnvironmentName = "JSKIT_EXECUTION_COMMAND_HASH", label = "Native", unavailableCode = "native_process_identity_unavailable", platform = process.platform, ps = runPs } = {})`
-Local functions
-- `runPs(args)`
-- `unverifiedStop(inspection, fields = {})`
-- `linuxProcessStat(value = "")`
-- `readLinuxEnvironment(path)`
-- `readLinuxLiveThreadEnvironment(name)`
-
 ### `src/server/conversation/provider.js`
 Exports
 - `createConversationProviderFactory({ connections, apiClientFactory, fetch, limits, actions, toolCatalog })`
@@ -1870,9 +1853,17 @@ Exports
 - `conversationNativeIdentity(segment)`
 - `conversationNativeBinding(engine, id)`
 - `createConversationRuntimeReplacement({ request, engine, configuration, reason, segmentId, continuity, seen, seenThrough, historyAfterTurnId, destination })`
+- `conversationReplacementsAwaitingBriefing(state)`
+- `authoredConversationRequest(request)`
+- `conversationRuntimeContinuity(runtime)`
+- `conversationRuntimeRequest(runtime)`
+- `markConversationRuntimeRequestNotSent(runtime)`
+- `dropConversationRuntimeRequest(runtime)`
+- `retainedConversationRuntimeSegment(state)`
 - `releaseConversationRuntimeBinding(state, pending, request, engine)`
 - `finishConversationRuntimeReplacement(state, { engine, selection, retireNative, pending, value })`
 - `createInertCodexConversationBinding({ workdir, configRoot })`
+- `isConversationRuntimeVersion4(runtime)`
 - `upgradeConversationRuntimeState({ metadata, conversationLog, retirement })`
 - `prepareConversationRuntimeCopy(transaction, { at })`
 Local functions
@@ -1880,12 +1871,18 @@ Local functions
 - `badCursor(value)`
 - `cursorOf(value)`
 - `invalid(message)`
-- `validateSegment(segment)`
+- `validateSegment(segment, { continuity = true } = {})`
 - `nativeIdentityField(engine)`
 - `inspectRequest(request, segment, version, warnings)`
 - `historyStartOf(value)`
+- `pendingPrompt(request)`
+- `readyChangeoverReplacement(engine, predecessor)`
 - `retireCodexBinding(runtime, retirement)`
 - `validateConversationRuntimeState(runtime, warnings)`
+- `validateReplacementAllocation(pending, version, warnings)`
+- `convertToVersion4(runtime)`
+- `validateVersion4(runtime)`
+- `lastDeliveredEngine(conversationLog)`
 
 ### `src/server/conversation/storage.js`
 Exports
@@ -2041,7 +2038,6 @@ Exports
 Exports
 - `CODEX_APP_SERVER_INVALID_REQUEST_CODE`
 - `codexAppServerRequestIsInvalid`
-- `deleteCodexAppServerHelperThread`
 - `deleteCodexAppServerThread`
 - `ensureCodexAppServerThread`
 - `inspectCodexAppServerMessageAdmission`
@@ -2082,9 +2078,6 @@ Exports
 - `createCodexAppServerNotificationQueue`
 - `createCodexAppServerRunOwner`
 - `sendPreparedCodexAppServerHelperTurn`
-- `CODEX_HELPER_THREAD_LEDGER_SCHEMA_VERSION`
-- `CODEX_HELPER_THREAD_LIFECYCLES`
-- `createCodexHelperThreadLedgerOwner`
 
 ### `src/server/hosts/customEndpoint.js`
 Exports

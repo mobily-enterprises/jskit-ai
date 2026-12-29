@@ -4,7 +4,7 @@ import { normalizeConversationConfiguration } from "./configuration.js";
 import { createReentrantConversationStorage } from "./storage.js";
 import { keepsConversationRevisions } from "./continuity.js";
 import { createCodexConversationStore } from "./codexConversationStore.js";
-import { conversationNativeBinding, dropConversationRuntimeRequest, hasUnfinishedConversationRewind } from "./runtimeStateUpgrade.js";
+import { conversationNativeBinding, dropConversationRuntimeRequest, hasUnfinishedConversationRewind, isConversationRuntimeVersion4 } from "./runtimeStateUpgrade.js";
 import { failure, stateErrorFields } from "./conversationRefusals.js";
 
 /** @typedef {import("./provider.js").ConversationDriver} ConversationDriver */
@@ -223,10 +223,7 @@ function createConversationEntries({ storage, transcript, streams, providers, ev
       if (configuration) configuration = normalizeConversationConfiguration(configuration, { engine: entry.engine, defaultIntegrationId });
       const driver = entry.driver = providers.createDriver(entry.engine, entry.host);
       if (metadata.runtime) {
-        const changeover = metadata.runtime.changeover;
-        if (metadata.runtime.version !== 4 || !changeover || typeof changeover !== "object" || Array.isArray(changeover) ||
-            typeof changeover.lastEngine !== "string" || !changeover.engines || typeof changeover.engines !== "object" ||
-            typeof metadata.runtime.segmentId !== "string" || !metadata.runtime.segmentId || !Array.isArray(metadata.runtime.predecessors)) {
+        if (!isConversationRuntimeVersion4(metadata.runtime)) {
           throw failure("This conversation needs its offline runtime-state upgrade (upgradeConversationRuntimeState) to version 4 before it can be opened. Its saved requests were not replayed or changed.", "conversation_storage_version");
         }
         if (hasUnfinishedConversationRewind(metadata.runtime)) {

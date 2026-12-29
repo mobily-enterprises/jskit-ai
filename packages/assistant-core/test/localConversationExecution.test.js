@@ -169,3 +169,28 @@ test("a process group the local host started ends when its server is killed with
     if (pgid && groupAlive(pgid)) process.kill(-pgid, "SIGKILL");
   }
 });
+
+test("an exited process whose group cannot be probed stays held, and its exit still resolves without throwing", options, async () => {
+  const execution = createLocalConversationExecution();
+  const child = await execution.start(spec('process.stdin.on("end", () => process.exit(0)); process.stdin.resume();'));
+  const kill = process.kill;
+  // The group probe of this execution's group alone is refused, as for a group another user now owns.
+  process.kill = function probeRefused(pid, signal) {
+    if (pid === -child.pid && signal === 0) throw Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+    return kill.call(process, pid, signal);
+  };
+  let timer;
+  try {
+    child.stdin.end();
+    const bound = new Promise((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error("its exit never resolved")), 4_000);
+    });
+    assert.deepEqual(await Promise.race([child.exited, bound]), { code: 0, signal: null });
+  } finally {
+    clearTimeout(timer);
+    process.kill = kill;
+  }
+  // Still held: its stop proves the group gone once it can be probed.
+  assert.deepEqual(await execution.stop(child.id), { scopeEmpty: true });
+  await execution.close();
+});

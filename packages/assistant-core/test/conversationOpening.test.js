@@ -242,8 +242,10 @@ test("a runtime-owned conversation's changeover projection gives the accessors t
   await storage.write("chat", transaction => transaction.writeMetadata(metadata));
   const state = await createConversationEntries({ storage }).readState({ id: "chat", conversation: null });
   const answers = changeoverAnswers(state.changeover);
-  assert.deepEqual(answers.pending, { codex: { ...request }, claude: null });
-  assert.deepEqual(answers.pendingMessages, [{ engineId: "codex", ...request }]);
+  // The pending attempt holds the prompt's native fields; the authored ones stay on the runtime's request.
+  const { text: _text, attachments: _attachments, at: _at, origin: _origin, ...attempt } = request;
+  assert.deepEqual(answers.pending, { codex: attempt, claude: null });
+  assert.deepEqual(answers.pendingMessages, [{ engineId: "codex", ...attempt }]);
   assert.deepEqual(answers.caughtUp, { codex: true, claude: false });
   assert.deepEqual(answers.replacement, { engineId: "codex", status: "ready", operationId: "op-1", handover: "Earlier conversation.",
     previous: { engineId: "codex", conversationId: "t-0" } });

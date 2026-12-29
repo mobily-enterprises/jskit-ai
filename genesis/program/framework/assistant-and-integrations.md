@@ -157,10 +157,30 @@ Explicit offline development copies use `prepareConversationRuntimeCopy` inside
 an existing destination write transaction. Hosts own file isolation, stopped
 processes and native goal pause before invoking it. The helper preserves history
 and native identity, clears execution handles, interrupts running projections and
-retains pending requests without replay. It requires version 3 and rejects an
+retains pending requests without replay. It requires version 4 and rejects an
 unfinished replacement before writes; normal startup and historical upgrades do
 not invoke it. `prepareCopiedConversationAgentRun` applies the same projection
 policy to a separately stored legacy run without opening a provider.
+
+Runtime-owned conversations keep version 4 state: `metadata.runtime` holds the
+segment registry (segments, bindings, predecessors, the authored request) and
+`metadata.runtime.changeover`, the same delivery record a host stores for a
+host-bound conversation (last engine, each engine's seen map, cursor and pending
+attempt, the replacement and retired native conversations). Every write keeps
+the whole record. Opening a version 2 or 3 record refuses with
+`conversation_storage_version`, naming `upgradeConversationRuntimeState`, the
+offline transform that converts it: seen maps and cursors are copied, never
+recomputed, so nothing is delivered again, a version 4 record is returned
+unchanged, and an ambiguous record is refused with
+`conversation_runtime_upgrade_unavailable` without changing it.
+`@jskit-ai/assistant-runtime` ships a migration that converts the version 3
+records its SQL storage keeps in `assistant_conversations`; other storages run
+the upgrade themselves before opening. `storedConversationHistory` and
+`conversationNativeMessages` take `engineOf`, `receipts` and `data` options
+whose defaults keep today's ids and versions, and the `changeover*` accessors
+read either record. A changeover's `remember` records the replies of the
+record's last engine whatever engine key it is given. A host-bound `replace()`
+accepts only a renewal, and its `select()` and `configure()` always refuse.
 
 ### Transcript paging and display
 
@@ -328,6 +348,12 @@ in that state; Claude uses its retained-goal Pause without
 resuming native work.
 
 ### Claude
+
+The supplied local execution host starts each process as the leader of its own
+process group and a per-process reaper that ends every group still held when the
+server ends in any way. Its execution ids are `<bootId>:<uuid>`: stopping an
+unknown id from another boot, or a finished one, answers scope empty, and one
+still held by another host or without a boot prefix stays unproven.
 
 Claude status reads and ordinary steering, in Main and in every other
 conversation, retain the active process's instruction installation; changed host
@@ -552,13 +578,18 @@ settles a turn whose notifications were missed. No timer ends the wait.
 
 Closing a Codex session or project stops its live conversations first, each
 through the provider that observes it; one that cannot stop stays registered for
-a retried close while the others still stop. Saved Helper records are restored
-only to be retired through the providers that close stops. A record that cannot
-be restored (a removed account, an unreadable ledger, a notice its host refuses)
-stays on disk for a later connection and is reported, and never keeps providers
-running. Project close then stops every provider of the project's sessions,
-including one only a Temporary chat or a read used. Account-change invalidation
-does not reopen saved records. Deleting a
+a retried close while the others still stop. Project close then stops every
+provider of the project's sessions, including one only a Temporary chat or a
+read used. Codex helpers run only as scoped turns: a detached run carrying an
+`executionProfile` refuses with `codex_detached_helper_removed`, a run owner
+given `helperThreads` throws, and helper-ledger files earlier releases wrote are
+never read, so they block no close, reconcile or delete. A Codex app-server
+lives and ends with its server: only a runtime this process started is reused;
+an earlier server's `runtime.json` is stopped through `execution.stop`, proven
+only by `scopeEmpty: true`, before one launch or a verified stop, refused while
+unproven or while its socket still answers. There is no cross-process lock or
+process-identity proof, and the removed options throw a `TypeError` naming
+themselves. Deleting a
 scoped Helper never starts a Codex app-server: its ephemeral thread lived only
 in the process that created it, so the delete stops only this server's live
 providers for the scope and any runtime whose earlier stop could not prove exit.
@@ -648,9 +679,12 @@ from browser configuration. `createSherpaSpeechEngine`,
 - Claude: the `claude*.js` modules there (`claudeNativeTurn.js`,
   `claudeTurnStop.js`, `claudeConversationGoals.js`, `claudeHistory.js`,
   `claudeSessionCleanup.js`, `claudeSteeringBackground.js`).
+- Changeover record and runtime state: `changeoverRecord.js`,
+  `runtimeStateUpgrade.js` and `conversationReads.js` there.
+- Local execution: `localExecution.js` and `localExecutionReaper.js` there.
 - Codex: the `codex*.js` modules there (`codexRuntime.js`,
-  `codexConfiguration.js`, `codexHomeStorage.js`, `codexGoalCommands.js`,
-  `codexSessionCleanup.js`).
+  `codexRuntimeStop.js`, `codexConfiguration.js`, `codexHomeStorage.js`,
+  `codexGoalCommands.js`, `codexSessionCleanup.js`).
 - OpenCode: the `openCode*.js` modules there (`openCodeRuntime.js`,
   `openCodeProcessOwner.js`, `openCodeNativeHistory.js`).
 - Browser transcript and goal control:

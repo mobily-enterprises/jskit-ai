@@ -263,11 +263,8 @@ export function createCodexConversationStops({
         if (context.ok === false) return context;
         const unavailable = prepared.unavailable();
         if (unavailable) return unavailable;
-        if (operation === "interrupt") {
-          const unavailable = prepared.unavailable();
-          if (unavailable) return unavailable;
-          // readable-check: allow method-probe - optional operation: thread deletion is the one control a provider may lack, answered by its catalogued unavailable result
-        } else if (typeof context.provider.deleteThread !== "function") {
+        // readable-check: allow method-probe - optional operation: thread deletion is the one control a provider may lack, answered by its catalogued unavailable result
+        if (operation !== "interrupt" && typeof context.provider.deleteThread !== "function") {
           return {
             code: `${errorPrefix}codex_detached_thread_delete_unavailable`,
             error: "Codex app-server thread deletion is not available.",
