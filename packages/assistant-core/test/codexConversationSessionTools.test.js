@@ -18,6 +18,7 @@ import { createServiceToolCatalog } from "../src/server/lib/serviceToolCatalog.j
 import { holdDeadlines } from "./fixtures/heldDeadlines.js";
 import { configuration, input, lostAcknowledgement, nativeReceived, apiOptions, select, fixture, applicationActions } from "./fixtures/codexConversationSession.js";
 import { testEnvironment } from "../../../tooling/test-support/testEnvironment.mjs";
+import { savedRequest } from "./fixtures/runtimeChangeover.js";
 
 // Codex conversation sessions, continued from codexConversationSession.test.js: application tools and their effects,
 // engine switching, attachments, bound tools, commentary and completed envelopes.
@@ -149,8 +150,9 @@ test("a failed write while recording rejected steering can be recovered when the
   let failureInjected = false;
   const f = await fixture(t, { storage: disk => ({ ...disk, write(id, callback) {
     return disk.write(id, transaction => callback({ ...transaction, async writeMetadata(metadata) {
-      if (metadata.runtime.request?.messageId === "rejected" && metadata.runtime.request.attempted) rejectedPending = true;
-      if (rejectedPending && !failureInjected && metadata.runtime.request?.messageId === "rejected" && metadata.runtime.request.attempted === false) {
+      const request = savedRequest(metadata.runtime);
+      if (request?.messageId === "rejected" && request.attempted) rejectedPending = true;
+      if (rejectedPending && !failureInjected && request?.messageId === "rejected" && request.attempted === false) {
         failureInjected = true;
         throw new Error("Disk temporarily unavailable");
       }
@@ -221,7 +223,7 @@ test("replacement retains the predecessor and blocks a successor until native cl
   const operation = { operationId: "renew", expectedSegmentId: state.segmentId, reason: "renewal", briefing: "Continue from the saved work." };
   await assert.rejects(f.conversation.replace(operation), { code: "codex_runtime_exit_unverified" });
   const preparing = await f.storage.read("conversation", async tx => (await tx.readMetadata()).runtime);
-  assert.ok(preparing.replacement.preparedAt);
+  assert.ok(preparing.changeover.replacement.preparedAt);
   assert.equal(preparing.segmentId, state.segmentId);
   assert.equal(preparing.predecessors.length, 0);
   assert.equal(Object.hasOwn(preparing.replacement, "binding"), false, "Successor allocation waits for confirmed native cleanup");

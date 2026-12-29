@@ -39,8 +39,9 @@ function deliveryFixture({ canonicalTranscript = false, runtime = {}, inspectAdm
       return turnId;
     }) };
   return storage.write(entry.id, async transaction => {
-    await transaction.writeMetadata({ runtime: { version: 3, engine: "codex", segmentId: "segment-1", predecessors: [],
-      lastEngine: "codex", seen: {}, binding: { threadId: "thread-1" }, configuration: { model: "gpt-test" }, ...runtime } });
+    await transaction.writeMetadata({ runtime: { version: 4, engine: "codex", segmentId: "segment-1", predecessors: [],
+      changeover: { lastEngine: "codex", engines: { codex: { seen: {} } } }, binding: { threadId: "thread-1" }, configuration: { model: "gpt-test" },
+      ...runtime } });
   }).then(() => fixture);
 }
 
@@ -62,8 +63,10 @@ test("a native delivery receipt is saved only on its own segment, with a history
 
   await state.write({ lastEngine: "codex", engines: { codex: { seen: { "000001/user/": "v1" }, pending: { messageId: "message-1", threadId: "thread-1" } } } });
   const saved = (await f.metadata()).runtime;
-  assert.deepEqual(saved.seen, { "000001/user/": "v1" });
-  assert.deepEqual(saved.request, { ...pendingRequest, threadId: "thread-1" });
+  // The authored request stays on the runtime, and the receipt with its history cursor is the engine's changeover entry.
+  const { attempted: _attempted, ...authored } = pendingRequest;
+  assert.deepEqual(saved.changeover.engines.codex, { seen: { "000001/user/": "v1" }, pending: { messageId: "message-1", threadId: "thread-1" } });
+  assert.deepEqual(saved.request, authored);
 
   await f.changeRuntime(runtime => { runtime.segmentId = "segment-2"; });
   const moved = await f.metadata();

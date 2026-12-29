@@ -6,6 +6,7 @@ import { createMemoryConversationStorage } from "../src/server/conversation/memo
 import { createReentrantConversationStorage } from "../src/server/conversation/storage.js";
 import { createConversationTranscript } from "../src/server/conversation/transcript.js";
 import { createConversationStreams } from "../src/server/conversation/streams.js";
+import { savedRequest } from "./fixtures/runtimeChangeover.js";
 
 const scope = "actor:workspace:conversation";
 const runId = "codex_app_server";
@@ -21,8 +22,10 @@ async function fixture() {
   });
   await storage.write(scope, transaction => transaction.writeMetadata({
     product: { retained: true },
-    runtime: { version: 3, engine: "codex", segmentId: "segment-one", binding: { threadId: "native-thread" },
-      request: { messageId: "authored-request", message: "Frozen native prompt", attempted: true } }
+    runtime: { version: 4, engine: "codex", segmentId: "segment-one", binding: { threadId: "native-thread" }, predecessors: [],
+      request: { messageId: "authored-request" },
+      changeover: { lastEngine: "codex", engines: { codex: { seen: {},
+        pending: { messageId: "authored-request", message: "Frozen native prompt", attempted: true } } } } }
   }));
   let current = true;
   const store = createCodexConversationRunStore({ storage, scope, segmentId: "segment-one",
@@ -101,7 +104,7 @@ test("native run mutation joins transcript writes and reads in one existing tran
   assert.equal(f.writes(), before + 1, "Nested native and transcript operations use one host writer call.");
   const saved = await f.storage.read(scope, transaction => transaction.readMetadata());
   assert.deepEqual(saved.runtime.binding.codexAppServerRun, result);
-  assert.deepEqual(saved.runtime.request, { messageId: "authored-request", message: "Frozen native prompt", attempted: true });
+  assert.deepEqual(savedRequest(saved.runtime), { messageId: "authored-request", message: "Frozen native prompt", attempted: true });
   assert.deepEqual(saved.product, { retained: true });
   result.retained.push(3);
   assert.deepEqual((await f.store.readAgentRun(scope, runId)).retained, [1, 2]);

@@ -182,6 +182,27 @@ test("an OpenCode binding restores across two integrations from its own retained
     "Integration B restores its own snapshot once A has used the OpenCode entry");
 });
 
+test("a renewed segment's briefing waits only while that segment is current, and again when a selection returns to it", async () => {
+  // An unstarted Codex handle: its renewal prepares no native conversation, so its successor delivers the briefing.
+  const f = await fixture(codexRecord({ lastEngine: "codex", engines: { codex: { seen: seenHistory } } }, { binding: { threadId: "" } }));
+  const entry = f.entry();
+  const change = async (operation, selection) => {
+    await f.replacement.replace(entry, context, { expectedSegmentId: entry.segmentId, ...operation }, selection, "canonical");
+    return (await f.metadata()).runtime;
+  };
+  const renewed = await change({ operationId: "renew-1", reason: "renewal", briefing: "The colour is blue." }, false);
+  const ready = { engineId: "codex", status: "ready", operationId: "renew-1", handover: "The colour is blue.",
+    previous: { engineId: "codex", conversationId: "" } };
+  assert.deepEqual(renewed.changeover.replacement, ready);
+
+  const elsewhere = await change({ operationId: "to-opencode", engine: "opencode", configuration: { ...configuration, integrationId: "a" } }, true);
+  assert.equal(elsewhere.changeover.replacement, undefined, "Another engine's segment has no briefing waiting for it");
+
+  const returned = await change({ operationId: "back-to-codex", engine: "codex", configuration }, true);
+  assert.equal(returned.segmentId, renewed.segmentId);
+  assert.deepEqual(returned.changeover.replacement, ready, "Returning to the renewed segment waits for its briefing again");
+});
+
 test("a conversation sends the same prompt before and after its upgrade, with nothing delivered again", async () => {
   const v3 = { version: 3, engine: "codex", segmentId: "segment-1", configuration, binding: { threadId: "t-1" }, predecessors: [],
     lastEngine: "codex", seen: seenHistory };

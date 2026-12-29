@@ -1,4 +1,4 @@
-import { conversationNativeIdentity } from "./runtimeStateUpgrade.js";
+import { conversationNativeIdentity, conversationRuntimeRequest, dropConversationRuntimeRequest } from "./runtimeStateUpgrade.js";
 import { createConversationTools } from "./tools.js";
 import { conversationAttachmentIds } from "./attachments.js";
 import { conversationHistoryVersions, conversationRequestText, keepsConversationRevisions } from "./continuity.js";
@@ -447,7 +447,7 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
         }
         // The versions saved before a summary, or before the segment began, still stand for the turns this read skips. A storage that keeps
         // revisions records a revision instead (recordApiHistory).
-        const seen = () => historyAfterTurnId ? { ...metadata.runtime.seen, ...conversationHistoryVersions(activeHistory) }
+        const seen = () => historyAfterTurnId ? { ...metadata.runtime.changeover?.engines.api?.seen, ...conversationHistoryVersions(activeHistory) }
           : conversationHistoryVersions(activeHistory);
         const priorFiles = await readAttachments(metadata.runtime.continuityAttachments || []);
         // The application's note for this turn goes before the request, to the model alone: the saved
@@ -524,12 +524,12 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
       }
       // A message whose acknowledgement came after its window, and which its engine then recorded in the conversation
       // (as Codex's late receipt does), was delivered: its request is no longer pending.
-      const { runtime: settling } = await storage.read(entry.id, transaction => transaction.readMetadata());
-      const delivered = settling.request?.attempted && settling.request.messageId !== initial.input.messageId &&
-        await reads.findSubmittedTurn(entry, settling.request.messageId) ? settling.request.messageId : null;
+      const settling = conversationRuntimeRequest((await storage.read(entry.id, transaction => transaction.readMetadata())).runtime);
+      const delivered = settling?.attempted && settling.messageId !== initial.input.messageId &&
+        await reads.findSubmittedTurn(entry, settling.messageId) ? settling.messageId : null;
       await storage.write(entry.id, async transaction => {
         const metadata = await transaction.readMetadata();
-        if (delivered && metadata.runtime.request?.messageId === delivered) delete metadata.runtime.request;
+        if (delivered && metadata.runtime.request?.messageId === delivered) dropConversationRuntimeRequest(metadata.runtime);
         const written = [];
         for (const request of active.requests.values()) {
           // A native turn the run's own cleanup interrupted, after the run failed, ends as the run did: Codex's report of

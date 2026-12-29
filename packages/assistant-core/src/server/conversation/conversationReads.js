@@ -2,7 +2,6 @@ import { changeoverPending } from "./changeoverRecord.js";
 import { codexAppServerTurnStateFromAgentRun } from "./codexTurn.js";
 import { keepsConversationRevisions, storedConversationHistory } from "./continuity.js";
 import { failure, stateErrorFields } from "./conversationRefusals.js";
-import { conversationNativeIdentity } from "./runtimeStateUpgrade.js";
 import { hasMessages, isCompletedEnvelopeTurn } from "./transcript.js";
 
 /** @typedef {import("./conversationEntries.js").ConversationEntry} ConversationEntry */
@@ -20,37 +19,6 @@ const offersPages = entry => typeof entry.conversation.transcript.readConversati
 // readable-check: allow method-probe - optional operation: a host's conversation transcript may offer the changeover's history reads
 const readsChanges = transcript => ["readChangesAfter", "readRecentMessages", "readMessage"].every(method => typeof transcript[method] === "function");
 
-/** The predecessor whose replacement still waits for its successor's first accepted message. */
-const pendingSuccessor = state => state.engine !== "api" && state.predecessors.findLast(segment => segment.successorId === state.segmentId &&
-  segment.segmentId !== state.segmentId && segment.replacement?.operation === "replace" && !segment.acceptedAt);
-
-/**
- * The changeover record a runtime-owned conversation's saved state stands for, as `changeoverState(entry).read()`
- * returns it, for the changeover record accessors to read. Without `copy` it shares the state's values.
- * @param {ConversationState} state
- * @param {(value: any) => any} [copy] Applied to each engine's history cursor and pending attempt.
- */
-function runtimeChangeoverRecord(state, copy = value => value) {
-  const engines = Object.fromEntries(retainedSegments(state).filter(segment => segment.engine !== "api").map(segment => {
-    const pending = segment.request;
-    return [segment.engine, { seen: copy(segment.seen),
-      ...(segment.seenThrough !== undefined ? { seenThrough: segment.seenThrough } : {}),
-      ...(typeof pending?.message === "string" || pending?.inspectionOnly ? { pending: copy({ ...pending,
-        ...(pending.inspectionOnly ? { attempted: true, displayMessage: pending.text, displayAttachments: pending.attachments } : {}) }) } : {}) }];
-  }));
-  const predecessor = pendingSuccessor(state);
-  const preparing = state.replacement?.request?.operation === "replace" ? state.replacement : null;
-  return { lastEngine: state.lastEngine, engines,
-    ...(preparing ? { replacement: { engineId: preparing.engine, status: "preparing",
-      operationId: preparing.request.operationId, handover: preparing.request.briefing || "",
-      bindingNames: ["binding"], previous: { engineId: state.engine, conversationId: conversationNativeIdentity(state) },
-      ...(preparing.preparedAt ? { preparedAt: preparing.preparedAt } : {}) } }
-      : predecessor ? { replacement: { engineId: state.engine, status: "ready",
-      operationId: predecessor.replacement.operationId, handover: predecessor.replacement.briefing || "",
-      previous: { engineId: predecessor.engine, conversationId: conversationNativeIdentity(predecessor) },
-      ...(predecessor.preparedAt ? { preparedAt: predecessor.preparedAt } : {}) } } : {}) };
-}
-
 /**
  * Whether the saved request's delivery is unconfirmed: an API request, or a native prompt attempted
  * and not yet confirmed.
@@ -61,7 +29,7 @@ function deliveryUnconfirmed(entry, state) {
   if (entry.engine === "api") return Boolean(state.request);
   // A host-bound conversation's state already carries the host's own pending attempt as its request.
   if (entry.conversation) return Boolean(state.request && (state.request.attempted || state.request.inspectionOnly));
-  return Boolean(changeoverPending(runtimeChangeoverRecord(state), state.engine)?.attempted);
+  return Boolean(changeoverPending(state.changeover, state.engine)?.attempted);
 }
 
 /**
@@ -301,4 +269,4 @@ function createConversationReads({ storage, transcript, streams, turnLeases, att
 
 /** @typedef {ReturnType<typeof createConversationReads>} ConversationReads */
 
-export { createConversationReads, deliveryUnconfirmed, pendingSuccessor, retainedSegments, runtimeChangeoverRecord, submittedMessage };
+export { createConversationReads, deliveryUnconfirmed, retainedSegments, submittedMessage };

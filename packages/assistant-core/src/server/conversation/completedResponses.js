@@ -15,14 +15,14 @@ import { serial } from "./conversationEvents.js";
  * The version of a published reply its engine has seen: the one saved for it, or, once a delivery's
  * cursor covers it and it has not changed since, the version it has now.
  * @param {object} transaction
- * @param {object} runtime
+ * @param {{ seen: Record<string, string>, seenThrough?: number }} binding The engine's changeover entry.
  * @param {string} assistantId
  * @param {string} current
  */
-async function seenReplyVersion(transaction, runtime, assistantId, current) {
-  if (Object.hasOwn(runtime.seen, assistantId)) return runtime.seen[assistantId];
-  if (runtime.seenThrough === undefined || !keepsConversationRevisions(transaction)) return undefined;
-  const { messages } = await storedConversationHistory(read => read(transaction)).readChangesAfter(runtime.seenThrough);
+async function seenReplyVersion(transaction, binding, assistantId, current) {
+  if (Object.hasOwn(binding.seen, assistantId)) return binding.seen[assistantId];
+  if (binding.seenThrough === undefined || !keepsConversationRevisions(transaction)) return undefined;
+  const { messages } = await storedConversationHistory(read => read(transaction)).readChangesAfter(binding.seenThrough);
   return messages.some(message => message.id === assistantId) ? undefined : current;
 }
 
@@ -97,7 +97,7 @@ function createCompletedResponses({ storage, transcript, events, catalog, isClos
       const turn = await transaction.readTurn(turnId);
       const authored = submittedMessage(turn || {});
       const saved = turn?.metadata?.runtime;
-      if (runtime?.version !== 3 || runtime.engine !== engine || runtime.segmentId !== segmentId ||
+      if (runtime?.version !== 4 || runtime.engine !== engine || runtime.segmentId !== segmentId ||
           runtime.replacement || runtime.request || !conversationNativeIdentity(runtime) || authored?.messageId !== messageId ||
           authored.origin !== "application" || saved?.completedEnvelope !== true || saved.engine !== engine ||
           saved.segmentId !== segmentId || saved.status !== "complete" || saved.supersededBy ||
@@ -167,9 +167,11 @@ function createCompletedResponses({ storage, transcript, events, catalog, isClos
             }
             const text = decoded.text.trim();
             const target = await transaction.readTurn(input.turnId);
+            const changeover = saved.runtime.changeover;
+            const binding = changeover.engines[engine];
             if (!text || input.turnId === turnId || !target || isCompletedEnvelopeTurn(target) ||
-                target.metadata?.runtime?.engine || !(target.user || target.system) || saved.runtime.lastEngine !== engine ||
-                !saved.runtime.seen || typeof saved.runtime.seen !== "object" || Array.isArray(saved.runtime.seen)) {
+                target.metadata?.runtime?.engine || !(target.user || target.system) || changeover.lastEngine !== engine ||
+                !binding?.seen || typeof binding.seen !== "object" || Array.isArray(binding.seen)) {
               throw failure("The completed reply has no current plain authored target.", "conversation_completed_reply_no_target", 409, { messageCode: "assistant.conversation.completedReplyNoTarget" });
             }
             const assistantId = conversationMessageIdentity(input.turnId, { role: "assistant" });
@@ -177,19 +179,19 @@ function createCompletedResponses({ storage, transcript, events, catalog, isClos
             if (published !== undefined) {
               const version = target.assistant && conversationMessageVersion(target.assistant, { includeData: true });
               if (published !== input.turnId || !target.assistant || target.assistant.text !== text ||
-                  await seenReplyVersion(transaction, saved.runtime, assistantId, version) !== version) {
+                  await seenReplyVersion(transaction, binding, assistantId, version) !== version) {
                 throw failure("The published reply target or text changed.", "conversation_published_reply_changed", 409, { messageCode: "assistant.conversation.publishedReplyChanged" });
               }
               signal.throwIfAborted();
               return target;
             }
-            if (target.assistant || Object.hasOwn(saved.runtime.seen, assistantId)) {
+            if (target.assistant || Object.hasOwn(binding.seen, assistantId)) {
               throw failure("This plain reply target already has unassociated content or consumption.", "conversation_reply_target_used", 409, { messageCode: "assistant.conversation.replyTargetUsed" });
             }
             // The runtime transcript uses this same reentrant wrapper: its
             // original upsert joins this draft rather than starting a second write.
             const plain = await transcript.upsertConversationAssistantMessage(entry.id, { turnId: input.turnId, text });
-            saved.runtime.seen[assistantId] = conversationMessageVersion(plain.assistant, { includeData: true });
+            binding.seen[assistantId] = conversationMessageVersion(plain.assistant, { includeData: true });
             await transaction.updateTurnMetadata(turnId, { runtime: { ...saved.turn.metadata.runtime, publishedReplyTurnId: input.turnId } });
             const metadata = await transaction.readMetadata();
             await transaction.writeMetadata({ ...metadata, runtime: saved.runtime });

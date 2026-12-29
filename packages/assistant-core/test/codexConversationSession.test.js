@@ -327,8 +327,12 @@ test("older uncertain Codex goal-message records remain inspection-only", async 
     const metadata = await transaction.readMetadata();
     const pending = { messageId: "old-goal", text: command.objective, origin: "user", attachments: [], goal: command,
       at: "2026-01-01T00:00:00.000Z", attempted: true, threadId: metadata.runtime.binding.threadId,
-      message: "Old frozen native prompt", seen: metadata.runtime.seen };
-    metadata.runtime.request = pending;
+      message: "Old frozen native prompt", seen: metadata.runtime.changeover.engines.codex.seen };
+    // The authored request, and its frozen prompt as Codex's pending attempt.
+    const { attempted, threadId, message, seen, ...authored } = pending;
+    metadata.runtime.request = authored;
+    metadata.runtime.changeover.engines.codex.pending = { messageId: pending.messageId, message, displayMessage: pending.text,
+      displayAttachments: [], attachmentIds: [], seen, attempted, threadId };
     metadata.runtime.binding.goalRequest = { messageId: pending.messageId, afterTurnId: "old-boundary", command };
     metadata.runtime.binding.goalReceipt = { messageId: pending.messageId, afterTurnId: "old-boundary" };
     await transaction.writeMetadata(metadata);
@@ -349,6 +353,7 @@ test("older uncertain Codex goal-message records remain inspection-only", async 
   await f.storage.write("conversation", async transaction => {
     const metadata = await transaction.readMetadata();
     delete metadata.runtime.request;
+    delete metadata.runtime.changeover.engines.codex.pending;
     await transaction.writeMetadata(metadata);
   });
   const bindingOnly = await snapshot();
