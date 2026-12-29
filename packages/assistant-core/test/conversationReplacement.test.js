@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createConversationRuntime, createMemoryConversationStorage } from "../src/server/conversation/index.js";
+import { createConversationRuntime, createConversationTranscript, createMemoryConversationStorage } from "../src/server/conversation/index.js";
 import { createAiConnectionResolver } from "../../connectors-catalog/src/server/ai.js";
 
 const configuration = { systemPrompt: "Application rule: always quote fees in euros.", integrationId: "assistant" };
@@ -151,6 +151,53 @@ test("invalid, stale and forbidden replacement requests do not alter the convers
   f.state.allowed = true;
   assert.equal((await f.conversation.read()).segmentId, operation.expectedSegmentId);
   assert.equal((await f.conversation.read()).replacement, null);
+});
+
+test("a host-bound conversation's renewal replaces its native conversation and binds the host's successor", async t => {
+  const transcript = createConversationTranscript({ storage: createMemoryConversationStorage() });
+  let threadId = "ses_before";
+  let delivery;
+  const released = [];
+  const owner = { turns: new Map(), processes: new Map(), monitors: new Map(),
+    readSessionState: async () => ({ ok: true, thread: { id: threadId } }),
+    async sendPreparedMessage() { throw new Error("A renewal sends no message."); },
+    inspectPreparedMessage: async prepared => prepared.project({ accepted: false, messages: [] }),
+    interruptPreparedTurn: async () => ({ ok: true }),
+    closeSession: async () => ({ ok: true }) };
+  const writeDelivery = async value => { delivery = structuredClone(value); };
+  // The host's bound OpenCode conversation: releasing its native binding gives it a fresh native thread.
+  const conversation = () => ({ sessionId: "main", namespace: "bound-main", engine: "opencode", runtime: { store: {} },
+    native: { owner, acquire: async context => ({ key: "bound-main", options: context || {} }), preparation: {
+      cleanup: () => ({ sessionId: "main", options: {}, application: {} }),
+      interruption: async () => ({}),
+      message: async input => ({ key: "bound-main", input, project: value => value }),
+      inspection: async input => ({ threadId: input.threadId, inputMessageId: `msg_${input.messageId}`,
+        project: () => ({ ok: true, admission: "not-admitted", messageId: input.messageId, threadId: input.threadId }) })
+    } },
+    admission() {}, prepareInput: async input => input,
+    read: async () => ({ threadId, configuration: { model: "native" }, turn: { active: false }, delivery }),
+    readStream: async () => ({ messages: [] }),
+    identity: { inspect: async conversationId => ({ bindingNames: ["opencode"], previous: { engineId: "opencode", conversationId } }) },
+    state: { read: async () => structuredClone(delivery), write: writeDelivery,
+      transaction: async callback => callback({ write: writeDelivery, async releaseBinding(replacement) {
+        released.push(replacement.previous.conversationId);
+        threadId = "ses_after";
+      } }) },
+    transcript: { history: async () => [], readConversationLog: () => transcript.readConversationLog("main"),
+      hasMessage: id => transcript.conversationMessageIdExists("main", id),
+      writeUserMessage: input => transcript.writeConversationUserMessage("main", input) } });
+  const runtime = createConversationRuntime({ authorize: () => true, host: { conversation } });
+  t.after(() => runtime.close());
+  const handle = await runtime.open({ id: "main", context: { actor: { id: "owner" } } });
+  const { segmentId } = await handle.read();
+  assert.equal(segmentId, "opencode:ses_before");
+  const receipt = await handle.replace({ operationId: "renew", expectedSegmentId: segmentId, reason: "renewal",
+    briefing: "Continue from the saved history." });
+  assert.deepEqual(receipt, { operationId: "renew", segmentId: "opencode:ses_after" });
+  assert.deepEqual(released, ["ses_before"], "the host released exactly its previous native conversation");
+  assert.equal(delivery.replacement.status, "ready");
+  assert.equal(delivery.replacement.handover, "Continue from the saved history.");
+  assert.equal((await handle.read()).segmentId, "opencode:ses_after");
 });
 
 test("carry-over explicitly marks omitted history and rejects an oversized briefing before replacement", async t => {
