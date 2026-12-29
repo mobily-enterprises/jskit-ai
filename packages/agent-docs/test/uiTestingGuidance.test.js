@@ -372,8 +372,10 @@ test("the single JSKIT skill is pattern-first and contains no generator or recei
   // richer guidance rather than squeezing it, since the guidance earlier budgets had cut or moved out came back: the
   // Material 3 rules' After the title, Actions, Navigation bar labels and Theme from one seed items, and Browser
   // verification's notes on rate limits, live updates and the trace's console line: 77.8 and 53.1 KiB then, with about
-  // 10% to spare). Guidance that outgrows a budget raises it; it is never cut or moved out to fit.
-  assert.ok(Buffer.byteLength(operationalSource) <= 86 * 1024);
+  // 10% to spare; 95 KiB since CRUD lists take one record-avatar slot for cards and table rows, and a browser-test
+  // setup change reruns one spec through the managed runner: 86.4 KiB then, with about 10% to spare). Guidance that
+  // outgrows a budget raises it; it is never cut or moved out to fit.
+  assert.ok(Buffer.byteLength(operationalSource) <= 95 * 1024);
   assert.ok(Buffer.byteLength([skill, uiReference, materialReference].join("\n")) <= 60 * 1024);
 });
 

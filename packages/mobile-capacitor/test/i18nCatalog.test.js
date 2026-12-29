@@ -11,8 +11,9 @@ test("mobile-capacitor English catalog matches its source", () => {
   const { problems } = evaluateI18nCatalogContract({
     repoRoot: REPO_ROOT,
     packageDir: path.join(REPO_ROOT, "packages", "mobile-capacitor"),
-    // The fetch-restore symbol shares the jskit.mobile prefix but is not a message key.
-    nonMessageLiterals: ["jskit.mobile.capacitor.restoreFetch"]
+    // The fetch-restore symbol and the app shortcuts' storage key share the jskit.mobile prefix but are not message
+    // keys.
+    nonMessageLiterals: ["jskit.mobile.capacitor.restoreFetch", "jskit.mobile.appShortcuts.paths"]
   });
   assert.deepEqual(problems, []);
 });

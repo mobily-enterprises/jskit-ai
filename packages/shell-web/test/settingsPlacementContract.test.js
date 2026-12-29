@@ -139,8 +139,9 @@ test("shell-web shell layout registers navigation at the app layout level", asyn
   assert.match(pullToRefreshSource, /window\.addEventListener\("touchmove", handlePullTouchMove/);
   assert.match(pullToRefreshSource, /refreshRuntime\.refresh\("pull-to-refresh"\)/);
   assert.match(pullSource, /data-testid="jskit-shell-pull-refresh"/);
-  assert.match(source, /target="shell-layout:primary-menu"[\s\S]*default/);
-  assert.doesNotMatch(source, /target="shell-layout:primary-bottom-nav"[\s\S]*default/);
+  // ShellOutlet takes no `default` prop, so no outlet in the layout passes one.
+  assert.match(source, /<ShellOutlet target="shell-layout:primary-menu" \/>/u);
+  assert.doesNotMatch(source, /<ShellOutlet\b[^>]*\sdefault\b/u);
   assert.match(source, /data-testid="jskit-shell-drawer"/);
   assert.match(source, /desktopDrawerClosedMode/);
   assert.match(source, /default: "rail"/);
@@ -632,8 +633,9 @@ test("shell-web pattern home page relies on adaptive navigation instead of dead 
 
   assert.doesNotMatch(source, /<style|--home-surface/u);
   assert.doesNotMatch(source, /generated-ui/u);
-  assert.match(source, /Service health/);
-  assert.match(source, /<v-skeleton-loader/u);
+  // Its first screen is the product's empty state with the way to Settings; it reads nothing itself
+  // (applicationShellPattern.test.js renders it).
+  assert.match(source, /will appear here once this app has data\./u);
   assert.doesNotMatch(source, /loading\.\.\.|v-progress-circular/u);
   assert.match(source, /:to="paths\.page\('\/settings'\)"/);
   assert.doesNotMatch(source, /Use bottom navigation|Replace this content|Main public surface/);
