@@ -31,7 +31,8 @@ owners. The helper does not establish those host conditions or invoke providers.
 It preserves transcript messages, configuration and native history identity,
 clears copied execution handles, interrupts running turn projections and pauses
 active goal projections. Pending requests remain available for inspection with a
-copy diagnostic; preparation does not replay them. Version 3 state is required,
+copy diagnostic; preparation does not replay them. Version 4 state is required
+(see [Offline upgrade to version 4](#offline-upgrade-to-version-4)),
 and unfinished replacements fail before writes. Upgrade the parent through its
 normal state upgrade process rather than using this helper as a migration.
 
@@ -2044,6 +2045,15 @@ and a bound conversation whose transcript does not offer the changeover's
 `readChangesAfter`, `readRecentMessages` and `readMessage`, keep the list of
 versions and read the whole history at each send, as before.
 
+A runtime-owned conversation (one whose records JSKIT stores itself) keeps these
+delivery records, the API engine's included, in its version 4 runtime state as
+`metadata.runtime.changeover`: the same record, in the same shape, that
+`createConversationChangeover()` reads and writes for a host (below), so the
+same record readers answer for both. Every write keeps the whole record, so a
+change to another engine's entry is kept too. A conversation saved by an earlier
+release, at version 2 or 3, opens only after its
+[offline upgrade](#offline-upgrade-to-version-4).
+
 The changeover's history reader over storage that keeps revisions (its
 transactions offer `readRevision()`, `readChangesAfter()` and
 `findMessageTurnId()`, as `createConversationStorage`'s do) is
@@ -2115,6 +2125,9 @@ any other value, an array included:
   `"ready"`) still waits for its briefing to be delivered.
 - `changeoverRetiredConversations(record)`: a copy of the list of native
   conversations that replacements retired.
+
+A runtime-owned conversation's `metadata.runtime.changeover` is such a record, so
+these readers take it as they take a host's.
 
 That owner additionally accepts `maximumHistoryBytes`, a positive UTF-8 byte
 limit on the quoted history JSON. This includes message metadata, escaped text,
@@ -2244,14 +2257,85 @@ since a conversation it can replace is already open. Complete that operation
 with the previous release before upgrading; the runtime does not guess a new boundary.
 Application checkpoints and file restoration remain separate application actions.
 
+#### Offline upgrade to version 4
+
+A runtime-owned conversation opens only when its saved runtime state
+(`metadata.runtime`) is version 4 and holds a `changeover` record. Any other
+saved runtime, a version 2 or 3 record from an earlier release included, is
+refused at open with `conversation_storage_version` (HTTP 409), whose message
+names the offline upgrade, `upgradeConversationRuntimeState`. Nothing saved is
+replayed or changed, and normal startup never rewrites the record. A host runs
+the upgrade offline, with its service stopped, over every stored runtime record
+before it opens a conversation.
+
 The pure `upgradeConversationRuntimeState({ metadata, conversationLog, retirement })`
-transform can accept an explicit Codex metadata retirement. The server-owned
-`retirement` object supplies string `operationId` and `successorSegmentId`, the exact
-`expectedSegmentId`, `expectedThreadId` and `expectedToolSchemaIdentity`, and trusted
-physical `workdir` and `configRoot` paths matching the saved binding. It retains the
+transform, exported from `@jskit-ai/assistant-core/server/conversation`, takes a
+conversation's metadata and its complete stored transcript (the list of its
+turns), and returns `{ metadata, changed, warnings }` without changing its input:
+
+- Metadata without `runtime` is returned unchanged, with `changed: false`.
+- A version 4 record is checked and returned unchanged, with `changed: false`.
+- A version 3 record is converted to version 4.
+- A version 2 record first takes its last-delivered engine from the transcript
+  (the engine of the last turn the application did not hide that holds a user
+  or system message), as the version 3 upgrade did, and is converted to version 4 in the same call.
+
+The conversion stores as `changeover` exactly the record earlier releases
+derived from the version 3 record at each read:
+
+- `lastEngine` is the version 3 record's last-delivered engine.
+- `engines[engine]` holds, for each engine, the `seen` and `seenThrough` of its
+  latest retained segment, the API engine's included. They are copied as saved,
+  never recomputed, so the first send after the upgrade sends the same prompt as
+  before it and delivers nothing again.
+- A native request already rendered or attempted keeps its delivery fields
+  (its frozen prompt, its native identity, its cursor) in its engine's
+  `engines[engine].pending`, and `request` keeps only the fields the application
+  authored. A version 2 request, saved without its rendered prompt, becomes a
+  receipt to inspect (`inspectionOnly`) and adds a warning to `warnings`; it is
+  never replayed. An unsent reservation stays on `request`.
+- `replacement` holds a `replace` still preparing (`status: "preparing"`; the
+  allocation in `metadata.runtime.replacement` stays), or a successor whose
+  briefing is not delivered yet (`status: "ready"`).
+- `retiredConversations` lists each accepted predecessor, in predecessor order,
+  as `{ engineId, conversationId, operationId, successorConversationId, acceptedAt }`.
+
+Everything else in the record stays where it was: the segment, engine,
+configuration and binding, the retained predecessors with their restore
+snapshots, the continuity handed over by a replacement, and the authored request.
+
+Each refusal has the code `conversation_runtime_upgrade_unavailable` and leaves
+the input unchanged:
+
+- `metadata` that is not an object, or a `conversationLog` that is not a list;
+  a transcript turn without a list of messages, or, for version 2, an accepted
+  turn whose engine is unknown.
+- A runtime version other than 2, 3 or 4.
+- An unfinished historical Undo (above).
+- A version 3 record that already holds a `changeover` record.
+- More than one unfinished replacement: a `replace` still preparing together with
+  a successor waiting for its briefing, or more than one successor waiting.
+- A version 4 record whose `changeover` is malformed: an `engines` value that is
+  not an object, a `replacement` whose `status` is not `preparing`, `ready` or
+  `accepted`, or a `retiredConversations` that is not a list.
+- A version 3 record with an invalid last-delivered engine.
+- An unsupported segment, a native segment without its saved binding, or an
+  OpenCode conversation that uses an older private database binding (its
+  database is not changed).
+- An unsupported pending request: a frozen prompt or native identity that does
+  not match its segment, a native request without its exact saved conversation
+  identity, an inspection-only request that conflicts with its identity or
+  prompt, or a version 2 request holding native delivery fields.
+- An unsupported unfinished replacement, or one whose request has no saved binding.
+
+The same transform can accept an explicit Codex metadata retirement. The
+server-owned `retirement` object supplies string `operationId` and
+`successorSegmentId`, the exact `expectedSegmentId`, `expectedThreadId` and
+`expectedToolSchemaIdentity`, and trusted physical `workdir` and `configRoot`
+paths matching the saved binding. It works on version 4 records: it retains the
 old predecessor and written history, and produces the same inert binding and
-seen/last-delivered reset as live fresh selection. Omission preserves the existing
-upgrade behavior; it never automatically retires an eligible-looking binding.
+seen/last-delivered reset as live fresh selection. Omission preserves the
+ordinary upgrade; it never automatically retires an eligible-looking binding.
 
 This is only a metadata transform. It does not stop native work, inspect goals,
 verify accounts or filesystem authorization, exclude concurrent writers, or publish
@@ -2261,11 +2345,6 @@ requests/replacements, mismatched identities, reused IDs and unsupported formats
 refuse without changing input. Verified BEFORE metadata and stable IDs produce
 the same output; applying the old tuple to AFTER refuses. Publication backups and
 retry remain the application's upgrade-owner responsibility, with no lazy repair.
-
-The unreleased common runtime now validates its versioned metadata. Earlier local
-development records with an older runtime version fail with an explicit export/restart
-message; normal startup does not rewrite them. Consumer migration of published
-application records requires that application's explicit upgrade process.
 
 ### Admission and recovery
 
@@ -2613,6 +2692,26 @@ The supplied memory and file adapters also provide `readMetadata()`,
 storage transactions. Runtime state occupies `metadata.runtime` at conversation
 and turn level. Custom adapters must commit that state with accepted messages in
 the same transaction. The file adapter remains one-writer storage.
+
+A conversation's `metadata.runtime` is version 4 (`version: 4`). Beside its
+registry (`segmentId`, `engine`, `configuration`, `binding`, the retained
+`predecessors` and the continuity a replacement handed over), it holds:
+
+- `request`: the current request, with only the fields the application authored.
+- `replacement`: a replacement's allocation, only while one is unfinished.
+- `changeover`: the conversation's changeover record, the shape a host's record
+  has: `lastEngine`, `engines` (each engine's `seen`, `seenThrough` and the
+  delivery attempt it has not confirmed, `pending`, the API engine's under
+  `api`), `replacement` (`status` `preparing`, `ready` or `accepted`) and
+  `retiredConversations`.
+
+A new conversation starts with
+`changeover: { lastEngine, engines: { [engine]: { seen: {} } } }`. When a
+replacement is accepted, its predecessor in `predecessors` keeps `acceptedAt` and
+`successorConversationId`, the record lists the retired native conversation in
+`changeover.retiredConversations`, and `changeover.replacement` stays, with
+`status: "accepted"`. Opening refuses any other version
+([offline upgrade](#offline-upgrade-to-version-4)).
 
 `createConversationStorage({ readRecord, writeRecord, deleteRecord, recordVersion })` is exported
 for custom single-writer record stores. Each record contains `{ turns: Map,
