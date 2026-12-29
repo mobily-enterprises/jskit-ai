@@ -125,9 +125,6 @@ test("a process group the local host started ends when its server is killed with
     assert.equal(groupAlive(pgid), false, "the detached process group outlived its killed server");
   } finally {
     server.kill("SIGKILL");
-    if (pgid) {
-      try { process.kill(-pgid, "SIGKILL"); }
-      catch (error) { if (error.code !== "ESRCH") throw error; }
-    }
+    if (pgid && groupAlive(pgid)) process.kill(-pgid, "SIGKILL");
   }
 });
