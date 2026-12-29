@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import { normalizeConversationConfiguration } from "./configuration.js";
-import { hasUnfinishedConversationRewind, createConversationRuntimeReplacement,
+import { createConversationRuntimeReplacement,
   releaseConversationRuntimeBinding, finishConversationRuntimeReplacement,
   conversationNativeIdentity } from "./runtimeStateUpgrade.js";
 import { createConversationChangeover, conversationContinuity, conversationHistoryVersions, keepsConversationRevisions } from "./continuity.js";
@@ -92,9 +92,6 @@ function createConversationReplacement({ storage, providers, events, entries, re
     if (request.configuration === undefined) delete request.configuration;
     else if (request.configuration) request.configuration = normalizeConversationConfiguration(request.configuration);
     let state = await entries.readState(entry);
-    if (hasUnfinishedConversationRewind(state)) {
-      throw failure("This conversation has an unfinished Undo operation from an earlier runtime. Inspect its saved native and local history offline before replacing it; no history was changed.", "conversation_rewind_inspection_before_replace", 409, { messageCode: "assistant.conversation.rewindInspectionBeforeReplace" });
-    }
     const completed = state.predecessors.find(item => item.replacement?.operationId === input.operationId);
     if (completed) {
       if (!isDeepStrictEqual(completed.replacement, request)) throw failure("This replacement operationId already belongs to another request.", "conversation_replacement_operation_conflict", 409, { messageCode: "assistant.conversation.replacementOperationConflict" });
