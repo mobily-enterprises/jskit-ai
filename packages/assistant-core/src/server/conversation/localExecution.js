@@ -5,6 +5,41 @@ import { mkdtemp, open, rm } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+
+const STOP_GRACE_MS = 3_000;
+const reaperPath = fileURLToPath(new URL("./localExecutionReaper.js", import.meta.url));
+// readable-check: allow no-process-state - per-process: the reaper that ends this server's process groups when it ends
+let reaper = null;
+// readable-check: allow no-process-state - per-process: the process groups of every local host in this process
+const heldGroups = new Set();
+
+/** Has the reaper end this group should this server end first; the reaper starts with the first group. */
+function holdGroup(pgid) {
+  if (!reaper) {
+    reaper = spawn(process.execPath, [reaperPath, String(STOP_GRACE_MS)],
+      { cwd: "/", env: {}, detached: true, stdio: ["pipe", "ignore", "ignore"] });
+    const child = reaper;
+    const forget = () => { if (reaper === child) reaper = null; };
+    child.once("error", forget);
+    child.once("exit", forget);
+    child.stdin.on("error", () => {});
+    child.unref();
+    child.stdin.unref();
+    for (const held of heldGroups) child.stdin.write(`+${held}\n`);
+  }
+  heldGroups.add(pgid);
+  reaper.stdin.write(`+${pgid}\n`);
+}
+
+/** Releases a group that is gone, so the reaper never signals a reused id; with none held, the reaper ends. */
+function releaseGroup(pgid) {
+  if (!heldGroups.delete(pgid) || !reaper) return;
+  reaper.stdin.write(`-${pgid}\n`);
+  if (heldGroups.size) return;
+  reaper.stdin.end();
+  reaper = null;
+}
 
 /**
  * The execution host that starts and stops native processes; the local one is the default.
@@ -48,7 +83,7 @@ export function createLocalConversationExecution() {
           throw new Error("The native process exited but its process group remains. This host cannot safely reclaim it; inspect the local process group before retrying cleanup.");
         }
         signalGroup(entry.child.pid, "SIGTERM");
-        const deadline = Date.now() + 3_000;
+        const deadline = Date.now() + STOP_GRACE_MS;
         while (groupExists(entry.child.pid) && Date.now() < deadline) await delay(25);
         if (groupExists(entry.child.pid) && entry.child.exitCode === null && entry.child.signalCode === null) {
           signalGroup(entry.child.pid, "SIGKILL");
@@ -60,6 +95,7 @@ export function createLocalConversationExecution() {
         throw new Error("The owned native process group has not exited. Cleanup must finish before replacing it.");
       }
       await entry.exited;
+      releaseGroup(entry.child.pid);
       executions.delete(id);
       return { scopeEmpty: true };
     })().finally(() => { entry.stopping = null; });
@@ -90,11 +126,16 @@ export function createLocalConversationExecution() {
           : ["ignore", logDescriptor ?? "ignore", logDescriptor ?? "ignore"] });
     } finally { if (logDescriptor !== undefined) closeSync(logDescriptor); }
     const id = randomUUID();
+    if (child.pid) holdGroup(child.pid);
     const started = new Promise((resolve, reject) => {
       child.once("spawn", resolve);
       child.once("error", reject);
     });
-    const exited = new Promise((resolve) => child.once("close", (code, signal) => resolve({ code, signal })));
+    const exited = new Promise((resolve) => child.once("close", (code, signal) => {
+      // A leader that exited may leave members behind; the group stays held until it is gone.
+      if (child.pid && !groupExists(child.pid)) releaseGroup(child.pid);
+      resolve({ code, signal });
+    }));
     const entry = { child, started, exited, stopping: null };
     executions.set(id, entry);
     try { await started; }
@@ -145,7 +186,8 @@ export function createLocalConversationExecution() {
       if (mode === "detached") {
         // A shared account service must not keep this Node event loop alive:
         // its durable runtime owner decides when to stop it through stop(id).
-        // It stays owned here, so close() still stops it with every other run.
+        // It stays owned here, so close() still stops it with every other run,
+        // and the reaper still ends its group should this server end first.
         executions.get(child.id).child.unref();
         return { ok: true, pid: child.pid, execution: { id: child.id } };
       }
