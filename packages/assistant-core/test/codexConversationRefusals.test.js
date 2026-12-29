@@ -116,6 +116,40 @@ test("a helper turn past its deadline whose Stop Codex does not confirm says Sto
   assert.equal(state.status, "inProgress", "a turn whose stop is unconfirmed is never reported as ended");
 });
 
+test("a scoped helper turn whose Codex account changes before it completes is refused for ownership and returns none of its output", async () => {
+  let account = `sha256:${"a".repeat(64)}`;
+  const projected = [];
+  const provider = {
+    currentRuntimeInfo: async () => ({ accountIdentitySignature: account }),
+    sendTurn: async () => ({ id: "helper-turn", status: "inProgress" })
+  };
+  const { commands, emit } = conversations(provider, {
+    execution: () => ({ executionProfile: { limits: { timeoutMs: 60_000 } },
+      prepareTurn: () => ({ executionProfile: {}, input: ["Summarise."], turnSettings: (cwd) => ({ cwd }) }),
+      projectResult(result) { projected.push(result); return { message: result.text, rawText: result.text }; } }),
+    isolation: { start: async () => ({ thread: { id: "helper-thread" } }), executionContext: async () => ({ cwd: "/srv/helper" }) }
+  });
+  assert.deepEqual(await commands.createCodexAppServerConversation("session", { ephemeral: true }),
+    { conversationId: "helper-thread", ok: true, status: "ready" });
+  const state = commands.codexAppServerConversation("session", "helper-thread");
+  assert.deepEqual(await commands.startCodexAppServerConversationTurn("session", { conversationId: "helper-thread", message: "Summarise.", ephemeral: true }),
+    { conversationId: "helper-thread", messageId: "", ok: true, runId: "helper-turn", status: "inProgress" });
+
+  account = `sha256:${"b".repeat(64)}`;
+  emit({ method: "item/completed", params: { threadId: "helper-thread", turnId: "helper-turn",
+    item: { id: "answer", type: "agentMessage", phase: "final_answer", text: "Berth 7 is clear." } } });
+  emit({ method: "turn/completed", params: { threadId: "helper-thread", turn: { id: "helper-turn", status: "completed" } } });
+
+  const accountChanged = "The selected Codex account changed before low-cost assistant work could run. Retry the task with the current account.";
+  assert.deepEqual(await commands.waitForCodexAppServerConversationTurn("session", { conversationId: "helper-thread", runId: "helper-turn" }, { assistantScope: {} }), {
+    ok: false, failed: accountChanged, code: "fixture_codex_helper_ownership_blocked", messageCode: "assistant.codex.helperAccountChangedBeforeRun" });
+  assert.deepEqual(projected, [], "the helper's output is never projected");
+  assert.equal(state.message, "", "the conversation holds none of the helper's output");
+  assert.equal(state.rawText, "");
+  assert.equal(state.status, "failed");
+  assert.equal(state.error, accountChanged);
+});
+
 test("deleting a detached conversation through a Codex that cannot delete threads is refused as unavailable", async () => {
   const { commands } = conversations({});
   assert.deepEqual(await commands.deleteDetachedCodexAppServerConversationThread("session", { conversationId: "thread" }), {
