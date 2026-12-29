@@ -4,6 +4,7 @@ import { conversationHistoryVersions, conversationNativeMessages, conversationRe
 import { ignorePromptRejection, ignorePromptSending } from "./nativeCommandCallbacks.js";
 import { deliveryFailure, failure } from "./conversationRefusals.js";
 import { submittedMessage } from "./conversationReads.js";
+import { conversationRuntimeContinuity, conversationRuntimeRequest } from "./runtimeStateUpgrade.js";
 
 /** @typedef {import("./conversationEntries.js").ConversationEntry} ConversationEntry */
 /** @typedef {import("./conversationTurns.js").ActiveTurn} ActiveTurn */
@@ -48,10 +49,11 @@ function createConversationTurnDelivery({ storage, streams, events, reads, deliv
    * @param {boolean} [replace] Whether `versions` are all the API has sent.
    */
   async function recordApiHistory(runtime, transaction, versions, replace = false) {
+    const api = conversationRuntimeContinuity(runtime);
     if (keepsConversationRevisions(transaction)) {
-      runtime.seen = {};
-      runtime.seenThrough = await transaction.readRevision();
-    } else runtime.seen = replace ? versions : Object.assign(runtime.seen, versions);
+      api.seen = {};
+      api.seenThrough = await transaction.readRevision();
+    } else api.seen = replace ? versions : Object.assign(api.seen, versions);
   }
 
   /**
@@ -141,8 +143,8 @@ function createConversationTurnDelivery({ storage, streams, events, reads, deliv
       }
       if (active.engine === "api") {
         await recordApiHistory(metadata.runtime, transaction,
-          { ...(seen || metadata.runtime.seen), ...conversationHistoryVersions([await transaction.readTurn(id)]) }, true);
-        metadata.runtime.lastEngine = active.engine;
+          { ...(seen || conversationRuntimeContinuity(metadata.runtime).seen), ...conversationHistoryVersions([await transaction.readTurn(id)]) }, true);
+        metadata.runtime.changeover.lastEngine = active.engine;
         delete metadata.runtime.request;
       }
       await transaction.writeMetadata(metadata);
@@ -266,7 +268,8 @@ function createConversationTurnDelivery({ storage, streams, events, reads, deliv
       if (!entry.conversation) await storage.write(entry.id, async transaction => {
         const metadata = await transaction.readMetadata();
         const pending = metadata.runtime.request;
-        if (pending && pending.messageId !== request.input.messageId && (pending.attempted || pending.inspectionOnly)) throw new Error("The pending conversation instruction changed.");
+        const attempt = conversationRuntimeRequest(metadata.runtime);
+        if (attempt && attempt.messageId !== request.input.messageId && (attempt.attempted || attempt.inspectionOnly)) throw new Error("The pending conversation instruction changed.");
         if (pending?.messageId === request.input.messageId && pending.attachmentManifest !== undefined &&
             pending.attachmentManifest !== attachmentManifest) {
           throw failure("Authorized attachment paths changed after this instruction was prepared. Restore the original files or send a new message.", "conversation_attachment_manifest_changed");
@@ -360,17 +363,18 @@ function createConversationTurnDelivery({ storage, streams, events, reads, deliv
           if (entry.conversation) return originalPromptSending({ threadId, displayAttachments, turnMetadata });
           await storage.write(entry.id, async transaction => {
             const metadata = await transaction.readMetadata();
-            const pending = metadata.runtime.request;
+            const pending = conversationRuntimeRequest(metadata.runtime);
             if (pending && pending.messageId !== request.input.messageId && (pending.attempted || pending.inspectionOnly)) throw new Error("The pending conversation instruction changed.");
-            metadata.runtime.request = { ...authoredRequestRecord(request),
+            // The authored request, and the frozen prompt as its engine's pending attempt.
+            metadata.runtime.request = { ...authoredRequestRecord(request), attachmentManifest,
+              ...(request.operation === "steer" ? { steering: true } : {}) };
+            conversationRuntimeContinuity(metadata.runtime).pending = { messageId: request.input.messageId,
               message: rendered.message, displayMessage: rendered.displayMessage,
               displayAttachments, attachmentIds: rendered.attachmentIds,
-              attachmentManifest,
               ...(rendered.contextText !== undefined ? { contextText: rendered.contextText, contextAttachments: rendered.contextAttachments } : {}),
               seen: pending?.seen || conversationHistoryVersions(await savedTurns()),
               ...(pending?.seen && pending.seenThrough !== undefined ? { seenThrough: pending.seenThrough } : {}),
-              attempted: true, threadId, turnMetadata,
-              ...(request.operation === "steer" ? { steering: true } : {}) };
+              attempted: true, threadId, turnMetadata };
             await transaction.writeMetadata(metadata);
           });
         },
@@ -379,7 +383,9 @@ function createConversationTurnDelivery({ storage, streams, events, reads, deliv
           await storage.write(entry.id, async transaction => {
             const metadata = await transaction.readMetadata();
             if (metadata.runtime.request?.messageId === request.input.messageId) {
-              metadata.runtime.request.attempted = false;
+              const attempt = conversationRuntimeContinuity(metadata.runtime).pending;
+              if (attempt?.messageId === request.input.messageId) attempt.attempted = false;
+              else metadata.runtime.request.attempted = false;
               await transaction.writeMetadata(metadata);
             }
           });

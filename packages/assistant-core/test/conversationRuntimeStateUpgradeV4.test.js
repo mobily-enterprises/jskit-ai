@@ -1,13 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { upgradeConversationRuntimeState } from "../src/server/conversation/runtimeStateUpgrade.js";
-import { createMemoryConversationStorage } from "../src/server/conversation/memoryStorage.js";
-import { createReentrantConversationStorage } from "../src/server/conversation/storage.js";
-import { createConversationDelivery } from "../src/server/conversation/conversationDelivery.js";
+import { conversationNativeIdentity, upgradeConversationRuntimeState } from "../src/server/conversation/runtimeStateUpgrade.js";
 
-// The offline upgrade to version 4 stores, as `runtime.changeover`, exactly what today's runtime projects from a
-// version 3 record (the delivery's changeover state, read through the runtime's own storage). Version 4 also keeps
-// the API segment's history and the retired native conversations there, which the version 3 projection leaves out.
+// The offline upgrade to version 4 stores, as `runtime.changeover`, exactly what the version 3 runtime projected
+// from a version 3 record (its delivery's changeover state, kept below as that release read it). Version 4 also
+// keeps the API segment's history and the retired native conversations there, which the version 3 projection leaves out.
 
 const at = "2026-10-02T00:00:00.000Z";
 const acceptedAt = "2026-10-03T00:00:00.000Z";
@@ -59,13 +56,32 @@ const api = { version: 3, segmentId: "segment-3", engine: "api", configuration, 
 
 const fixtures = { midDelivery, reservation, preparing, ready, accepted, opencode, api };
 
-/** Today's projection of a version 3 record: the delivery's changeover state over the runtime's own storage. */
-async function todaysChangeover(runtime) {
-  const storage = createReentrantConversationStorage(createMemoryConversationStorage());
-  await storage.write("chat", transaction => transaction.writeMetadata({ runtime: structuredClone(runtime) }));
-  const delivery = createConversationDelivery({ storage, transcript: null, events: {}, entries: {}, reads: {}, limits: {},
-    persistCommentary: false, completedEnvelope: false, maximumFinalReply: 1, maximumCompletedOutput: 1 });
-  return delivery.changeoverState({ id: "chat" }).read();
+/**
+ * The version 3 runtime's projection of a version 3 record, as its delivery's changeover state read it: each engine's
+ * latest retained segment, its pending prompt, and the replacement preparing or waiting for its briefing.
+ */
+async function todaysChangeover(state) {
+  const copy = value => structuredClone(value);
+  const retained = [...new Map([...state.predecessors, state].map(segment => [segment.segmentId, segment])).values()];
+  const engines = Object.fromEntries(retained.filter(segment => segment.engine !== "api").map(segment => {
+    const pending = segment.request;
+    return [segment.engine, { seen: copy(segment.seen),
+      ...(segment.seenThrough !== undefined ? { seenThrough: segment.seenThrough } : {}),
+      ...(typeof pending?.message === "string" || pending?.inspectionOnly ? { pending: copy({ ...pending,
+        ...(pending.inspectionOnly ? { attempted: true, displayMessage: pending.text, displayAttachments: pending.attachments } : {}) }) } : {}) }];
+  }));
+  const predecessor = state.engine !== "api" && state.predecessors.findLast(segment => segment.successorId === state.segmentId &&
+    segment.segmentId !== state.segmentId && segment.replacement?.operation === "replace" && !segment.acceptedAt);
+  const preparing = state.replacement?.request?.operation === "replace" ? state.replacement : null;
+  return { lastEngine: state.lastEngine, engines,
+    ...(preparing ? { replacement: { engineId: preparing.engine, status: "preparing",
+      operationId: preparing.request.operationId, handover: preparing.request.briefing || "",
+      bindingNames: ["binding"], previous: { engineId: state.engine, conversationId: conversationNativeIdentity(state) },
+      ...(preparing.preparedAt ? { preparedAt: preparing.preparedAt } : {}) } }
+      : predecessor ? { replacement: { engineId: state.engine, status: "ready",
+        operationId: predecessor.replacement.operationId, handover: predecessor.replacement.briefing || "",
+        previous: { engineId: predecessor.engine, conversationId: conversationNativeIdentity(predecessor) },
+        ...(predecessor.preparedAt ? { preparedAt: predecessor.preparedAt } : {}) } } : {}) };
 }
 
 const upgrade = (runtime, options = {}) => upgradeConversationRuntimeState({ metadata: { application: { retained: true }, runtime },
@@ -157,7 +173,7 @@ test("a version 2 inspection-only request becomes a pending receipt inspection i
   assert.deepEqual(result.metadata.runtime.request, request);
   assert.deepEqual(result.metadata.runtime.changeover, { lastEngine: "codex", engines: { codex: { seen: { "turn-1/user/": "v1" },
     pending: { ...request, inspectionOnly: true, threadId: "t-1", attempted: true, displayMessage: "Old", displayAttachments: request.attachments } } } });
-  const version3 = upgradeConversationRuntimeState({ metadata: { runtime: version2 }, conversationLog }).metadata.runtime;
+  const version3 = upgradeConversationRuntimeState({ metadata: { runtime: version2 }, conversationLog, targetVersion: 3 }).metadata.runtime;
   assert.deepEqual(result.metadata.runtime.changeover, await todaysChangeover(version3));
   assert.deepEqual(version2, before);
 });
@@ -171,10 +187,11 @@ test("a version 4 record is returned unchanged", () => {
   assert.deepEqual(metadata, before);
 });
 
-test("the default upgrade still produces version 3 and refuses version 4", () => {
+test("the default upgrade produces version 4, and a version 3 target still refuses version 4", () => {
   const metadata = { runtime: midDelivery };
-  assert.deepEqual(upgradeConversationRuntimeState({ metadata, conversationLog }), { metadata, changed: false, warnings: [] });
-  assert.throws(() => upgradeConversationRuntimeState({ metadata: upgrade(midDelivery).metadata, conversationLog }),
+  assert.deepEqual(upgradeConversationRuntimeState({ metadata, conversationLog }).metadata.runtime, upgrade(midDelivery).metadata.runtime);
+  assert.deepEqual(upgradeConversationRuntimeState({ metadata, conversationLog, targetVersion: 3 }), { metadata, changed: false, warnings: [] });
+  assert.throws(() => upgradeConversationRuntimeState({ metadata: upgrade(midDelivery).metadata, conversationLog, targetVersion: 3 }),
     { code: "conversation_runtime_upgrade_unavailable", message: /unsupported runtime version/ });
 });
 

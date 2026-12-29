@@ -4,6 +4,7 @@ import { codexAppServerTurnStateFromAgentRun } from "./codexTurn.js";
 import { conversationAttachmentIds } from "./attachments.js";
 import { failure, stopReason } from "./conversationRefusals.js";
 import { retainedSegments, submittedMessage } from "./conversationReads.js";
+import { conversationRuntimeRequest } from "./runtimeStateUpgrade.js";
 import { serial } from "./conversationEvents.js";
 import { NO_TURN_LEASE, noTurnToSteer } from "./conversationTurnLeases.js";
 import { conversationMessageAuthor } from "../../shared/conversation/patches.js";
@@ -237,7 +238,7 @@ function createConversationSending({ storage, events, entries, reads, turns, tur
     deliveryTiming("history-read");
     const nativeState = entry.engine !== "api" && (await entries.readState(entry));
     deliveryTiming("state-read");
-    const nativePending = nativeState?.request;
+    const nativePending = nativeState && (entry.conversation ? nativeState.request : conversationRuntimeRequest(nativeState));
     if (existing) {
       const previous = submittedMessage(existing);
       if (!entry.conversation && !sameRequest(previous, message)) {

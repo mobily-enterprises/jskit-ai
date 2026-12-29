@@ -11,6 +11,7 @@ import { conversationRequestText } from "../src/server/conversation/continuity.j
 import { createActionCatalogue } from "@jskit-ai/kernel/server/actions";
 import { sendCostAt, withoutSize } from "./fixtures/longConversation.js";
 import { testEnvironment } from "../../../tooling/test-support/testEnvironment.mjs";
+import { savedRequest, savedSeen } from "./fixtures/runtimeChangeover.js";
 import { createSchema } from "json-rest-schema";
 
 const configuration = { systemPrompt: "Keep these instructions fresh.", model: "test-model", effort: "high" };
@@ -184,7 +185,7 @@ test("native replacement saves preparation before close and retries the same ine
       async stop(id) {
         if (inspectClose && nativeIds.has(id)) {
           const saved = await readRuntime();
-          assert.ok(saved.replacement.preparedAt, "Preparing is durable before the predecessor is closed");
+          assert.ok(saved.changeover.replacement.preparedAt, "Preparing is durable before the predecessor is closed");
           events.push("close");
         }
         return local.stop(id);
@@ -217,9 +218,9 @@ test("native replacement saves preparation before close and retries the same ine
   const interrupted = await readRuntime();
   assert.equal(interrupted.segmentId, predecessor.segmentId);
   assert.equal(interrupted.binding.conversationId, predecessor.binding.conversationId);
-  assert.deepEqual(interrupted.seen, predecessor.seen);
+  assert.deepEqual(savedSeen(interrupted), savedSeen(predecessor));
   assert.equal(interrupted.predecessors.length, 0);
-  assert.ok(interrupted.replacement.preparedAt);
+  assert.ok(interrupted.changeover.replacement.preparedAt);
   const successor = interrupted.replacement;
   assert.notEqual(successor.binding.conversationId, predecessor.binding.conversationId);
   assert.equal(successor.binding.sent, false);
@@ -235,12 +236,12 @@ test("native replacement saves preparation before close and retries the same ine
   const ready = await readRuntime();
   assert.equal(ready.binding.conversationId, successor.binding.conversationId);
   assert.equal(ready.replacement, undefined);
-  assert.equal(ready.lastEngine, "");
-  assert.deepEqual(ready.seen, {});
+  assert.equal(ready.changeover.lastEngine, "");
+  assert.deepEqual(savedSeen(ready), {});
   assert.equal(ready.predecessors.length, 1);
-  assert.equal(ready.predecessors[0].preparedAt, successor.preparedAt);
+  assert.equal(ready.predecessors[0].preparedAt, interrupted.changeover.replacement.preparedAt);
   assert.equal(ready.predecessors[0].binding.conversationId, predecessor.binding.conversationId);
-  assert.deepEqual(ready.predecessors[0].seen, predecessor.seen);
+  assert.deepEqual(ready.predecessors[0].seen, savedSeen(predecessor));
   assert.equal(ready.predecessors[0].acceptedAt, undefined, "Preparation does not retire native history");
   assert.equal(nativeIds.size, 1);
   assert.equal((await f.trace()).filter(row => row.frame?.type === "user").length, 1);
@@ -614,11 +615,11 @@ test("native Send retries inspect the durable prompt receipt before duplicate ha
   await assert.rejects(f.conversation.send(request), /not acknowledged/);
   await f.conversation.wait();
   const saved = (await f.storage.read("conversation", transaction => transaction.readMetadata())).runtime;
-  assert.equal(saved.version, 3);
-  assert.equal(saved.request.message, request.text);
-  assert.equal(saved.request.displayMessage, request.text);
-  assert.equal(saved.request.attempted, true);
-  assert.equal(saved.request.threadId, saved.binding.conversationId);
+  assert.equal(saved.version, 4);
+  assert.equal(savedRequest(saved).message, request.text);
+  assert.equal(savedRequest(saved).displayMessage, request.text);
+  assert.equal(savedRequest(saved).attempted, true);
+  assert.equal(savedRequest(saved).threadId, saved.binding.conversationId);
   assert.equal(Object.hasOwn((await f.conversation.read()).pendingRequest, "message"), false);
   await f.first.close();
   const resumed = await f.runtime().open({ id: "conversation" });
@@ -641,7 +642,7 @@ test("reopening an undispatched Claude reservation does not invent an uncertain-
   const request = { messageId: "never-dispatched", text: "Keep this original request", origin: "application" };
   await assert.rejects(f.conversation.send(request), /Settings rejected/);
   await f.conversation.wait();
-  const readRequest = () => f.storage.read("conversation", async tx => (await tx.readMetadata()).runtime.request);
+  const readRequest = () => f.storage.read("conversation", async tx => savedRequest((await tx.readMetadata()).runtime));
   const saved = await readRequest();
   assert.equal(saved.attempted, false);
   assert.equal((await f.trace()).filter(row => row.frame?.type === "user").length, 0);
@@ -671,7 +672,7 @@ test("native changeover keeps the prepared prompt frozen across rejection, trans
   const request = { messageId: "frozen", text: "Continue" };
   await assert.rejects(f.conversation.send(request), /Settings rejected/);
   await f.conversation.wait();
-  const pending = (await f.storage.read("conversation", transaction => transaction.readMetadata())).runtime.request;
+  const pending = savedRequest((await f.storage.read("conversation", transaction => transaction.readMetadata())).runtime);
   assert.equal(pending.attempted, false);
   assert.match(pending.message, /Answer: Hello/);
   await f.storage.write("conversation", transaction => transaction.replaceAssistant(first.conversationLog[0].turnId,
@@ -689,22 +690,24 @@ test("an offline-upgraded native reservation is inspected without reconstructing
   const f = await fixture(t, { limits: lostAcknowledgement });
   await f.conversation.send(input);
   await f.conversation.wait();
-  const previous = (await f.storage.read("conversation", transaction => transaction.readMetadata())).runtime.seen;
+  const previous = savedSeen((await f.storage.read("conversation", transaction => transaction.readMetadata())).runtime);
   const request = { messageId: "old-receipt", text: "lost" };
   await assert.rejects(f.conversation.send(request), /not acknowledged/);
   await f.conversation.wait();
   await f.first.close();
   await f.storage.write("conversation", async transaction => {
     const metadata = await transaction.readMetadata();
-    const saved = metadata.runtime.request;
-    metadata.runtime.version = 2;
-    delete metadata.runtime.lastEngine;
+    const saved = savedRequest(metadata.runtime);
+    // A version 2 record kept its engine's history cursor on the segment and no changeover record.
+    const { changeover, ...segment } = metadata.runtime;
+    metadata.runtime = { ...segment, version: 2, seen: changeover.engines.claude.seen,
+      ...(changeover.engines.claude.seenThrough !== undefined ? { seenThrough: changeover.engines.claude.seenThrough } : {}) };
     metadata.runtime.request = Object.fromEntries(["messageId", "text", "origin", "attachments", "at", "error"]
       .map(name => [name, saved[name]]));
     const conversationLog = await Promise.all((await transaction.listTurnIds()).map(id => transaction.readTurn(id)));
     await transaction.writeMetadata(upgradeConversationRuntimeState({ metadata, conversationLog }).metadata);
   });
-  const before = (await f.storage.read("conversation", transaction => transaction.readMetadata())).runtime.request;
+  const before = savedRequest((await f.storage.read("conversation", transaction => transaction.readMetadata())).runtime);
   assert.equal(before.inspectionOnly, true);
   assert.equal(Object.hasOwn(before, "message"), false);
   assert.equal(Object.hasOwn(before, "seen"), false);
@@ -714,7 +717,7 @@ test("an offline-upgraded native reservation is inspected without reconstructing
   assert.equal((await f.trace()).filter(row => row.frame?.type === "user").length, 2);
   const saved = (await f.storage.read("conversation", transaction => transaction.readMetadata())).runtime;
   assert.equal(saved.request, undefined);
-  assert.deepEqual(saved.seen, previous, "An absent old snapshot cannot acknowledge additional history");
+  assert.deepEqual(savedSeen(saved), previous, "An absent old snapshot cannot acknowledge additional history");
   assert.equal((await resumed.read()).conversationLog[1].user.text, request.text);
 });
 
@@ -947,13 +950,13 @@ test("inspecting an older accepted Claude message leaves a different pending rec
   const saved = (await f.storage.read("conversation", transaction => transaction.readMetadata())).runtime;
   const expected = { status: "accepted", messageId: input.messageId, turnId: first.turnId, duplicate: true };
   assert.deepEqual(await f.conversation.inspectDelivery({ messageId: input.messageId }), expected);
-  assert.deepEqual((await f.storage.read("conversation", transaction => transaction.readMetadata())).runtime.request, saved.request);
+  assert.deepEqual(savedRequest((await f.storage.read("conversation", transaction => transaction.readMetadata())).runtime), savedRequest(saved));
   assert.equal((await f.conversation.read()).conversationLog.length, 1);
   const historyPath = path.join(f.directory, "claude", "projects", f.directory.replace(/[^a-zA-Z0-9]/gu, "-"), `${saved.binding.conversationId}.jsonl`);
   await rename(historyPath, `${historyPath}.unavailable`);
   try {
     assert.deepEqual(await f.conversation.inspectDelivery({ messageId: input.messageId }), expected);
-    assert.deepEqual((await f.storage.read("conversation", transaction => transaction.readMetadata())).runtime.request, saved.request);
+    assert.deepEqual(savedRequest((await f.storage.read("conversation", transaction => transaction.readMetadata())).runtime), savedRequest(saved));
     assert.equal((await f.conversation.read()).status, "unconfirmed");
   } finally { await rename(`${historyPath}.unavailable`, historyPath); }
   assert.equal((await f.conversation.inspectDelivery({ messageId: "later-lost" })).recovered, true);
@@ -2453,7 +2456,7 @@ test("completed Claude native-tool tracking refuses marked and mixed steering be
         message: "Completed Claude responses cannot share a native steering turn. Wait for the response or stop it.",
         messageCode: "assistant.conversation.completedClaudeNotSteerable" });
     const after = await f.storage.read("conversation", tx => tx.readMetadata());
-    assert.deepEqual(after.runtime.request, before.runtime.request);
+    assert.deepEqual(savedRequest(after.runtime), savedRequest(before.runtime));
     assert.equal((await f.trace()).filter(row => row.frame?.type === "user").length, 1);
     assert.equal((await f.trace()).filter(row => row.frame?.request?.subtype === "interrupt").length, 0);
     await f.conversation.cancel();
@@ -2466,7 +2469,7 @@ test("completed Claude native-tool tracking refuses marked and mixed steering be
       { statusCode: 409, code: "conversation_not_steerable",
         message: "Completed Claude responses cannot share a native steering turn. Wait for the response or stop it.",
         messageCode: "assistant.conversation.completedClaudeNotSteerable" });
-    assert.deepEqual((await f.storage.read("conversation", tx => tx.readMetadata())).runtime.request, ordinary.runtime.request);
+    assert.deepEqual(savedRequest((await f.storage.read("conversation", tx => tx.readMetadata())).runtime), savedRequest(ordinary.runtime));
     assert.equal((await f.trace()).filter(row => row.frame?.type === "user").length, 2);
     assert.equal(f.effects(), 0);
     await f.conversation.cancel();
@@ -2481,13 +2484,13 @@ test("completed Claude native-tool tracking refuses steering a retained marked u
     assert.equal((await f.conversation.wait()).status, "unconfirmed");
     assert.equal((await f.trace()).find(row => row.frame?.type === "user").frame.message.content, lostEvent);
     const before = await f.storage.read("conversation", tx => tx.readMetadata());
-    assert.equal(before.runtime.request.completedEnvelope, true);
-    assert.equal(before.runtime.request.attempted, true);
+    assert.equal(savedRequest(before.runtime).completedEnvelope, true);
+    assert.equal(savedRequest(before.runtime).attempted, true);
     await assert.rejects(f.conversation.send({ messageId: "retained-mixed-steer", text: "New instruction", steer: true }),
       { statusCode: 409, code: "conversation_not_steerable",
         message: "Completed Claude responses cannot share a native steering turn. Wait for the response or stop it.",
         messageCode: "assistant.conversation.completedClaudeNotSteerable" });
-    assert.deepEqual((await f.storage.read("conversation", tx => tx.readMetadata())).runtime.request, before.runtime.request);
+    assert.deepEqual(savedRequest((await f.storage.read("conversation", tx => tx.readMetadata())).runtime), savedRequest(before.runtime));
     assert.equal((await f.trace()).filter(row => row.frame?.type === "user").length, 1);
     assert.equal(f.effects(), 0);
   } finally { await f.close(); }
@@ -2657,8 +2660,8 @@ test("completed Claude wake exclusions retain all product fingerprints only afte
       }
     });
     const unseen = (await f.storage.read("conversation", tx => tx.readMetadata())).runtime;
-    assert.deepEqual(unseen.seen, {});
-    assert.equal(unseen.seenThrough, undefined);
+    assert.deepEqual(savedSeen(unseen), {});
+    assert.equal(unseen.changeover.engines.claude.seenThrough, undefined);
     const receipt = await f.conversation.wake({ messageId: "internal-batch", text: "Read a number" },
       { excludedMessageIds: ["batch-a", "batch-b"] });
     const state = await f.conversation.wait();
@@ -2673,7 +2676,7 @@ test("completed Claude wake exclusions retain all product fingerprints only afte
     assert.doesNotMatch(frame.message.content, /Product A|Product B/);
     const { runtime } = await f.storage.read("conversation", tx => tx.readMetadata());
     // The delivery's cursor covers both product messages as they are, so no later send delivers them.
-    const changedSince = await f.storage.read("conversation", tx => tx.readChangesAfter(runtime.seenThrough));
+    const changedSince = await f.storage.read("conversation", tx => tx.readChangesAfter(runtime.changeover.engines.claude.seenThrough));
     assert.deepEqual(changedSince.turns.filter(turn => ["000001", "000002"].includes(turn.turnId)), []);
     assert.equal(runtime.request, undefined);
     const internal = await f.storage.read("conversation", tx => tx.readTurn(receipt.turnId));
@@ -2693,27 +2696,27 @@ test("completed Claude retained wake exclusions cannot change on a same-ID retry
     await assert.rejects(f.conversation.wake({ messageId: "lost-exclusions", text: "lost" }, options), /not acknowledged/);
     options.excludedMessageIds.push("batch-b");
     const before = await f.storage.read("conversation", tx => tx.readMetadata());
-    assert.deepEqual(before.runtime.request.excludedMessageIds, ["batch-a"]);
-    assert.equal(before.runtime.request.attempted, true);
-    assert.deepEqual(before.runtime.seen, {});
+    assert.deepEqual(savedRequest(before.runtime).excludedMessageIds, ["batch-a"]);
+    assert.equal(savedRequest(before.runtime).attempted, true);
+    assert.deepEqual(savedSeen(before.runtime), {});
     const visible = await f.conversation.read();
     assert.equal(visible.status, "unconfirmed");
     assert.equal(visible.pendingRequest, null);
     assert.deepEqual(visible.conversationLog, []);
     await f.reopen();
     const retained = await f.storage.read("conversation", tx => tx.readMetadata());
-    assert.deepEqual(retained.runtime.request.excludedMessageIds, before.runtime.request.excludedMessageIds);
-    assert.deepEqual(retained.runtime.request.seen, before.runtime.request.seen);
-    assert.equal(retained.runtime.request.message, before.runtime.request.message);
+    assert.deepEqual(savedRequest(retained.runtime).excludedMessageIds, savedRequest(before.runtime).excludedMessageIds);
+    assert.deepEqual(savedRequest(retained.runtime).seen, savedRequest(before.runtime).seen);
+    assert.equal(savedRequest(retained.runtime).message, savedRequest(before.runtime).message);
     await assert.rejects(f.conversation.wake({ messageId: "lost-exclusions", text: "lost" }, options),
       error => error.code === "conversation_message_id_exclusions_conflict");
-    assert.deepEqual((await f.storage.read("conversation", tx => tx.readMetadata())).runtime.request, retained.runtime.request);
+    assert.deepEqual(savedRequest((await f.storage.read("conversation", tx => tx.readMetadata())).runtime), savedRequest(retained.runtime));
     assert.equal((await f.trace()).filter(row => row.frame?.type === "user").length, 1);
     await assert.rejects(f.conversation.wake({ messageId: "different-exclusions", text: "Read a number" }, { excludedMessageIds: ["batch-a"] }),
       { statusCode: 409, code: "conversation_delivery_uncertain",
         message: "Check delivery of the previous instruction before preparing another completed response.",
         messageCode: "assistant.conversation.previousInstructionUnchecked" });
-    assert.deepEqual((await f.storage.read("conversation", tx => tx.readMetadata())).runtime.request, retained.runtime.request);
+    assert.deepEqual(savedRequest((await f.storage.read("conversation", tx => tx.readMetadata())).runtime), savedRequest(retained.runtime));
     await f.storage.write("conversation", async tx => {
       const metadata = await tx.readMetadata();
       metadata.runtime.request = { messageId: "old-exclusions", origin: "application", text: "Read a number", attachments: [],
@@ -2723,7 +2726,7 @@ test("completed Claude retained wake exclusions cannot change on a same-ID retry
     const old = await f.storage.read("conversation", tx => tx.readMetadata());
     await assert.rejects(f.conversation.wake({ messageId: "old-exclusions", text: "Read a number" }, { excludedMessageIds: ["batch-a"] }),
       error => error.code === "conversation_message_id_exclusions_conflict");
-    assert.deepEqual((await f.storage.read("conversation", tx => tx.readMetadata())).runtime.request, old.runtime.request);
+    assert.deepEqual(savedRequest((await f.storage.read("conversation", tx => tx.readMetadata())).runtime), savedRequest(old.runtime));
     assert.equal(f.effects(), 0);
   } finally { await f.close(); }
 });
@@ -2845,7 +2848,7 @@ test("completed Claude prepared reply atomically publishes one plain final acros
     const { conversationMessageIdentity, conversationMessageVersion } = await import("../src/server/conversation/continuity.js");
     const identity = conversationMessageIdentity(plain.turnId, one.assistant);
     const after = await f.storage.read("conversation", tx => tx.readMetadata());
-    assert.deepEqual(after.runtime.seen, { ...before.runtime.seen,
+    assert.deepEqual(savedSeen(after.runtime), { ...savedSeen(before.runtime),
       [identity]: conversationMessageVersion(one.assistant, { includeData: true }) });
     const internal = await f.storage.read("conversation", tx => tx.readTurn(receipt.turnId));
     assert.deepEqual(internal.assistant, raw.assistant);
@@ -2855,7 +2858,7 @@ test("completed Claude prepared reply atomically publishes one plain final acros
     await assert.rejects(second.publishReply({ turnId: plain.turnId, text: "Untrusted text" }), TypeError);
     await f.reopen();
     assert.deepEqual(await (await f.prepare(receipt)).publishReply({ turnId: plain.turnId }), one);
-    assert.deepEqual((await f.storage.read("conversation", tx => tx.readMetadata())).runtime.seen, after.runtime.seen);
+    assert.deepEqual(savedSeen((await f.storage.read("conversation", tx => tx.readMetadata())).runtime), savedSeen(after.runtime));
     assert.deepEqual((await f.conversation.read()).conversationLog.map(turn => turn.assistant?.text), ["Verified plain reply."]);
     assert.equal((await f.trace()).filter(row => row.frame?.type === "user").length, 1);
     assert.equal((await f.trace()).filter(row => row.args?.includes("--print")).length, 1);
@@ -2874,7 +2877,7 @@ test("completed Claude prepared reply refuses foreign targets, existing finals a
     const receipt = await f.complete("target-check", [empty.user.messageId, populated.user.messageId, consumed.user.messageId, owned.user.messageId]);
     await f.storage.write("conversation", async tx => {
       const metadata = await tx.readMetadata();
-      metadata.runtime.seen[`${consumed.turnId}/assistant/`] = "Retained prior consumption";
+      savedSeen(metadata.runtime)[`${consumed.turnId}/assistant/`] = "Retained prior consumption";
       await tx.writeMetadata(metadata);
       await tx.updateTurnMetadata(owned.turnId, { runtime: { engine: "claude" } });
     });
@@ -2889,7 +2892,7 @@ test("completed Claude prepared reply refuses foreign targets, existing finals a
     }
     assert.equal((await f.storage.read("conversation", tx => tx.readTurn(populated.turnId))).assistant.text, "Unassociated final");
     assert.equal((await f.storage.read("conversation", tx => tx.readTurn(consumed.turnId))).assistant, null);
-    assert.deepEqual((await f.storage.read("conversation", tx => tx.readMetadata())).runtime.seen, before.runtime.seen);
+    assert.deepEqual(savedSeen((await f.storage.read("conversation", tx => tx.readMetadata())).runtime), savedSeen(before.runtime));
     assert.equal((await f.storage.read("conversation", tx => tx.readTurn(receipt.turnId))).metadata.runtime.publishedReplyTurnId, undefined);
     const published = await prepared.publishReply({ turnId: empty.turnId });
     await assert.rejects((await f.prepare(receipt)).publishReply({ turnId: consumed.turnId }), /target or text changed/);
@@ -2905,18 +2908,18 @@ test("completed Claude prepared reply refuses edited or cleared finals without r
     const receipt = await f.complete("edit-check", [plain.user.messageId]);
     const prepared = await f.prepare(receipt);
     const published = await prepared.publishReply({ turnId: plain.turnId });
-    const seen = (await f.storage.read("conversation", tx => tx.readMetadata())).runtime.seen;
+    const seen = savedSeen((await f.storage.read("conversation", tx => tx.readMetadata())).runtime);
     await f.transcript.upsertConversationAssistantMessage("conversation", { turnId: plain.turnId, text: "Actual user edit" });
     await assert.rejects(prepared.publishReply({ turnId: plain.turnId }), /target or text changed/);
     assert.equal((await f.storage.read("conversation", tx => tx.readTurn(plain.turnId))).assistant.text, "Actual user edit");
-    assert.deepEqual((await f.storage.read("conversation", tx => tx.readMetadata())).runtime.seen, seen);
+    assert.deepEqual(savedSeen((await f.storage.read("conversation", tx => tx.readMetadata())).runtime), seen);
     // The original replaceAssistant owner clears this saved final, preserving
     // the persisted consumed version instead of acknowledging an edit.
     await f.storage.write("conversation", tx => tx.replaceAssistant(plain.turnId, { text: "" }));
     await f.reopen();
     await assert.rejects((await f.prepare(receipt)).publishReply({ turnId: plain.turnId }), /target or text changed/);
     assert.equal((await f.storage.read("conversation", tx => tx.readTurn(plain.turnId))).assistant.text, "");
-    assert.deepEqual((await f.storage.read("conversation", tx => tx.readMetadata())).runtime.seen, seen);
+    assert.deepEqual(savedSeen((await f.storage.read("conversation", tx => tx.readMetadata())).runtime), seen);
     assert.notEqual(published.assistant.text, "");
     assert.equal(f.effects(), 0);
   } finally { await f.close(); }
@@ -2948,7 +2951,7 @@ test("completed Claude prepared reply rolls back final and cursor together when 
     await assert.rejects(prepared.publishReply({ turnId: plain.turnId }), /Actual reply receipt write failed/);
     assert.equal((await f.storage.read("conversation", tx => tx.readTurn(plain.turnId))).assistant, null);
     assert.deepEqual(await f.storage.read("conversation", tx => tx.readTurn(receipt.turnId)), raw);
-    assert.deepEqual((await f.storage.read("conversation", tx => tx.readMetadata())).runtime.seen, before.runtime.seen);
+    assert.deepEqual(savedSeen((await f.storage.read("conversation", tx => tx.readMetadata())).runtime), savedSeen(before.runtime));
     assert.equal(commits, 0, "The failed nested upsert never commits independently");
     failPublication = false;
     const published = await prepared.publishReply({ turnId: plain.turnId });

@@ -2,10 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   changeoverBriefingPending, changeoverCaughtUp, changeoverPending, changeoverPendingMessages, changeoverReplacement,
-  changeoverRetiredConversations, createConversationRuntime, createMemoryConversationStorage
+  changeoverRetiredConversations, createConversationRuntime, createMemoryConversationStorage, upgradeConversationRuntimeState
 } from "../src/server/conversation/index.js";
 import { createConversationEntries } from "../src/server/conversation/conversationEntries.js";
-import { runtimeChangeoverRecord } from "../src/server/conversation/conversationReads.js";
 import { createAiConnectionResolver } from "../../connectors-catalog/src/server/ai.js";
 
 // A host's own logical conversation: its original commands, read and stream.
@@ -122,11 +121,12 @@ const connections = createAiConnectionResolver({ authorize: actor => actor, conf
   assistant: { provider: "ai", accountMode: "shared", scopes: [], authentication: { method: "none" }, settings: { model: "opencode/mimo-v2.5-free" } }
 } } });
 
-test("opening refuses saved runtime state from before version 3, and an engine change outside replace()", async () => {
-  const saved = { version: 3, engine: "api", lastEngine: "api", segmentId: "segment-1", predecessors: [], seen: {},
-    configuration: { integrationId: "assistant" } };
-  const upgrade = "This conversation needs its offline runtime-state upgrade before it can be opened. Its saved requests were not replayed or changed.";
-  for (const [label, runtimeState] of [["version 2", { ...saved, version: 2 }], ["no lastEngine", { ...saved, lastEngine: undefined }],
+test("opening refuses saved runtime state from before version 4, and an engine change outside replace()", async () => {
+  const saved = { version: 4, engine: "api", segmentId: "segment-1", predecessors: [],
+    changeover: { lastEngine: "api", engines: { api: { seen: {} } } }, configuration: { integrationId: "assistant" } };
+  const upgrade = "This conversation needs its offline runtime-state upgrade (upgradeConversationRuntimeState) to version 4 before it can be opened. Its saved requests were not replayed or changed.";
+  for (const [label, runtimeState] of [["version 3", { ...saved, version: 3 }], ["no changeover", { ...saved, changeover: undefined }],
+    ["no lastEngine", { ...saved, changeover: { engines: saved.changeover.engines } }],
     ["blank segment", { ...saved, segmentId: "" }], ["no predecessors", { ...saved, predecessors: undefined }]]) {
     const storage = createMemoryConversationStorage();
     await storage.write("chat", transaction => transaction.writeMetadata({ runtime: runtimeState }));
@@ -230,16 +230,18 @@ test("a host-bound conversation's state exposes its host record as changeover, r
 
 test("a runtime-owned conversation's changeover projection gives the accessors the host record's shape", async () => {
   const storage = createMemoryConversationStorage();
-  const predecessor = { segmentId: "codex:t-0", engine: "codex", binding: { threadId: "t-0" }, seen: {}, successorId: "codex:t-1",
+  const predecessor = { segmentId: "codex:t-0", engine: "codex", configuration: {}, binding: { threadId: "t-0" }, seen: {}, successorId: "codex:t-1",
     replacement: { operation: "replace", operationId: "op-1", briefing: "Earlier conversation." } };
   const request = { messageId: "m-7", text: "Continue.", attachments: [], at: "2026-01-01T00:00:00.000Z", origin: "user",
     message: "Continue.", displayMessage: "Continue.", displayAttachments: [], attachmentIds: [], seen: {}, seenThrough: 41,
     attempted: true, threadId: "t-1" };
-  await storage.write("chat", transaction => transaction.writeMetadata({ runtime: { version: 3, engine: "codex", lastEngine: "codex",
+  // Stored as earlier releases kept it, then upgraded offline to version 4.
+  const { metadata } = upgradeConversationRuntimeState({ metadata: { runtime: { version: 3, engine: "codex", lastEngine: "codex",
     segmentId: "codex:t-1", configuration: {}, binding: { threadId: "t-1" }, seen: { "m-1": "v-1" }, seenThrough: 41,
-    predecessors: [predecessor], request } }));
+    predecessors: [predecessor], request } }, conversationLog: [] });
+  await storage.write("chat", transaction => transaction.writeMetadata(metadata));
   const state = await createConversationEntries({ storage }).readState({ id: "chat", conversation: null });
-  const answers = changeoverAnswers(runtimeChangeoverRecord(state));
+  const answers = changeoverAnswers(state.changeover);
   assert.deepEqual(answers.pending, { codex: { ...request }, claude: null });
   assert.deepEqual(answers.pendingMessages, [{ engineId: "codex", ...request }]);
   assert.deepEqual(answers.caughtUp, { codex: true, claude: false });

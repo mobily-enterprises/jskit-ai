@@ -1,5 +1,6 @@
 import { serial } from "./conversationEvents.js";
 import { conversationStop, stopReason } from "./conversationRefusals.js";
+import { dropConversationRuntimeRequest } from "./runtimeStateUpgrade.js";
 
 /** @typedef {import("./conversationEntries.js").ConversationEntry} ConversationEntry */
 
@@ -115,7 +116,7 @@ function createConversationStopping({ storage, entries, events, delivery, turnLe
       await storage.write(entry.id, async transaction => {
         const metadata = await transaction.readMetadata();
         if (metadata.runtime.request?.messageId !== messageId) return;
-        delete metadata.runtime.request;
+        dropConversationRuntimeRequest(metadata.runtime);
         await transaction.writeMetadata(metadata);
       });
     }).catch(() => {});

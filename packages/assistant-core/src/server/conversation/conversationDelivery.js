@@ -1,10 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
 import { notSentDeliveryReceipt } from "./providers/scoped.js";
 import { isCompletedEnvelopeTurn } from "./transcript.js";
-import { conversationNativeIdentity } from "./runtimeStateUpgrade.js";
+import { authoredConversationRequest, conversationNativeIdentity, conversationRuntimeContinuity, conversationRuntimeRequest } from "./runtimeStateUpgrade.js";
 import { createConversationChangeover, conversationNativeMessages, keepsConversationRevisions } from "./continuity.js";
 import { deliveryFailure, failure, stateErrorFields } from "./conversationRefusals.js";
-import { pendingSuccessor, runtimeChangeoverRecord, submittedMessage } from "./conversationReads.js";
+import { submittedMessage } from "./conversationReads.js";
 
 // An engine's receipt for an attempted message: accepted, proved never
 // admitted, or unknown. A proved non-admission settles the attempt; dropping it
@@ -50,7 +50,7 @@ function createConversationDelivery({ storage, transcript, events, entries, read
     return {
       async read() {
         const { runtime } = await readMetadata();
-        return runtimeChangeoverRecord(runtime, structuredClone);
+        return structuredClone(runtime.changeover);
       },
       write(value) {
         return write(async current => {
@@ -58,32 +58,33 @@ function createConversationDelivery({ storage, transcript, events, entries, read
           const runtime = metadata.runtime;
           if (runtime.segmentId !== entry.segmentId || runtime.engine !== entry.engine) throw new Error("The native conversation changed before its delivery was saved.");
           const binding = value.engines[entry.engine];
-          if (binding.seen !== undefined) {
-            runtime.seen = binding.seen;
-            if (binding.seenThrough === undefined) delete runtime.seenThrough;
-            else runtime.seenThrough = binding.seenThrough;
-          } else if (!runtime.request?.inspectionOnly) throw new Error("Native delivery has no saved history cursor.");
-          // A pre-preparation v2 reservation has no snapshot. Its confirmed
-          // receipt settles only that request; it cannot acknowledge extra history.
-          runtime.lastEngine = value.lastEngine;
+          const saved = runtime.changeover.engines[entry.engine];
+          const previous = saved?.pending;
+          if (binding.seen === undefined) {
+            if (!previous?.inspectionOnly) throw new Error("Native delivery has no saved history cursor.");
+            // A pre-preparation v2 reservation has no snapshot. Its confirmed receipt
+            // settles only that request; it cannot acknowledge extra history.
+            binding.seen = saved.seen;
+            if (saved.seenThrough === undefined) delete binding.seenThrough;
+            else binding.seenThrough = saved.seenThrough;
+          }
           if (binding.pending) {
             const authored = runtime.request?.messageId === binding.pending.messageId ? runtime.request
               : request?.input.messageId === binding.pending.messageId ? { ...request.input, at: request.at } : null;
             if (!authored) throw new Error("A native prompt has no matching authored request.");
-            // Inspection-only predecessors retain exactly their old authored
-            // record. Their absent prompt must never be manufactured on read.
-            runtime.request = authored.inspectionOnly ? authored : { ...authored, ...binding.pending };
-          } else if (runtime.request && (typeof runtime.request.message === "string" || runtime.request.inspectionOnly ||
-              runtime.request.messageId === request?.input.messageId)) {
+            runtime.request = authoredConversationRequest(authored);
+          } else if (runtime.request && (previous?.messageId === runtime.request.messageId || runtime.request.messageId === request?.input.messageId)) {
             delete runtime.request;
           }
-          const predecessor = pendingSuccessor(runtime);
-          if (predecessor && value.replacement?.status === "accepted") {
-            predecessor.acceptedAt = value.replacement.acceptedAt;
-            predecessor.successorConversationId = value.replacement.successorConversationId;
+          if (runtime.changeover.replacement?.status === "ready" && value.replacement?.status === "accepted") {
+            const predecessor = runtime.predecessors.findLast(segment => segment.successorId === runtime.segmentId &&
+              segment.segmentId !== runtime.segmentId && !segment.acceptedAt);
+            if (predecessor) Object.assign(predecessor, { acceptedAt: value.replacement.acceptedAt, successorConversationId: value.replacement.successorConversationId });
             delete runtime.continuity;
             delete runtime.continuityAttachments;
           }
+          // The whole record is kept, so a change to another engine's entry is kept too.
+          runtime.changeover = value;
           await current.writeMetadata(metadata);
         });
       }
@@ -144,8 +145,9 @@ function createConversationDelivery({ storage, transcript, events, entries, read
             return { admission: nativeAdmission(observation) };
           }
           const { runtime } = await storage.read(entry.id, transaction => transaction.readMetadata());
-          if (!threadId || threadId !== conversationNativeIdentity(runtime) || runtime.request?.messageId !== messageId) return null;
-          observation = await entry.provider.inspectAdmission({ ...runtime.request, context, configuration: runtime.configuration });
+          const saved = conversationRuntimeRequest(runtime);
+          if (!threadId || threadId !== conversationNativeIdentity(runtime) || saved?.messageId !== messageId) return null;
+          observation = await entry.provider.inspectAdmission({ ...saved, context, configuration: runtime.configuration });
           await events.access(context, entry.id, request?.operation || "inspectDelivery", entry);
           return { admission: nativeAdmission(observation) };
         }
@@ -200,16 +202,19 @@ function createConversationDelivery({ storage, transcript, events, entries, read
     }
     const metadata = { runtime: await entries.readState(entry) };
     if (metadata.runtime.replacement) throw failure("Finish the native replacement before recovering output.", "conversation_replacement_pending_before_recovery", 409, { messageCode: "assistant.conversation.replacementPendingBeforeRecovery" });
-    const savedRequests = [...metadata.runtime.predecessors, metadata.runtime].filter(segment => segment.request?.messageId === messageId);
+    // Each retained segment's request as its engine left it: the current one with its engine's pending attempt.
+    const current = conversationRuntimeRequest(metadata.runtime);
+    const savedRequests = [...metadata.runtime.predecessors, { engine: metadata.runtime.engine, request: current }]
+      .filter(segment => segment.request?.messageId === messageId);
     if (!existing && savedRequests.length && savedRequests.every(segment =>
       ["codex", "claude", "opencode"].includes(segment.engine) && segment.request.attempted === false && !segment.request.inspectionOnly &&
       isDeepStrictEqual(segment.request, savedRequests[0].request))) {
       await events.access(context, entry.id, "inspectDelivery", entry);
       return notSentDeliveryReceipt(messageId);
     }
-    const request = existing ? submittedMessage(existing) : metadata.runtime.request;
+    const request = existing ? submittedMessage(existing) : current;
     if (!request || request.messageId !== messageId || !entry.provider.inspectAdmission) return receipt || { status: "unknown", messageId };
-    const pending = metadata.runtime.request?.messageId === messageId ? metadata.runtime.request : null;
+    const pending = current?.messageId === messageId ? current : null;
     if (pending?.threadId && pending.threadId !== conversationNativeIdentity(metadata.runtime)) return receipt || { status: "unknown", messageId };
     const observation = suppliedObservation || await entry.provider.inspectAdmission({ ...request, nativeTurnId: existing?.metadata?.runtime?.nativeTurnId,
       context, configuration: metadata.runtime.configuration });
@@ -220,7 +225,9 @@ function createConversationDelivery({ storage, transcript, events, entries, read
       await storage.write(entry.id, async transaction => {
         const current = await transaction.readMetadata();
         if (current.runtime.request?.messageId !== messageId) return;
-        current.runtime.request.attempted = false;
+        const attempt = conversationRuntimeContinuity(current.runtime).pending;
+        if (attempt?.messageId === messageId) attempt.attempted = false;
+        else current.runtime.request.attempted = false;
         await transaction.writeMetadata(current);
       });
       return notSentDeliveryReceipt(messageId);

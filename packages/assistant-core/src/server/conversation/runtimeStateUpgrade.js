@@ -98,32 +98,91 @@ export function createConversationRuntimeReplacement({ request, engine, configur
     ...(destination ? { binding: destination.binding || null, submission: destination.request } : {}) };
 }
 
+// The native delivery fields a version 3 request carries beside its authored ones. Version 4 keeps them in its
+// engine's changeover entry (`changeover.engines[engine].pending`) and the authored ones on `request`.
+const nativeRequestFields = ["message", "displayMessage", "displayAttachments", "attachmentIds", "attempted", "threadId", "turnMetadata",
+  "inspectionOnly", "contextText", "contextAttachments", "seen", "seenThrough"];
+
+// A version 3 request's pending prompt, as the changeover reads it: a frozen prompt, or a receipt to inspect.
+function pendingPrompt(request) {
+  if (typeof request?.message !== "string" && !request?.inspectionOnly) return undefined;
+  return structuredClone({ ...request,
+    ...(request.inspectionOnly ? { attempted: true, displayMessage: request.text, displayAttachments: request.attachments } : {}) });
+}
+
+/** A request without its native delivery fields: the authored request version 4 keeps on `request`. */
+export function authoredConversationRequest(request) {
+  return Object.fromEntries(Object.entries(request).filter(([name]) => !nativeRequestFields.includes(name)));
+}
+
+/** The changeover entry of a version 4 runtime's current engine: its history cursor and its pending attempt. */
+export function conversationRuntimeContinuity(runtime) {
+  return runtime.changeover.engines[runtime.engine] ??= { seen: {} };
+}
+
+/**
+ * The current request of a version 4 runtime as its engine left it: the authored request with its engine's
+ * pending attempt of it, the one record a version 3 request was.
+ */
+export function conversationRuntimeRequest(runtime) {
+  const pending = runtime.changeover?.engines[runtime.engine]?.pending;
+  return runtime.request && pending?.messageId === runtime.request.messageId ? { ...runtime.request, ...pending } : runtime.request;
+}
+
+/** Drops the current request of a version 4 runtime, with its engine's pending attempt of it. */
+export function dropConversationRuntimeRequest(runtime) {
+  const binding = runtime.changeover.engines[runtime.engine];
+  if (binding?.pending && binding.pending.messageId === runtime.request?.messageId) delete binding.pending;
+  delete runtime.request;
+}
+
+/**
+ * The current segment as a retained predecessor keeps it: its registry, and as its restore snapshot the history
+ * cursor of its engine's changeover entry and its request as its engine left it.
+ */
+export function retainedConversationRuntimeSegment(state) {
+  const continuity = state.changeover.engines[state.engine] || { seen: {} };
+  return { segmentId: state.segmentId, engine: state.engine, configuration: state.configuration, binding: state.binding,
+    seen: continuity.seen, ...cursorOf(continuity), request: conversationRuntimeRequest(state) };
+}
+
 export function releaseConversationRuntimeBinding(state, pending, request, engine) {
-  state.predecessors.push({ segmentId: state.segmentId, engine: state.engine,
-    configuration: state.configuration, binding: state.binding, seen: state.seen, ...cursorOf(state),
-    continuity: state.continuity, continuityAttachments: state.continuityAttachments, request: state.request,
+  const preparing = state.changeover.replacement?.status === "preparing" ? state.changeover.replacement : null;
+  const { request: retained, ...segment } = retainedConversationRuntimeSegment(state);
+  state.predecessors.push({ ...segment, continuity: state.continuity, continuityAttachments: state.continuityAttachments, request: retained,
     successorId: pending.segmentId, replacement: request,
-    ...(pending.preparedAt ? { preparedAt: pending.preparedAt } : {}) });
-  delete state.seenThrough;
+    ...(preparing?.preparedAt ? { preparedAt: preparing.preparedAt } : {}) });
   delete state.historyAfterTurnId;
   Object.assign(state, { engine, configuration: pending.configuration, binding: pending.binding,
-    segmentId: pending.segmentId, continuity: pending.continuity, continuityAttachments: pending.continuityAttachments, seen: pending.seen,
-    ...cursorOf(pending), ...historyStartOf(pending) });
-  if (pending.submission) state.request = pending.submission;
+    segmentId: pending.segmentId, continuity: pending.continuity, continuityAttachments: pending.continuityAttachments,
+    ...historyStartOf(pending) });
+  // The successor's engine entry is restored from the snapshot the replacement saved, with its pending attempt.
+  const prompt = engine === "api" ? undefined : pendingPrompt(pending.submission);
+  state.changeover.engines[engine] = { seen: pending.seen, ...cursorOf(pending), ...(prompt ? { pending: prompt } : {}) };
+  if (pending.submission) state.request = prompt ? authoredConversationRequest(pending.submission) : pending.submission;
   else delete state.request;
 }
 
 export function finishConversationRuntimeReplacement(state, { engine, selection, retireNative, pending, value }) {
   if (value) {
-    if (engine !== "api") {
-      state.seen = value.engines[engine].seen;
-      delete state.seenThrough;
-      Object.assign(state, cursorOf(value.engines[engine]));
+    // An API successor keeps the history its replacement started from, and briefs nothing natively.
+    if (engine === "api") {
+      const { replacement: _briefed, ...record } = value;
+      state.changeover = { ...record, engines: { ...value.engines, api: state.changeover.engines.api } };
+    } else state.changeover = value;
+  } else {
+    if (engine !== "api" && (!selection || retireNative === true || engine === "opencode" && !pending.binding.sessionId)) {
+      state.changeover.lastEngine = "";
     }
-    state.lastEngine = value.lastEngine;
-  } else if (engine !== "api" &&
-      (!selection || retireNative === true || engine === "opencode" && !pending.binding.sessionId)) {
-    state.lastEngine = "";
+    // A native segment that succeeds a replacement no native conversation prepared, or that a selection returns to,
+    // still delivers that replacement's briefing first; another one has no replacement waiting for it.
+    const predecessor = engine !== "api" && state.predecessors.findLast(segment => segment.successorId === state.segmentId &&
+      segment.segmentId !== state.segmentId && segment.replacement?.operation === "replace" && !segment.acceptedAt);
+    if (predecessor) {
+      state.changeover.replacement = { engineId: engine, status: "ready", operationId: predecessor.replacement.operationId,
+        handover: predecessor.replacement.briefing || "", previous: { engineId: predecessor.engine, conversationId: conversationNativeIdentity(predecessor) },
+        ...(predecessor.preparedAt ? { preparedAt: predecessor.preparedAt } : {}) };
+    } else if (state.changeover.replacement?.status === "ready") delete state.changeover.replacement;
   }
   delete state.replacement;
 }
@@ -196,17 +255,7 @@ function validateConversationRuntimeState(runtime, warnings) {
   }
 }
 
-// The native delivery fields a version 3 request carries beside its authored ones.
-const nativeRequestFields = ["message", "displayMessage", "displayAttachments", "attachmentIds", "attempted", "threadId", "turnMetadata",
-  "inspectionOnly", "contextText", "contextAttachments", "seen", "seenThrough"];
 const changeoverStatuses = new Set(["preparing", "ready", "accepted"]);
-
-// A version 3 request's pending prompt, as the changeover reads it: a frozen prompt, or a receipt to inspect.
-function pendingPrompt(request) {
-  if (typeof request?.message !== "string" && !request?.inspectionOnly) return undefined;
-  return structuredClone({ ...request,
-    ...(request.inspectionOnly ? { attempted: true, displayMessage: request.text, displayAttachments: request.attachments } : {}) });
-}
 
 /** Version 3 to 4: stores the changeover projection version 3 records left to every read, and keeps the registry. */
 function convertToVersion4(runtime) {
@@ -237,7 +286,7 @@ function convertToVersion4(runtime) {
         ...(predecessor.preparedAt ? { preparedAt: predecessor.preparedAt } : {}) } } : {}),
     ...(retiredConversations.length ? { retiredConversations } : {}) };
   if (engines[runtime.engine]?.pending) {
-    for (const name of nativeRequestFields) delete runtime.request[name];
+    runtime.request = authoredConversationRequest(runtime.request);
   }
   delete runtime.seen;
   delete runtime.seenThrough;
@@ -258,7 +307,7 @@ function validateVersion4(runtime) {
 
 /** Pure offline transform. The application owns enumeration, backups and publication.
  * `targetVersion` 4 also converts version 2 and 3 records to version 4 and returns version 4 records unchanged. */
-export function upgradeConversationRuntimeState({ metadata, conversationLog, retirement, targetVersion = 3 }) {
+export function upgradeConversationRuntimeState({ metadata, conversationLog, retirement, targetVersion = 4 }) {
   if (!object(metadata) || !Array.isArray(conversationLog)) {
     invalid("Conversation runtime upgrade requires metadata and the complete stored transcript.");
   }
