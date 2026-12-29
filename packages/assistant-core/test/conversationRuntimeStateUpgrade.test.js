@@ -20,14 +20,16 @@ const record = (engine = "claude", extra = {}) => ({
   conversationLog: [{ turnId: "old", metadata: { runtime: { engine: "codex", segmentId: "codex-segment", status: "interrupted" } },
     messages: [{ role: "user", text: "Accepted before model selection", messageId: "old-message" }] }]
 });
+// The same record as a version 4 runtime stores it, through the offline upgrade every runtime record runs before opening.
+const upgraded = value => ({ ...value, metadata: upgradeConversationRuntimeState(value).metadata });
 
 test("a stopped development copy preserves native identity, history and uncertain input without retaining active execution", async () => {
   const at = "2026-10-15T00:00:00.000Z";
   for (const engine of ["api", "codex", "claude", "opencode"]) {
-    const value = record(engine, { version: 3, lastEngine: engine,
+    const value = upgraded(record(engine, { version: 3, lastEngine: engine,
       ...(engine === "api" ? {} : { request: { ...request, inspectionOnly: true,
         threadId: engine === "codex" ? "saved-thread" : engine === "claude" ? "saved-conversation" : "saved-session" } }),
-      nativeTurn: { active: true, state: "active", phase: "working", goalStatus: "active" } });
+      nativeTurn: { active: true, state: "active", phase: "working", goalStatus: "active" } }));
     if (value.metadata.runtime.binding) Object.assign(value.metadata.runtime.binding = { ...value.metadata.runtime.binding }, {
       executionId: "parent-process", processDirectory: "/parent/process" });
     if (engine === "codex") value.metadata.runtime.binding.codexAppServerRun = {
@@ -47,6 +49,7 @@ test("a stopped development copy preserves native identity, history and uncertai
     }));
     const saved = copied.metadata.runtime;
     assert.deepEqual(value, before, "The parent input is never mutated");
+    assert.equal(saved.version, 4);
     assert.equal(saved.segmentId, before.metadata.runtime.segmentId);
     assert.deepEqual(saved.configuration, configuration);
     assert.equal(saved.nativeTurn.active, false);
@@ -57,7 +60,7 @@ test("a stopped development copy preserves native identity, history and uncertai
       assert.equal(saved.binding.executionId, "");
       assert.equal(saved.binding.processDirectory, "");
       assert.equal(saved.request.text, request.text);
-      assert.equal(saved.request.inspectionOnly, true);
+      assert.equal(saved.changeover.engines[engine].pending.inspectionOnly, true);
       assert.deepEqual(saved.request.attachments, request.attachments);
       assert.match(saved.request.error, /not replayed/);
     }
@@ -75,9 +78,11 @@ test("a stopped development copy preserves native identity, history and uncertai
 });
 
 test("development copy rejects incomplete changeover and older runtime before writing", async () => {
-  for (const metadata of [record().metadata, record("claude", {
+  const replacing = record("claude", {
     version: 3, lastEngine: "claude", replacement: { ...segment("claude"), request: { operationId: "pending" } }
-  }).metadata]) {
+  });
+  for (const metadata of [record().metadata, record("claude", { version: 3, lastEngine: "claude" }).metadata,
+    replacing.metadata, upgraded(replacing).metadata]) {
     let wrote = false;
     await assert.rejects(prepareConversationRuntimeCopy({
       readMetadata: async () => metadata, listTurnIds: async () => [],
@@ -92,11 +97,11 @@ test("offline conversion preserves exact native bindings and authored requests w
   const before = structuredClone(value);
   const result = upgradeConversationRuntimeState(value);
   assert.equal(result.changed, true);
-  assert.equal(result.metadata.runtime.version, 3);
-  assert.equal(result.metadata.runtime.lastEngine, "codex", "Selection alone is not delivery");
+  assert.equal(result.metadata.runtime.version, 4);
+  assert.equal(result.metadata.runtime.changeover.lastEngine, "codex", "Selection alone is not delivery");
   assert.deepEqual(result.metadata.application, before.metadata.application);
   assert.deepEqual(result.metadata.runtime.binding, before.metadata.runtime.binding);
-  assert.deepEqual(result.metadata.runtime.seen, before.metadata.runtime.seen);
+  assert.deepEqual(result.metadata.runtime.changeover.engines.claude.seen, before.metadata.runtime.seen);
   assert.deepEqual(result.metadata.runtime.predecessors[0], { ...before.metadata.runtime.predecessors[0],
     request: { ...request, inspectionOnly: true, threadId: "saved-thread" } });
   assert.equal(Object.hasOwn(result.metadata.runtime.predecessors[0].request, "message"), false);
@@ -170,7 +175,11 @@ test("unfinished historical Undo journals block offline conversion while complet
   })] });
   completed.conversationLog[0].metadata.runtime.supersededBy = "api-segment";
   const before = structuredClone(completed);
-  assert.deepEqual(upgradeConversationRuntimeState(completed), { metadata: completed.metadata, changed: false, warnings: [] });
+  const result = upgradeConversationRuntimeState(completed);
+  assert.equal(result.metadata.runtime.version, 4);
+  assert.deepEqual(result.metadata.runtime.predecessors, before.metadata.runtime.predecessors);
+  assert.equal(Object.hasOwn(result.metadata.runtime, "replacement"), false);
+  assert.deepEqual(result.warnings, []);
   assert.deepEqual(completed, before);
 });
 
@@ -189,7 +198,7 @@ test("API reservations keep their admission contract and unattributed history is
   const value = record("api", { request: structuredClone(request) });
   value.conversationLog[0].metadata = { application: "legacy" };
   const result = upgradeConversationRuntimeState(value);
-  assert.equal(result.metadata.runtime.lastEngine, "");
+  assert.equal(result.metadata.runtime.changeover.lastEngine, "");
   assert.deepEqual(result.metadata.runtime.request, request);
   assert.deepEqual(result.warnings, []);
 });
@@ -197,12 +206,16 @@ test("API reservations keep their admission contract and unattributed history is
 test("current journals distinguish an unsent reservation from a frozen attempted native prompt", () => {
   const reserved = record("codex", { version: 3, lastEngine: "codex", binding: { ...bindings.codex, threadId: "" },
     request: { ...request, attempted: false } });
-  assert.equal(upgradeConversationRuntimeState(reserved).changed, false);
+  const unsent = upgradeConversationRuntimeState(reserved).metadata.runtime;
+  assert.deepEqual(unsent.request, reserved.metadata.runtime.request, "An unsent reservation stays on its authored request");
+  assert.equal(Object.hasOwn(unsent.changeover.engines.codex, "pending"), false);
   const frozen = record("codex", { version: 3, lastEngine: "codex", request: { ...request, attempted: true,
     threadId: "saved-thread", message: "The exact rendered native prompt", displayMessage: request.text,
     displayAttachments: request.attachments, attachmentIds: ["file"], contextText: "The exact private history",
     contextAttachments: [{ attachmentId: "earlier-file" }], attachmentManifest: "\n\nAttached files:\n@file \"name\": \"/authorized/file\"" } });
-  assert.equal(upgradeConversationRuntimeState(frozen).changed, false);
+  const attempted = upgradeConversationRuntimeState(frozen).metadata.runtime;
+  assert.deepEqual(attempted.changeover.engines.codex.pending, frozen.metadata.runtime.request, "The frozen prompt is kept exactly");
+  assert.equal(Object.hasOwn(attempted.request, "message"), false);
   for (const patch of [{ attempted: undefined }, { message: undefined }, { threadId: "another-thread" },
     { inspectionOnly: false }, { contextAttachments: undefined }, { attachmentManifest: null }]) {
     assert.throws(() => upgradeConversationRuntimeState({ ...frozen,
@@ -211,13 +224,14 @@ test("current journals distinguish an unsent reservation from a frozen attempted
   }
 });
 
-function codexRetirementRecord() {
+function codexRetirementRecord({ version = 4 } = {}) {
   const value = record("codex", { version: 3, lastEngine: "codex",
     continuity: "Retained discussion", continuityAttachments: [{ attachmentId: "earlier" }],
     binding: { ...bindings.codex, accountIdentity: "retained-account", toolSchemaIdentity: "a".repeat(64),
       run: { turnId: "retained-native-turn", status: "running" }, goal: { status: "active", objective: "Retained native goal" } },
     predecessors: [segment("claude", { segmentId: "earlier-segment" })] });
   value.metadata.application.effects = [{ toolCallId: "already-invoked", status: "unknown" }];
+  if (version === 4) Object.assign(value, upgraded(value));
   return { ...value, retirement: { operationId: "retire-old-manifest", successorSegmentId: "inert-successor",
     expectedSegmentId: value.metadata.runtime.segmentId, expectedThreadId: value.metadata.runtime.binding.threadId,
     expectedToolSchemaIdentity: value.metadata.runtime.binding.toolSchemaIdentity,
@@ -236,12 +250,13 @@ test("explicit Codex retirement only transforms metadata and preserves the exact
   const result = upgradeConversationRuntimeState(value);
   const old = before.metadata.runtime;
   const current = result.metadata.runtime;
+  assert.equal(old.version, 4);
   assert.equal(result.changed, true);
   assert.deepEqual(result.warnings, []);
   assert.deepEqual(result.metadata.application, before.metadata.application);
   assert.deepEqual(current.predecessors[0], old.predecessors[0]);
   assert.deepEqual(current.predecessors[1], { segmentId: old.segmentId, engine: old.engine,
-    configuration: old.configuration, binding: old.binding, seen: old.seen,
+    configuration: old.configuration, binding: old.binding, seen: old.changeover.engines.codex.seen,
     continuity: old.continuity, continuityAttachments: old.continuityAttachments, request: undefined,
     successorId: retirement.successorSegmentId, replacement: { operationId: retirement.operationId,
       expectedSegmentId: old.segmentId, engine: "codex", configuration: old.configuration,
@@ -250,10 +265,9 @@ test("explicit Codex retirement only transforms metadata and preserves the exact
     configRoot: old.binding.configRoot, executionId: "" });
   assert.equal(current.segmentId, retirement.successorSegmentId);
   assert.equal(current.engine, "codex");
-  assert.equal(current.version, 3);
+  assert.equal(current.version, 4);
   assert.deepEqual(current.configuration, old.configuration);
-  assert.deepEqual(current.seen, {});
-  assert.equal(current.lastEngine, "");
+  assert.deepEqual(current.changeover, { lastEngine: "", engines: { claude: old.changeover.engines.claude, codex: { seen: {} } } });
   assert.equal(current.continuity, undefined);
   assert.deepEqual(current.continuityAttachments, []);
   assert.equal(Object.hasOwn(current, "request"), false);
@@ -266,6 +280,10 @@ test("explicit Codex retirement only transforms metadata and preserves the exact
   const repeatedBefore = structuredClone(repeated);
   assert.throws(() => upgradeConversationRuntimeState(repeated), { code: "conversation_runtime_upgrade_unavailable" });
   assert.deepEqual(repeated, repeatedBefore, "A converted tuple is not silently retired a second time");
+  const version3 = codexRetirementRecord({ version: 3 });
+  const version3Before = structuredClone(version3);
+  assert.deepEqual(upgradeConversationRuntimeState(version3), result, "A version 3 record is retired after its version 4 upgrade");
+  assert.deepEqual(version3, version3Before);
 });
 
 test("explicit Codex retirement refuses malformed IDs, changed identity and unresolved metadata without mutation", () => {
@@ -291,8 +309,8 @@ test("explicit Codex retirement refuses malformed IDs, changed identity and unre
       request: { operationId: "pending-selection", expectedSegmentId: value.metadata.runtime.segmentId, operation: "select" } }; }],
     ["unfinished Undo", value => { value.metadata.runtime.replacement = { ...segment("codex"), reason: "rewind" }; }]
   ];
-  for (const [reason, mutate] of cases) {
-    const value = codexRetirementRecord();
+  for (const [reason, mutate, version] of cases.flatMap(([name, change]) => [[name, change, 4], [`${name} (version 3)`, change, 3]])) {
+    const value = codexRetirementRecord({ version });
     mutate(value);
     const before = structuredClone(value);
     assert.throws(() => upgradeConversationRuntimeState(value), { code: "conversation_runtime_upgrade_unavailable" }, reason);

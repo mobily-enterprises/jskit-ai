@@ -205,7 +205,8 @@ function retireCodexBinding(runtime, retirement) {
       typeof retirement.configRoot !== "string" || !isAbsolute(retirement.configRoot)) {
     invalid("Offline Codex retirement requires immutable operation/successor IDs, the exact old native tuple, and verified physical paths.");
   }
-  if (runtime.version !== 3 || runtime.engine !== "codex" || runtime.request !== undefined || runtime.replacement !== undefined ||
+  if (runtime.version !== 4 || runtime.engine !== "codex" || !object(runtime.binding) ||
+      runtime.request !== undefined || runtime.replacement !== undefined ||
       runtime.segmentId !== retirement.expectedSegmentId || runtime.binding.threadId !== retirement.expectedThreadId ||
       runtime.binding.toolSchemaIdentity !== retirement.expectedToolSchemaIdentity ||
       runtime.binding.workdir !== retirement.workdir || runtime.binding.configRoot !== retirement.configRoot ||
@@ -306,39 +307,40 @@ function validateVersion4(runtime) {
 }
 
 /** Pure offline transform. The application owns enumeration, backups and publication.
- * `targetVersion` 4 also converts version 2 and 3 records to version 4 and returns version 4 records unchanged. */
-export function upgradeConversationRuntimeState({ metadata, conversationLog, retirement, targetVersion = 4 }) {
+ * It converts version 2 and 3 records to version 4 and returns version 4 records unchanged. An explicit Codex
+ * `retirement` runs on the version 4 record, after its conversion. */
+export function upgradeConversationRuntimeState({ metadata, conversationLog, retirement }) {
   if (!object(metadata) || !Array.isArray(conversationLog)) {
     invalid("Conversation runtime upgrade requires metadata and the complete stored transcript.");
-  }
-  if (![3, 4].includes(targetVersion)) invalid("Conversation runtime upgrade targets version 3 or 4.");
-  if (targetVersion === 4 && retirement !== undefined) {
-    invalid("Offline Codex retirement does not produce version 4 records yet. Retire the conversation before its version 4 upgrade.");
   }
   if (metadata.runtime === undefined) {
     if (retirement !== undefined) invalid("Offline native retirement requires the exact saved runtime; it cannot create a historical binding.");
     return { metadata, changed: false, warnings: [] };
   }
   const source = metadata.runtime;
-  if (targetVersion === 4 && source?.version === 4) {
-    validateVersion4(source);
-    return { metadata, changed: false, warnings: [] };
+  if (retirement !== undefined && ![3, 4].includes(source?.version)) {
+    invalid("Offline Codex retirement requires a version 3 or 4 runtime. Inspect its saved native identity before retiring it.");
   }
   const runtime = structuredClone(source);
   const warnings = [];
-  validateConversationRuntimeState(runtime, warnings);
-  if (retirement !== undefined) {
-    retireCodexBinding(runtime, retirement);
-    return { metadata: { ...metadata, runtime }, changed: true, warnings };
-  }
-  if (targetVersion === 4 && Object.hasOwn(source, "changeover")) {
-    invalid("A version 3 conversation runtime already has a changeover record. Inspect which one is current before upgrading.");
-  }
-  if (source.version === 3) {
-    if (targetVersion === 3) return { metadata, changed: false, warnings: [] };
+  if (source?.version === 4) {
+    validateVersion4(source);
+    if (retirement === undefined) return { metadata, changed: false, warnings };
+  } else {
+    validateConversationRuntimeState(runtime, warnings);
+    if (Object.hasOwn(source, "changeover")) {
+      invalid("A version 3 conversation runtime already has a changeover record. Inspect which one is current before upgrading.");
+    }
+    if (source.version === 2) runtime.lastEngine = lastDeliveredEngine(conversationLog);
+    runtime.version = 3;
     convertToVersion4(runtime);
-    return { metadata: { ...metadata, runtime }, changed: true, warnings };
   }
+  if (retirement !== undefined) retireCodexBinding(runtime, retirement);
+  return { metadata: { ...metadata, runtime }, changed: true, warnings };
+}
+
+// Version 2 kept no delivered engine: it is the engine of the last accepted turn with authored input.
+function lastDeliveredEngine(conversationLog) {
   let lastEngine = "";
   for (const turn of conversationLog) {
     if (!object(turn) || !Array.isArray(turn.messages)) invalid("Conversation history has an unsupported turn. Inspect it before upgrading.");
@@ -347,10 +349,7 @@ export function upgradeConversationRuntimeState({ metadata, conversationLog, ret
     if (!engines.has(attribution.engine)) invalid("An accepted conversation turn has an unknown engine. Inspect its attribution before upgrading.");
     lastEngine = attribution.engine;
   }
-  runtime.version = 3;
-  runtime.lastEngine = lastEngine;
-  if (targetVersion === 4) convertToVersion4(runtime);
-  return { metadata: { ...metadata, runtime }, changed: true, warnings };
+  return lastEngine;
 }
 
 /** Explicit destination-only operation. The caller first stops all copied
@@ -363,9 +362,9 @@ export async function prepareConversationRuntimeCopy(transaction, { at }) {
   const turns = await Promise.all((await transaction.listTurnIds()).map(id => transaction.readTurn(id)));
   const runtime = metadata.runtime;
   if (runtime) {
-    if (runtime.version !== 3) invalid("Upgrade the parent conversation before copying its runtime state.");
-    validateConversationRuntimeState(runtime, []);
-    if (runtime.replacement) invalid("Finish the parent conversation changeover before copying it.");
+    if (runtime.version !== 4) invalid("Upgrade the parent conversation before copying its runtime state.");
+    validateVersion4(runtime);
+    if (runtime.replacement || runtime.changeover.replacement?.status === "preparing") invalid("Finish the parent conversation changeover before copying it.");
     for (const segment of [...runtime.predecessors, runtime]) {
       if (segment.binding) {
         // Native history identity and paths remain valid in the identical guest
