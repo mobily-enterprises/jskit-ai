@@ -1,0 +1,6 @@
+import test from "node:test";
+// A test of a tool that names TEST_DB_NAME in sample settings, against servers it starts itself.
+const settings = { resources: [{ id: "database", bindings: { testDatabase: "TEST_DB_NAME" } }] };
+const OWN_MARIADB = process.env.EXAMPLE_REAL_MARIADB_TEST ? false : "set EXAMPLE_REAL_MARIADB_TEST to start a MariaDB";
+test("against its own MariaDB", { skip: OWN_MARIADB }, async () => { void settings; });
+test("against its own PostgreSQL", { skip: !process.env.EXAMPLE_REAL_POSTGRESQL_TEST }, async () => {});

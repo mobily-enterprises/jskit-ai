@@ -1,0 +1,3 @@
+import test from "node:test";
+const database = process.env.TEST_DB_NAME;
+test("rows", { skip: !process.env.CI }, async () => { void database; });
