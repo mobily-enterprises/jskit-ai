@@ -9,10 +9,11 @@ import { lintSkipped } from "./lint-ignores.mjs";
 // paths it skipped, which it lists.
 
 const FRAMEWORK_DIRECTORY = path.join("node_modules", "@jskit-ai");
-const SOURCE_FILE = /\.[cm]?js$/u;
+// JavaScript and TypeScript sources; a declaration file (.d.ts) holds only types.
+const SOURCE_FILE = /(?<!\.d)\.[cm]?[jt]s$/u;
 const VUE_FILE = /\.vue$/u;
-const APP_FILE = /\.(?:[cm]?js|vue)$/u;
-const SKIPPED_FILE = /\.(?:test|spec|vitest)\.[cm]?js$/u;
+const APP_FILE = /(?<!\.d)\.(?:[cm]?[jt]s|vue)$/u;
+const SKIPPED_FILE = /\.(?:test|spec|vitest)\.[cm]?[jt]s$/u;
 // Code that defines no table resource or system scope an app runs: dependencies, anywhere; and, at the root of the app or
 // of one of its packages (PACKAGE_DIRECTORY), build output, tests and fixtures, migrations and seeds, the examples,
 // templates and documentation JSKIT packages carry, and the native projects Capacitor makes (android/, ios/: its bridge

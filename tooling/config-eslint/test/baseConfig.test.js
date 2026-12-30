@@ -12,6 +12,7 @@ test("baseConfig ignores generated JSKIT runtime and build artifacts, and Capaci
 
   assert.deepEqual(
     [
+      "**/*.d.ts",
       ".jskit/**",
       "android/**",
       "coverage/**",
@@ -26,7 +27,7 @@ test("baseConfig ignores generated JSKIT runtime and build artifacts, and Capaci
 
 test("baseConfig preserves the established lint policy across ESLint 10", () => {
   const sourceRules = baseConfig.find(
-    (entry) => Array.isArray(entry?.files) && entry.files.includes("**/*.{js,mjs,cjs,vue}")
+    (entry) => Array.isArray(entry?.files) && entry.files.includes("**/*.{js,mjs,cjs,ts,mts,cts,vue}")
   )?.rules;
 
   assert.equal(sourceRules?.["no-useless-assignment"], "off");

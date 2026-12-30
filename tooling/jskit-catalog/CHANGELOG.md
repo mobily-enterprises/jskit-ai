@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fix.** `jskit check`'s data-access part reads TypeScript sources (`.ts`, `.mts`, `.cts`; not `.d.ts`) like JavaScript, where it skipped them in silence: a table resource, system scope or Knex use written in TypeScript is checked, `data/lint-config` judges a TypeScript server file's ESLint config, and `*.test.ts`, `*.spec.ts` and TypeScript seed scripts are left alone as their JavaScript counterparts are. Its test-source part already read TypeScript.
+
 - **Fix.** `jskit check`'s `test/data-test-skip` counts a test file as a data test only when it uses the run's test database: it reads `TEST_DB_NAME` from the environment (`env.TEST_DB_NAME`, `env["TEST_DB_NAME"]` or a name destructured from an `env`) or uses `@jskit-ai/database-runtime/server/testDatabases` (any of its helpers, not only `createPackageTestKnex`). A file that only names `TEST_DB_NAME` in a string, such as a binding in sample settings, or in a comment is no longer refused its own environment skips, so a test of a tool that starts its own database servers can skip on its own variable. Skips that read `DB_CLIENT` or `TEST_DB_NAME` are still refused in any test file.
 
 ## 0.2.246 - 2026-12-29

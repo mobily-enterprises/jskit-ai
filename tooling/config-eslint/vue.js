@@ -1,6 +1,6 @@
 import vue from "eslint-plugin-vue";
 
-const VUE_RELATED_FILES = "**/*.{js,mjs,cjs,vue}";
+const VUE_RELATED_FILES = "**/*.{js,mjs,cjs,ts,mts,cts,vue}";
 
 const vueConfig = Object.freeze([
   ...vue.configs["flat/recommended"],
