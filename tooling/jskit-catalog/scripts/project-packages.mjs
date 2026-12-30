@@ -4,7 +4,6 @@ import path from "node:path";
 import { capacitorMigrationSteps, checkCapacitor, formatCapacitorFinding } from "./capacitor.mjs";
 import { fileExists, toPosixPath } from "./files.mjs";
 import { readOptionalFile, restoreProjectFiles, runNpmInstall, writeManifestUpdates } from "./project-install.mjs";
-import { checkMissingImports, formatMissingImportFinding } from "./missing-imports.mjs";
 import { installedPackageMigrations, packageMigrationChanges } from "./project-migrations.mjs";
 import {
   discoverProjectManifests, linkedManifests, readJsonRecord, readReleaseManifests, serializePackageJson
@@ -955,6 +954,8 @@ async function updateProject({
         throw new Error(`JSKIT graph remains inconsistent after npm install:\n- ${result.issues.join("\n- ")}`);
       }
       // A release that no longer exports a name the app imports installs and passes the graph, then fails at load.
+      // Loaded here, after the install it judges: the pin plans updates with this module and never reads imports.
+      const { checkMissingImports, formatMissingImportFinding } = await import("./missing-imports.mjs");
       const imports = await checkMissingImports({ projectRoot: root });
       if (!imports.ok) {
         throw new Error("JSKIT update refused: the installed packages no longer export what the application imports, so " +
