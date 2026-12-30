@@ -87,6 +87,37 @@ the version JSKIT's packages require ([One json-rest-api](#one-json-rest-api)).
 It installs once from the root and checks the new `package-lock.json` before
 succeeding.
 
+### Release lines
+
+A release that breaks applications starts a new line: a version's line is its
+major, or for a `0.x` version its major and minor (`0.2.245` is on line `0.2`,
+`1.4.2` on line `1`). An application stays on the line of the
+`@jskit-ai/jskit-catalog` version its root declares until it is asked to move.
+When the latest catalog is on a later line, `npm run jskit:update` changes
+nothing itself: it asks npm for the latest published catalog of the
+application's line (`npm view @jskit-ai/jskit-catalog@0.2 version`) and runs
+that exact version's `update` with the same arguments, then prints one line
+saying it stayed on `0.2` and that `--next-line` moves the application to the
+next line. `npx jskit add` does the same.
+
+Move to the next line deliberately:
+
+```bash
+npm run jskit:update -- --next-line
+```
+
+The update then moves every pin to the latest catalog. After the install it
+prints each declared JSKIT package that changed line, the catalog included,
+with its old and new version and the `**Breaking.**` entries of its installed
+`node_modules/<package>/CHANGELOG.md` for the versions after the old one, up to
+the new one. With `--no-install` it prints none. Fix what they name, then run
+`npm run jskit:check`.
+
+The updater refuses a catalog on an earlier line than the application's, with
+`--next-line` too, and changes nothing. An application whose root declares no
+catalog, or declares it as something other than a version (a `file:` link),
+updates as before.
+
 ### One JSKIT version
 
 An application's JSKIT version is one value: the exact `@jskit-ai/jskit-catalog`

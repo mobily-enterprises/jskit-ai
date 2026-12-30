@@ -506,8 +506,16 @@ Exports
 - `discoverProjectManifests`
 - `normalizeCatalog(catalog = {})`
 - `planProjectUpdate({ projectRoot = process.cwd(), catalog, additionalManifests: givenManifests = [], addPackageIds = [] } = {})`
-- `updateProject({ projectRoot = process.cwd(), catalog, install = true, installProject = runNpmInstall, additionalManifests: givenManifests = [], addPackageIds = [] } = {})`
+- `updateProject({ projectRoot = process.cwd(), catalog, install = true, installProject = runNpmInstall, additionalManifests: givenManifests = [], addPackageIds = [], nextLine = false, commandArgs = [], runCommand = runCatalogCommand } = {})`
 Local functions
+- `versionParts(version)`
+- `compareVersions(left, right)`
+- `versionLine(version)`
+- `catalogLineChange(root, catalog)`
+- `runCatalogCommand(command, args, { capture })`
+- `runLineCatalog({ appLine, runningLine, running }, commandArgs, runCommand)`
+- `breakingEntries(changelog, from, to)`
+- `formatBreakingChanges(root, updates, catalog)`
 - `singleCopyDependencies(catalogPackages)`
 - `requiredSingleCopies(normalizedCatalog, packageIds)`
 - `collectManifestDeclarations(manifests, projectRoot)`
