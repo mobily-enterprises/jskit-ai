@@ -194,6 +194,36 @@ adds all of its own. A package whose version moved has no earlier files there
 to compare, so the updater names it (`<package> <previous> -> <new>`) rather
 than counting its migrations as new, and says to run `npm run db:migrate`.
 
+### Imports the installed release exports
+
+A release can stop exporting a name, or a whole subpath, that the application
+imports. Node then refuses to load the importing module ("The requested module
+'...' does not provide an export named '...'", or
+`ERR_PACKAGE_PATH_NOT_EXPORTED`), which neither the graph nor lint sees.
+`jskit check` reads every static `import` and `export ... from` of an
+`@jskit-ai/*` specifier in the application's own source, the files its
+data-access part reads (`.js`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts` and the
+`<script>` blocks of `.vue` files; not tests, dependencies, build output, or
+what the application's ESLint config ignores outside server source). It
+resolves each specifier through the installed package's `package.json`
+`exports`, with Node's conditions, and reads the exports of the module it
+reaches, following `export * from` across files and packages. It parses those
+modules and never runs them. A name behind an `export * from` a CommonJS module,
+or from a module it cannot resolve, is not judged, and a type-only import is
+left out, as TypeScript erases it.
+
+| Rule | Reports | Section |
+| --- | --- | --- |
+| `imports/missing-export` | a name the application imports, or re-exports, from an `@jskit-ai/*` module that the installed release does not export | [Imports the installed release exports](#imports-the-installed-release-exports) |
+| `imports/missing-subpath` | an `@jskit-ai/*` specifier whose subpath the installed package's `exports` does not have, or maps to a file the installed package lacks | [Imports the installed release exports](#imports-the-installed-release-exports) |
+
+Each finding names the import's file and line, the name, the specifier and the
+installed package's version. The package's `CHANGELOG.md` names what replaced
+it: import that instead, or stay on the earlier release line, which exports it.
+`npm run jskit:update` and `jskit add` run the same check after their install,
+and when it fails they refuse and restore the previous manifests, lockfile and
+installed tree, listing each finding.
+
 ## Add a JSKIT package
 
 Add a JSKIT package to an application with `jskit add`, never by writing its

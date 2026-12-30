@@ -151,6 +151,7 @@ Local functions
 
 ### `scripts/data-access-files.mjs`
 Exports
+- `appSourceFiles(root)`
 - `sourceFiles(root)`
 Local functions
 - `skipsDirectory(name)`
@@ -335,6 +336,34 @@ Local functions
 - `usesShell(manifest)`
 - `checkDarkScheme(projectRoot, checkedFiles, wholeApp)`
 - `formatFindings(result)`
+
+### `scripts/missing-imports.mjs`
+Exports
+- `checkMissingImports({ projectRoot })`
+- `formatMissingImportFinding({ file, line, rule, message })`
+- `formatMissingImportsReport(result)`
+Local functions
+- `isObject(value)`
+- `blank(text)`
+- `nameOf(node)`
+- `parseCode(code, { typescript = false, sourceType = "module" } = {})`
+- `appScripts(file, source)`
+- `jskitImports(program)`
+- `patternNames(pattern)`
+- `declarationNames(declaration)`
+- `moduleExports(program)`
+- `conditionalTarget(target, match, conditions)`
+- `exportsTarget(exportsField, subpath, conditions = NODE_CONDITIONS)`
+- `createState(root)`
+- `cached(map, key, load)`
+- `readJson(file)`
+- `installedPackage(state, fromDirectory, name)`
+- `packageType(state, directory)`
+- `resolveSpecifier(state, fromDirectory, specifier)`
+- `readModule(state, file)`
+- `exportedNames(state, file)`
+- `declaresName(state, installed, subpath, file, name)`
+- `changelogFix(state, installed)`
 
 ### `scripts/mobile-build.mjs`
 Exports
