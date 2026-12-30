@@ -7,6 +7,7 @@ import { checkCapacitor, formatCapacitorReport } from "./capacitor.mjs";
 import { checkDataAccess, formatDataAccessReport } from "./data-access.mjs";
 import { checkManifestCapabilities, formatManifestCapabilitiesReport } from "./manifest-capabilities.mjs";
 import { checkMaterial3, formatMaterial3Report } from "./material3.mjs";
+import { checkMissingImports, formatMissingImportsReport } from "./missing-imports.mjs";
 import { checkPackageNix, formatPackageNixReport } from "./package-nix.mjs";
 import { checkProject } from "./project-packages.mjs";
 import { checkServerPaths, formatServerPathsReport } from "./server-paths.mjs";
@@ -39,6 +40,7 @@ export async function runProjectCheck({ projectRoot, additionalManifests }) {
   const tests = await checkTestRuns({ projectRoot, manifests: result.manifests });
   const sources = await checkTestSources({ projectRoot });
   const data = await checkDataAccess({ projectRoot });
+  const imports = await checkMissingImports({ projectRoot });
   const capabilities = await checkManifestCapabilities({ projectRoot, manifests: result.manifests });
   const nixPackage = await checkPackageNix({ projectRoot });
   const agents = await checkAgentsBlock({ projectRoot });
@@ -57,6 +59,7 @@ export async function runProjectCheck({ projectRoot, additionalManifests }) {
       ? `JSKIT project graph is coordinated across ${result.manifests.length} manifest(s) and ` +
         `${result.installations.length} resolved package installation(s).`
       : `JSKIT project graph is inconsistent:\n- ${result.issues.join("\n- ")}`,
+    formatMissingImportsReport(imports),
     formatMaterial3Report(ui),
     formatTestRunsReport(tests),
     formatTestSourcesReport(sources),
@@ -67,6 +70,6 @@ export async function runProjectCheck({ projectRoot, additionalManifests }) {
     formatServerPathsReport(pages),
     formatCapacitorReport(capacitor)
   ].filter(Boolean);
-  const ok = [result, ui, tests, sources, data, capabilities, nixPackage, agents, server, pages, capacitor].every(({ ok: passed }) => passed);
+  const ok = [result, imports, ui, tests, sources, data, capabilities, nixPackage, agents, server, pages, capacitor].every(({ ok: passed }) => passed);
   return { ok, report: reports.join("\n") };
 }

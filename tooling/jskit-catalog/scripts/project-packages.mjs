@@ -4,6 +4,7 @@ import path from "node:path";
 import { capacitorMigrationSteps, checkCapacitor, formatCapacitorFinding } from "./capacitor.mjs";
 import { fileExists, toPosixPath } from "./files.mjs";
 import { readOptionalFile, restoreProjectFiles, runNpmInstall, writeManifestUpdates } from "./project-install.mjs";
+import { checkMissingImports, formatMissingImportFinding } from "./missing-imports.mjs";
 import { installedPackageMigrations, packageMigrationChanges } from "./project-migrations.mjs";
 import {
   discoverProjectManifests, linkedManifests, readJsonRecord, readReleaseManifests, serializePackageJson
@@ -907,6 +908,7 @@ async function planProjectUpdate({
  * declares its catalog on an earlier line than this catalog's (versionLine), it changes nothing and runs `commandArgs`
  * with the latest catalog of the app's line instead (`stayedOnLine`), unless `nextLine`; it refuses a catalog on an
  * earlier line than the app's, with `nextLine` too. After an install, `breakingReport` names the Breaking entries of each package that moved line.
+ * An install whose packages no longer export a name the app imports (checkMissingImports) is rolled back too.
  * @param {object} options
  * @param {typeof runNpmInstall} [options.installProject] installs the project and returns the transaction that commits or rolls back its node_modules
  * @param {typeof runCatalogCommand} [options.runCommand] runs npm view and npx for the app's line's catalog
@@ -951,6 +953,13 @@ async function updateProject({
       const result = await checkProject({ projectRoot: root, catalog, additionalManifests });
       if (!result.ok) {
         throw new Error(`JSKIT graph remains inconsistent after npm install:\n- ${result.issues.join("\n- ")}`);
+      }
+      // A release that no longer exports a name the app imports installs and passes the graph, then fails at load.
+      const imports = await checkMissingImports({ projectRoot: root });
+      if (!imports.ok) {
+        throw new Error("JSKIT update refused: the installed packages no longer export what the application imports, so " +
+          "it would fail at load; the previous manifests, lockfile and node_modules are restored:\n" +
+          imports.findings.map((finding) => `- ${formatMissingImportFinding(finding)}`).join("\n"));
       }
       // The previous lock's top-level JSKIT versions, for packages node_modules did not hold before.
       const previousLock = packageLockSnapshot.exists ? JSON.parse(packageLockSnapshot.contents) : {};

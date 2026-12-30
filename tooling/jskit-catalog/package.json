@@ -28,6 +28,9 @@
     "./test-time-bounds": "./scripts/time-bounds.mjs",
     "./package.json": "./package.json"
   },
+  "dependencies": {
+    "@babel/parser": "^7.29.9"
+  },
   "scripts": {
     "catalog:build": "node ./scripts/build-catalog.mjs",
     "jskit:check": "node ./scripts/jskit.mjs check",
