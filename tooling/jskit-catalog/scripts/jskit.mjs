@@ -32,8 +32,8 @@ const I18N_SUBCOMMANDS = new Set(["export", "check"]);
 function usage() {
   return [
     "Usage:",
-    "  jskit update [--root <path>] [--no-install] [--manifest <path> ...]",
-    "  jskit add <package> ... [--root <path>] [--no-install]",
+    "  jskit update [--root <path>] [--no-install] [--next-line] [--manifest <path> ...]",
+    "  jskit add <package> ... [--root <path>] [--no-install] [--next-line]",
     "  jskit check [--root <path>] [--manifest <path> ...]",
     "  jskit check m3 [<path> ...] [--root <path>]",
     "  jskit agents [--root <path>]",
@@ -60,6 +60,12 @@ function usage() {
     "  add          Put each named JSKIT package the root's package.json declares in no dependency field in its",
     "               dependencies at this catalog's exact version, then align, install and check as update does. Run",
     "               the app's own jskit (npx jskit add) so that the versions are its installed catalog's.",
+    "               An app stays on its JSKIT line, the major of its @jskit-ai/jskit-catalog version (major.minor for",
+    "               0.x), since a release that breaks apps starts a new line: when this catalog is on a later line,",
+    "               update and add change nothing and run the latest published catalog of the app's line with the same",
+    "               arguments instead; with --next-line they move the app to this catalog's line and, after the",
+    "               install, print each package that moved line with the Breaking entries of its CHANGELOG.md since",
+    "               the app's version. They refuse a catalog on an earlier line than the app's.",
     "  check        Fail when manifests or package-lock.json contain stale, mixed, or private singleton JSKIT stacks",
     "               (a root without @jskit-ai/jskit-catalog, or a root or module @jskit-ai/* entry that is not this",
     "               catalog's exact version of the package, or a package it does not list, each naming its file and",
@@ -242,6 +248,10 @@ function parseArgs(argv = []) {
       options.install = false;
       continue;
     }
+    if (argument === "--next-line") {
+      options.nextLine = true;
+      continue;
+    }
     if (argument === "--manifest") {
       const value = args.shift();
       if (!value || value.startsWith("--")) throw new Error("--manifest requires a package.json path.");
@@ -266,6 +276,9 @@ function parseArgs(argv = []) {
   if (options.help || command === "help") {
     return options;
   }
+  if (options.nextLine && command !== "update" && command !== "add") {
+    throw new Error("--next-line is only valid with jskit update and jskit add.");
+  }
   if (command === "i18n") {
     return parseI18nArgs(options, positionals);
   }
@@ -282,7 +295,10 @@ function parseArgs(argv = []) {
     if (positionals.length < 1) {
       throw new Error("jskit add needs one or more JSKIT packages, such as @jskit-ai/push-core.");
     }
-    return { command, packageIds: positionals, projectRoot: options.projectRoot, install: options.install };
+    return {
+      command, packageIds: positionals, projectRoot: options.projectRoot, install: options.install,
+      ...(options.nextLine && { nextLine: true })
+    };
   }
   if (command === "agents") {
     if (options.additionalManifests) {
@@ -473,8 +489,15 @@ async function main(argv = process.argv.slice(2)) {
       catalog,
       additionalManifests: options.additionalManifests,
       install: options.install,
-      addPackageIds: options.packageIds
+      addPackageIds: options.packageIds,
+      nextLine: options.nextLine,
+      commandArgs: argv
     });
+    if (result.stayedOnLine) {
+      process.stdout.write(`${result.stayedOnLine.message}\n`);
+      process.exitCode = result.stayedOnLine.status;
+      return;
+    }
     if (options.command === "add") {
       for (const { packageId, version } of result.addedPackages) {
         process.stdout.write(`Added ${packageId} ${version} to package.json.\n`);
@@ -519,6 +542,9 @@ async function main(argv = process.argv.slice(2)) {
         "Skipped npm install; run it before jskit check. If it installs new package migrations, run npm run db:migrate " +
         "before the app serves requests.\n"
       );
+    }
+    if (result.breakingReport) {
+      process.stdout.write(`${result.breakingReport}\n`);
     }
     process.stdout.write(`${formatAgentsBlockWrite(await writeAgentsBlock(options))}\n`);
     return;
