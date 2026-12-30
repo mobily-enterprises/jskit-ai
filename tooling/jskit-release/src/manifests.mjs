@@ -40,12 +40,17 @@ function followVersion(declared, version) {
   return match ? `${match[1]}${version}` : null;
 }
 
-function bumpPatch(version) {
+// The version a release gives a package at `version`: its next patch, or, with `newLine` (the release breaks the
+// package's consumers), the first version of its next line, which a `^` range of the current one excludes: 0.y.z
+// becomes 0.(y+1).0 and x.y.z (x >= 1) becomes (x+1).0.0.
+function nextVersion(version, { newLine = false } = {}) {
   const match = /^(\d+)\.(\d+)\.(\d+)$/u.exec(String(version || "").trim());
   if (!match) {
     throw new Error(`Package versions must use x.y.z: ${version}`);
   }
-  return `${match[1]}.${match[2]}.${Number(match[3]) + 1}`;
+  const [major, minor, patch] = match.slice(1).map(Number);
+  if (!newLine) return `${major}.${minor}.${patch + 1}`;
+  return major === 0 ? `0.${minor + 1}.0` : `${major + 1}.0.0`;
 }
 
 // The folders a workspace or jskitRelease.manifests pattern can name, as jskit-catalog's project-manifests.mjs finds an
@@ -429,7 +434,6 @@ async function validateReleaseState(records, repoRoot) {
 export {
   DEPENDENCY_FIELDS,
   assertNoOutsidePathDependencies,
-  bumpPatch,
   collectPatternPackageJsonPaths,
   collectPublishDependencies,
   collectVersionMismatches,
@@ -438,6 +442,7 @@ export {
   discoverReleasePackages,
   fileExists,
   formatRedundantReleaseManifests,
+  nextVersion,
   prepareManifests,
   readJsonFile,
   redundantReleaseManifests,

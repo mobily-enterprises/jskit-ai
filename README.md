@@ -130,7 +130,21 @@ follow the package version.
 
 Preparation automatically selects packages using the contents npm would publish.
 An unchanged published package keeps its version. A changed published package
-receives one patch increment; an appropriate unpublished current version is
+receives one patch increment, unless its `CHANGELOG.md` `## Unreleased` section
+holds a `- **Breaking.** ...` entry: it then moves to its next line, the first
+version a `^` range of its current one excludes (0.y.z becomes 0.(y+1).0, and
+x.y.z with x of 1 or more becomes (x+1).0.0). Whenever a package of the release
+moves to its next line, `@jskit-ai/jskit-catalog` moves to its own next line
+too, with or without a Breaking entry of its own, so the catalog's version says
+the release breaks. Preparation refuses a changed published package whose new
+contents, compared with its published version, remove an `exports` subpath
+from its `package.json` or add a file under a migrations directory it declares
+(`jskit.migrations.directories` in its `package.json`, or `migrations`) while
+its `## Unreleased` holds no Breaking entry; the refusal names the package, the
+subpaths and files, and says to add a Breaking entry naming them. A named export
+removed from inside a module is not detected, and neither is a package whose
+current version npm does not have yet (nothing to compare it with): their
+Breaking entry is the author's to write. An appropriate unpublished current version is
 retained, including on repeated preparation. New packages keep their declared
 initial version. Source, included README files, package metadata, dependencies,
 and generated files count; excluded tests and root-only development files do
@@ -148,7 +162,10 @@ pattern documentation records its owner's version.
 Each package can be bumped at most once as these consequences converge.
 
 The summary names unchanged packages, retained unpublished versions, new versions,
-and direct-content, dependency or generated-artifact reasons. If contents and
+and direct-content, dependency or generated-artifact reasons; a package that moves
+to its next line says why after its reason (`; new line: a **Breaking.** entry
+under ## Unreleased`, or for the catalog `; new line: the release moves <packages>
+to a new line`), in the dry run as in a real preparation. If contents and
 lockfile declarations match, preparation is a no-op and publish creates no
 commit. Otherwise it refreshes stale `package-lock.json` entries with
 `npm install --package-lock-only --ignore-scripts` on the staged source, without
@@ -160,7 +177,7 @@ lockfile gets it refreshed without another version bump.
 
 The normal comparison anchor is each package's current exact version, not the
 mutable `latest` tag. If a newer stable version is already on npm, or the chosen
-next patch version is occupied, preparation stops with the package and versions;
+next version is occupied, preparation stops with the package and versions;
 update the checkout to the published release before retrying. Prerelease tags
 are not part of this repository's stable `x.y.z` patch-release policy. Preparation
 does not move dist-tags. Publication rechecks for newer stable releases too.

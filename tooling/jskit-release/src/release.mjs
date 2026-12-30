@@ -6,7 +6,6 @@ import { pathToFileURL } from "node:url";
 import {
   DEPENDENCY_FIELDS,
   assertNoOutsidePathDependencies,
-  bumpPatch,
   collectPatternPackageJsonPaths,
   collectPublishDependencies,
   collectVersionMismatches,
@@ -15,6 +14,7 @@ import {
   discoverReleasePackages,
   fileExists,
   formatRedundantReleaseManifests,
+  nextVersion,
   prepareManifests,
   readJsonFile,
   redundantReleaseManifests,
@@ -48,6 +48,7 @@ import { REGISTRY_CONCURRENCY, assertGitModes, createPublicationInspection, file
 // with the GitHub Actions job's OIDC identity and carries provenance, never an npm token (see publishCommand).
 const USAGE = "Usage: jskit-release <prepare|publish|pin> [--cwd <dir>] [--dry-run] [--registry <url>] [--from <repoDir>...] [--branch <name>] [--no-commit|--no-push] [--ci-override <reason>] [--trusted-publishing]";
 const DEFAULT_REGISTRY = "https://registry.npmjs.org";
+const CATALOG_PACKAGE = "@jskit-ai/jskit-catalog";
 
 function parseArgs(argv = []) {
   const args = [...argv];
@@ -189,27 +190,59 @@ async function lockfileNeedsUpdate(records, repoRoot) {
   return false;
 }
 
+// A package's CHANGELOG.md lines and where its "## Unreleased" section's entries start and end (`start` is -1 without
+// the section); null without a CHANGELOG.md.
+async function unreleasedChangelog(dir) {
+  let text;
+  try {
+    text = await readFile(path.join(dir, "CHANGELOG.md"), "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+  const lines = text.split("\n");
+  const start = lines.findIndex(line => /^## Unreleased\s*$/iu.test(line));
+  const next = start < 0 ? -1 : lines.findIndex((line, index) => index > start && /^## /u.test(line));
+  return { lines, start, end: next < 0 ? lines.length : next };
+}
+
+// Whether a package's "## Unreleased" entries hold a breaking change, an entry starting `- **Breaking.**` (or
+// `- **Breaking (...).**`): its release then moves it to its next line.
+async function unreleasedBreaking(dir) {
+  const changelog = await unreleasedChangelog(dir);
+  return Boolean(changelog && changelog.start >= 0 &&
+    changelog.lines.slice(changelog.start + 1, changelog.end).some(line => /^\s*[-*] \*\*Breaking\b/u.test(line)));
+}
+
 // Renames a package's CHANGELOG.md "## Unreleased" section, when it holds entries, to "## <version> - <date>" and opens
 // an empty "## Unreleased" above it. Entries of published releases left under "Unreleased" read as the current contract
 // beside the later entries that replace them. A package with no CHANGELOG.md, no such section or an empty one is left
 // as it is, so preparing a prepared release again changes nothing.
 async function closeUnreleasedChangelog(dir, version, date) {
-  const file = path.join(dir, "CHANGELOG.md");
-  let text;
-  try {
-    text = await readFile(file, "utf8");
-  } catch (error) {
-    if (error.code === "ENOENT") return false;
-    throw error;
-  }
-  const lines = text.split("\n");
-  const start = lines.findIndex(line => /^## Unreleased\s*$/iu.test(line));
-  if (start < 0) return false;
-  const next = lines.findIndex((line, index) => index > start && /^## /u.test(line));
-  if (!lines.slice(start + 1, next < 0 ? lines.length : next).some(line => line.trim())) return false;
+  const changelog = await unreleasedChangelog(dir);
+  if (!changelog || changelog.start < 0) return false;
+  const { lines, start, end } = changelog;
+  if (!lines.slice(start + 1, end).some(line => line.trim())) return false;
   lines.splice(start, 1, "## Unreleased", "", `## ${version} - ${date}`);
-  await writeFile(file, lines.join("\n"));
+  await writeFile(path.join(dir, "CHANGELOG.md"), lines.join("\n"));
   return true;
+}
+
+// Refuses the packages whose new contents, compared with their published version (`[record, comparison]` pairs), remove
+// an `exports` subpath or add a migration file while their CHANGELOG.md "## Unreleased" holds no **Breaking.** entry
+// (`breaking` names those that do): such a release breaks its consumers, so only the package's next line may carry it.
+function assertBreakingDeclared(comparisons, breaking) {
+  const undeclared = comparisons.filter(([record, { removedExports = [], addedMigrations = [] }]) =>
+    !breaking.has(record.name) && (removedExports.length || addedMigrations.length));
+  if (!undeclared.length) return;
+  const list = (word, items) => `${word}${items.length > 1 ? "s" : ""} ${items.join(", ")}`;
+  throw new Error("Preparation refuses packages whose new contents break their published version while their CHANGELOG.md " +
+    `"## Unreleased" holds no **Breaking.** entry:\n${undeclared.map(([record, { removedExports = [], addedMigrations = [] }]) =>
+      `- ${record.name}@${record.packageJson.version}: ${[
+        removedExports.length ? `removes the exports ${list("subpath", removedExports)}` : "",
+        addedMigrations.length ? `adds the migration ${list("file", addedMigrations)}` : ""
+      ].filter(Boolean).join("; ")}`).join("\n")}\n` +
+    "For each, add a **Breaking.** entry under ## Unreleased naming it; the release then moves the package to its next line.");
 }
 
 // Runs the repository's declared prepare command in the staged source and
@@ -281,6 +314,7 @@ async function prepareRelease({ cwd: repoRoot, dryRun, registry, report = false,
     const versions = new Map(current);
     const selected = new Map();
     const configPath = String(process.env.NPM_TOKEN || "").trim() ? await createNpmUserConfig(registry, directory, staged) : "";
+    const breakingEntries = await Promise.all(staged.map(record => unreleasedBreaking(record.dir)));
     // The staged copy packs with Git's modes, so a checkout's umask neither changes a package nor what it publishes.
     const inspection = createPublicationInspection({ directory, registry, configPath, gitModes: true });
 
@@ -288,6 +322,8 @@ async function prepareRelease({ cwd: repoRoot, dryRun, registry, report = false,
     // comes before any failure of the prepare command.
     const histories = assertNoNewerVersions(staged, inspection);
     histories.catch(() => {});
+    // The packages whose CHANGELOG.md "## Unreleased" holds a **Breaking.** entry: each is released on its next line.
+    const breaking = new Set(staged.filter((record, index) => breakingEntries[index]).map(record => record.name));
 
     // Registry reads run several at a time; packing stays one package at a time. A package whose difference from npm
     // pinDifference() tells without a pack (only files the release rewrote changed since a pack that matched npm: its
@@ -310,7 +346,14 @@ async function prepareRelease({ cwd: repoRoot, dryRun, registry, report = false,
       const compared = published.map((record, index) => pinned[index] ? { state: "conflict", difference: pinned[index] }
         : packing.includes(record) ? packed[packing.indexOf(record)] : { state: "skip", difference: "" });
       const changed = published.filter((record, index) => compared[index].state !== "skip");
-      const next = changed.map(record => bumpPatch(current.get(record.name)));
+      assertBreakingDeclared(changed.map(record => [record, compared[published.indexOf(record)]]), breaking);
+      // A package with a Breaking entry moves to its next line, and the catalog with it whenever one in the release
+      // does, so the catalog's version says the release breaks.
+      const moving = staged.filter(record => breaking.has(record.name) && (selected.has(record.name) || changed.includes(record)))
+        .map(record => record.name);
+      const newLine = record => breaking.has(record.name) ? "a **Breaking.** entry under ## Unreleased"
+        : record.name === CATALOG_PACKAGE && moving.length ? `the release moves ${moving.join(", ")} to a new line` : "";
+      const next = changed.map(record => nextVersion(current.get(record.name), { newLine: Boolean(newLine(record)) }));
       const occupied = await inParallel(changed, (record, index) => inspection.version(record, next[index]));
       for (const [index, record] of changed.entries()) {
         if (occupied[index] !== null) {
@@ -321,7 +364,7 @@ async function prepareRelease({ cwd: repoRoot, dryRun, registry, report = false,
         const reason = dependencyChanges.has(file) ? "dependency update"
           : generatedChanges.has(file) ? "generated artifact change" : "direct content change";
         versions.set(record.name, next[index]);
-        selected.set(record.name, reason);
+        selected.set(record.name, newLine(record) ? `${reason}; new line: ${newLine(record)}` : reason);
       }
       return changed.length;
     }
@@ -684,7 +727,6 @@ function releaseCommitMessage(entries, repoRoot) {
   return `Release ${names.join(", ")}\n\n${names.join("\n")}${subjects ? `\n\n${subjects}` : ""}`;
 }
 
-const CATALOG_PACKAGE = "@jskit-ai/jskit-catalog";
 
 // The versions the catalog being published pins (its catalog/packages.json release), but its own.
 async function catalogPins(record, entry) {
@@ -1153,7 +1195,6 @@ export {
   ciVerdict,
   recordCiOverride,
   assertReleaseCheckout,
-  bumpPatch,
   collectPublishDependencies,
   collectPatternPackageJsonPaths,
   collectVersionMismatches,
@@ -1161,6 +1202,7 @@ export {
   discoverManifests,
   discoverReleasePackages,
   main,
+  nextVersion,
   parseArgs,
   topologicalPublishOrder,
   updatePackageDependencyVersions,

@@ -193,6 +193,29 @@ function sameSnapshot(left, right) {
 }
 
 // `gitModes`: the packages are in a staged copy, whose files are given their Git modes before each pack.
+// The subpaths a package.json `exports` field declares: its keys when they are subpaths, "." for a single export.
+function exportSubpaths(manifest) {
+  const { exports } = manifest;
+  if (exports === undefined || exports === null) return [];
+  const keys = typeof exports === "object" && !Array.isArray(exports) ? Object.keys(exports) : [];
+  return keys.some(key => key.startsWith(".")) ? keys : ["."];
+}
+
+// What a package's new contents take from the consumers of its published version, which only its next line may
+// release (each package archive's `contents` and `manifest`): the `exports` subpaths the published package.json
+// declares and the new one does not, and the files it adds under a migrations directory it declares (package.json
+// `jskit.migrations.directories`, or `migrations`). A named export removed inside a module is not seen here.
+function contractChanges(published, candidate) {
+  const kept = new Set(exportSubpaths(candidate.manifest));
+  const removedExports = exportSubpaths(published.manifest).filter(subpath => !kept.has(subpath));
+  const directories = candidate.manifest.jskit?.migrations?.directories ?? ["migrations"];
+  const prefixes = directories.map(directory => `package/${String(directory).replace(/^\.\//u, "").replace(/\/+$/u, "")}/`);
+  const addedMigrations = [...candidate.contents.keys()]
+    .filter(name => !published.contents.has(name) && prefixes.some(prefix => name.startsWith(prefix)))
+    .map(name => name.slice("package/".length)).sort();
+  return { removedExports, addedMigrations };
+}
+
 function createPublicationInspection({ directory, registry, configPath = "", env = process.env, gitModes = false }) {
   const registryArgs = ["--registry", registry, "--workspaces=false", "--cache", path.join(directory, "npm-cache"), "--offline=false"];
   if (configPath) registryArgs.push("--userconfig", configPath);
@@ -336,15 +359,17 @@ function createPublicationInspection({ directory, registry, configPath = "", env
       if (!matchesIntegrity(await readFile(file), value.dist.integrity)) {
         throw new Error(`${spec}: downloaded tarball does not match registry integrity.`);
       }
-      baseline = await archiveContents(file);
+      baseline = { contents: await archiveContents(file), manifest: await archiveManifest(file) };
       published.set(spec, baseline);
       stats.downloadMs += performance.now() - started;
       stats.downloaded++;
     } else stats.downloadReused++;
-    const candidate = await archiveContents(tarball);
-    const difference = [...new Set([...candidate.keys(), ...baseline.keys()])].sort()
-      .find(name => JSON.stringify(candidate.get(name)) !== JSON.stringify(baseline.get(name))) || "";
-    return difference ? { state: "conflict", difference } : matched(record, tarball, spec);
+    const candidate = { contents: await archiveContents(tarball) };
+    const difference = [...new Set([...candidate.contents.keys(), ...baseline.contents.keys()])].sort()
+      .find(name => JSON.stringify(candidate.contents.get(name)) !== JSON.stringify(baseline.contents.get(name))) || "";
+    if (!difference) return matched(record, tarball, spec);
+    candidate.manifest = await archiveManifest(tarball);
+    return { state: "conflict", difference, ...contractChanges(baseline, candidate) };
   }
 
   // A comparison that found `tarball` holds what npm has for `spec`: its pack remembers that, for pinDifference().

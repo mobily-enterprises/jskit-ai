@@ -8,12 +8,12 @@ import { fileURLToPath } from "node:url";
 import {
   assertNoOutsidePathDependencies,
   assertReleaseCheckout,
-  bumpPatch,
   ciVerdict,
   recordCiOverride,
   collectPublishDependencies,
   collectPatternPackageJsonPaths,
   discoverReleasePackages,
+  nextVersion,
   parseArgs,
   topologicalPublishOrder,
   updatePackageDependencyVersions,
@@ -70,9 +70,11 @@ test("release commands have one explicit intent", () => {
   assert.throws(() => parseArgs(["publish", "--registry="]), /--registry requires a URL/u);
 });
 
-test("prepare increments exact patch versions", () => {
-  assert.equal(bumpPatch("0.2.182"), "0.2.183");
-  assert.throws(() => bumpPatch("0.x"), /x\.y\.z/u);
+test("prepare increments exact patch versions, or moves to the next line", () => {
+  assert.equal(nextVersion("0.2.182"), "0.2.183");
+  assert.equal(nextVersion("0.2.182", { newLine: true }), "0.3.0");
+  assert.equal(nextVersion("1.4.2", { newLine: true }), "2.0.0");
+  assert.throws(() => nextVersion("0.x"), /x\.y\.z/u);
 });
 
 test("prepare updates ordinary npm dependency versions", () => {
