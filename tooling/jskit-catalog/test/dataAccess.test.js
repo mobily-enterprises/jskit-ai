@@ -213,7 +213,7 @@ test("a TypeScript table resource is read like a JavaScript one, and a declarati
     "packages/legacy/src/shared/legacyResource.spec.ts": "defineTableResource({ name: \"specReceivals\", tableName: \"receivals\" });\n"
   }, async (root) => {
     const result = await checkDataAccess({ projectRoot: root });
-    assert.deepEqual(findingLines(result).filter((line) => line.includes("receival")), [
+    assert.deepEqual(findingLines(result).filter((line) => /receival/iu.test(line)), [
       "packages/legacy/src/shared/legacyReceivalResource.ts:1 data/one-resource-per-table",
       "packages/receivals/src/shared/receivalResource.js:3 data/one-resource-per-table"
     ]);

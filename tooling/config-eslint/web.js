@@ -1,6 +1,6 @@
 import globals from "globals";
 
-const SOURCE_FILES = "**/*.{js,mjs,cjs,vue}";
+const SOURCE_FILES = "**/*.{js,mjs,cjs,ts,mts,cts,vue}";
 
 const webConfig = Object.freeze([
   {

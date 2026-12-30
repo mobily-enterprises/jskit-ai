@@ -1,6 +1,6 @@
 import globals from "globals";
 
-const SOURCE_FILES = "**/*.{js,mjs,cjs,vue}";
+const SOURCE_FILES = "**/*.{js,mjs,cjs,ts,mts,cts,vue}";
 
 const nodeConfig = Object.freeze([
   {
@@ -12,7 +12,7 @@ const nodeConfig = Object.freeze([
     }
   },
   {
-    files: ["**/*.cjs"],
+    files: ["**/*.{cjs,cts}"],
     languageOptions: {
       sourceType: "commonjs",
       globals: {

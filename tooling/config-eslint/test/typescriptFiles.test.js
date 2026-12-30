@@ -50,6 +50,7 @@ test("an app's TypeScript specs and helpers are linted with the same rules as it
   const results = await eslint.lintFiles(["."]);
   const reported = results.flatMap((result) => result.messages.map((message) =>
     `${path.relative(root, result.filePath)}:${message.line} ${message.ruleId}`));
-  // The helper's type-only import, interface and annotations are TypeScript, not findings; the spec's unused local is.
-  assert.deepEqual(reported, ["tests/e2e/signUp.spec.ts:7 no-unused-vars"]);
+  // The helper's type-only import, interface and annotations are TypeScript, not findings; the spec's unused local is,
+  // through typescript-eslint's no-unused-vars, which reads TypeScript's scopes.
+  assert.deepEqual(reported, ["tests/e2e/signUp.spec.ts:7 @typescript-eslint/no-unused-vars"]);
 });
