@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import { createServer } from "vite";
-import { isCliEntrypoint, parseArgs } from "../scripts/jskit.mjs";
+import { isCliEntrypoint, parseArgs, usage } from "../scripts/jskit.mjs";
 import {
   CHECK_SCRIPT,
   UPDATE_SCRIPT,
@@ -1466,4 +1466,171 @@ test("jskit CLI adds a package at the bundled catalog's version through its npm-
     assert.match(stdout, new RegExp(`^Added @jskit-ai/push-core ${versions["@jskit-ai/push-core"].replaceAll(".", "\\.")} to package\\.json\\.$`, "mu"));
     assert.match(stdout, /Skipped npm install; run it before jskit check\./u);
   });
+});
+
+// Catalogs on two lines: 0.2.x, the app's, and 0.3.0, which starts the next, breaking one.
+const LINE_APP = Object.freeze({
+  name: "example-app",
+  private: true,
+  scripts: { "jskit:update": UPDATE_SCRIPT, "jskit:check": CHECK_SCRIPT },
+  dependencies: { "@jskit-ai/shell-web": "0.2.10" },
+  devDependencies: { "@jskit-ai/jskit-catalog": "0.2.245" }
+});
+const NEXT_LINE_CATALOG = Object.freeze({
+  schemaVersion: 3,
+  release: { packages: { "@jskit-ai/jskit-catalog": "0.3.0", "@jskit-ai/shell-web": "0.3.0" }, singletonPackages: [] }
+});
+
+test("an update whose catalog starts another line changes nothing and runs the latest catalog of the app's own line", async () => {
+  await withProject(async (projectRoot) => {
+    const manifestPath = path.join(projectRoot, "package.json");
+    await writeJson(manifestPath, LINE_APP);
+    const before = await readFile(manifestPath, "utf8");
+    const commands = [];
+    const commandArgs = ["update", "--root", projectRoot];
+
+    const result = await updateProject({
+      projectRoot,
+      catalog: NEXT_LINE_CATALOG,
+      commandArgs,
+      async installProject() {
+        assert.fail("a line change installs nothing");
+      },
+      async runCommand(command, args, options) {
+        commands.push([command, args, options]);
+        return command === "npm"
+          ? { status: 0, stdout: "[\"0.2.244\", \"0.2.247\", \"0.2.246\"]\n" }
+          : { status: 0, stdout: "" };
+      }
+    });
+
+    assert.equal(await readFile(manifestPath, "utf8"), before, "no manifest is written");
+    assert.deepEqual(commands, [
+      ["npm", ["view", "@jskit-ai/jskit-catalog@0.2", "version", "--json", "--prefer-online"], { capture: true }],
+      ["npx", ["--yes", "@jskit-ai/jskit-catalog@0.2.247", ...commandArgs], { capture: false }]
+    ]);
+    assert.deepEqual(result.stayedOnLine, {
+      line: "0.2",
+      version: "0.2.247",
+      nextLine: "0.3",
+      status: 0,
+      message: "Stayed on JSKIT 0.2: ran @jskit-ai/jskit-catalog@0.2.247, the latest of the app's line, since this " +
+        "catalog (0.3.0) starts the breaking line 0.3; npm run jskit:update -- --next-line moves the app to 0.3."
+    });
+  });
+});
+
+test("an update refuses a catalog on an older line than the app's, with --next-line too, changing nothing", async () => {
+  await withProject(async (projectRoot) => {
+    const manifestPath = path.join(projectRoot, "package.json");
+    await writeJson(manifestPath, { ...LINE_APP, devDependencies: { "@jskit-ai/jskit-catalog": "0.3.1" } });
+    const before = await readFile(manifestPath, "utf8");
+    for (const nextLine of [false, true]) {
+      await assert.rejects(
+        updateProject({
+          projectRoot, catalog: { ...NEXT_LINE_CATALOG, release: { packages: { "@jskit-ai/jskit-catalog": "0.2.246", "@jskit-ai/shell-web": "0.2.11" } } },
+          nextLine,
+          async installProject() { assert.fail("a refused update installs nothing"); },
+          async runCommand() { assert.fail("a refused update runs no other catalog"); }
+        }),
+        (error) => {
+          assert.equal(error.message, "This catalog, 0.2.246, is on JSKIT 0.2, older than the app's 0.3 (package.json's " +
+            "@jskit-ai/jskit-catalog is 0.3.1); nothing was changed. Run npm run jskit:update, which runs the latest catalog.");
+          return true;
+        }
+      );
+    }
+    assert.equal(await readFile(manifestPath, "utf8"), before);
+  });
+});
+
+test("an update with --next-line moves the app to the next line and names the Breaking entries of each package that changed line", async () => {
+  await withProject(async (projectRoot) => {
+    const manifestPath = path.join(projectRoot, "package.json");
+    await writeJson(manifestPath, LINE_APP);
+    const installed = (packageId) => path.join(projectRoot, "node_modules", packageId);
+    const result = await updateProject({
+      projectRoot,
+      catalog: NEXT_LINE_CATALOG,
+      nextLine: true,
+      async runCommand() { assert.fail("--next-line runs this catalog itself"); },
+      async installProject() {
+        await writeJson(path.join(installed("@jskit-ai/shell-web"), "package.json"), { name: "@jskit-ai/shell-web", version: "0.3.0" });
+        await writeFile(path.join(installed("@jskit-ai/shell-web"), "CHANGELOG.md"), [
+          "# Changelog", "",
+          "## 0.3.0 - 2026-12-30", "",
+          "- **Breaking.** `ShellLayout` drops its `title` prop:",
+          "  pass `heading`.",
+          "- **Fix.** The drawer closes on Escape.", "",
+          "### Notes", "",
+          "## 0.2.11 - 2026-12-20", "",
+          "- **Breaking (security).** The shell sends no referrer.", "",
+          "## 0.2.10 - 2026-12-10", "",
+          "- **Breaking.** An entry the app already had.", ""
+        ].join("\n"));
+        await writeJson(path.join(installed("@jskit-ai/jskit-catalog"), "package.json"), { name: "@jskit-ai/jskit-catalog", version: "0.3.0" });
+        await writeFile(path.join(installed("@jskit-ai/jskit-catalog"), "CHANGELOG.md"), [
+          "# Changelog", "", "## Unreleased", "", "- **Breaking.** Not released yet.", "",
+          "## 0.3.0 - 2026-12-30", "", "- **Breaking.** `jskit check` fails a raw colour.", "",
+          "## 0.2.245 - 2026-12-23", "", "- **Breaking.** An entry the app already had.", ""
+        ].join("\n"));
+        await writeJson(path.join(projectRoot, "package-lock.json"), {
+          name: "example-app",
+          lockfileVersion: 3,
+          packages: {
+            "": { name: "example-app" },
+            "node_modules/@jskit-ai/jskit-catalog": { version: "0.3.0" },
+            "node_modules/@jskit-ai/shell-web": { version: "0.3.0" }
+          }
+        });
+        return { async commit() {}, async rollback() {} };
+      }
+    });
+
+    const manifest = await readJson(manifestPath);
+    assert.equal(manifest.dependencies["@jskit-ai/shell-web"], "0.3.0");
+    assert.equal(manifest.devDependencies["@jskit-ai/jskit-catalog"], "0.3.0");
+    assert.deepEqual(result.changedFiles, ["package.json"]);
+    assert.equal(result.stayedOnLine, undefined);
+    assert.equal(result.breakingReport, [
+      "The update moved these JSKIT packages to another line; the Breaking entries of their CHANGELOG.md since the app's versions:",
+      "@jskit-ai/jskit-catalog 0.2.245 -> 0.3.0",
+      "- 0.3.0: **Breaking.** `jskit check` fails a raw colour.",
+      "@jskit-ai/shell-web 0.2.10 -> 0.3.0",
+      "- 0.3.0: **Breaking.** `ShellLayout` drops its `title` prop: pass `heading`.",
+      "- 0.2.11: **Breaking (security).** The shell sends no referrer."
+    ].join("\n"));
+  });
+});
+
+test("an update within the app's line proceeds as before, running no other catalog and naming no Breaking entries", async () => {
+  await withProject(async (projectRoot) => {
+    const manifestPath = path.join(projectRoot, "package.json");
+    await writeJson(manifestPath, LINE_APP);
+    const result = await updateProject({
+      projectRoot,
+      catalog: { ...NEXT_LINE_CATALOG, release: { packages: { "@jskit-ai/jskit-catalog": "0.2.246", "@jskit-ai/shell-web": "0.2.11" } } },
+      install: false,
+      async runCommand() { assert.fail("an update within the line runs no other catalog"); }
+    });
+    const manifest = await readJson(manifestPath);
+    assert.equal(manifest.dependencies["@jskit-ai/shell-web"], "0.2.11");
+    assert.equal(manifest.devDependencies["@jskit-ai/jskit-catalog"], "0.2.246");
+    assert.deepEqual(result.changedFiles, ["package.json"]);
+    assert.equal(result.stayedOnLine, undefined);
+    assert.equal(result.breakingReport, "");
+  });
+});
+
+test("jskit CLI takes --next-line for update and add only, and documents it", () => {
+  assert.equal(parseArgs(["update", "--next-line"]).nextLine, true);
+  assert.equal(parseArgs(["add", "@jskit-ai/push-core", "--next-line"]).nextLine, true);
+  assert.equal(parseArgs(["update"]).nextLine, undefined);
+  for (const argv of [["check", "--next-line"], ["agents", "--next-line"], ["check", "m3", "--next-line"],
+    ["i18n", "export", "fr", "--next-line"], ["package", "nix", "--next-line"]]) {
+    assert.throws(() => parseArgs(argv), /^Error: --next-line is only valid with jskit update and jskit add\.$/u, argv.join(" "));
+  }
+  assert.match(usage(), /^ {2}jskit update \[--root <path>\] \[--no-install\] \[--next-line\] \[--manifest <path> \.\.\.\]$/mu);
+  assert.match(usage(), /^ {2}jskit add <package> \.\.\. \[--root <path>\] \[--no-install\] \[--next-line\]$/mu);
+  assert.match(usage().replace(/\s+/gu, " "), /with --next-line they move the app to this catalog's line/u);
 });
