@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fix.** `jskit check`'s `test/data-test-skip` counts a test file as a data test only when it uses the run's test database: it reads `TEST_DB_NAME` from the environment (`env.TEST_DB_NAME`, `env["TEST_DB_NAME"]` or a name destructured from an `env`) or uses `@jskit-ai/database-runtime/server/testDatabases` (any of its helpers, not only `createPackageTestKnex`). A file that only names `TEST_DB_NAME` in a string, such as a binding in sample settings, or in a comment is no longer refused its own environment skips, so a test of a tool that starts its own database servers can skip on its own variable. Skips that read `DB_CLIENT` or `TEST_DB_NAME` are still refused in any test file.
+
 ## 0.2.246 - 2026-12-29
 
 - **Behaviour change:** a time limit warns before it fails. A test past its `testMs`, a file past its bound (`fileMs` or its own), or a `jskit test` run past `runMs` prints one warning line, `jskit test: warning: <name> took <time>, past its <limit> limit (×<times>)`, and passes; at 3 times its limit or more it fails, naming it ("test/x.test.js took 3.1 s, past 3 times its 1.0 s bound."). So a test can get there, `jskit test` gives each test 3 times `testMs` as its timeout (a command's own `--test-timeout` is kept as given) and stops a file still running at 3 times its bound, where it was twice. Before, a limit failed at itself, so a suite whose limits were measured on a bigger machine failed on a 2-CPU slot running one file at a time. `lingerMs` and `graceMs` are unchanged. `ADVISORY_TIMES`, `overLimit` and `warningLine` are exported from `testing/time-report.mjs`.

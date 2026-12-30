@@ -23,8 +23,9 @@ import { excusedWait, parameterAt, scanSource } from "./sources-scan.mjs";
 //   derives each browser worker's. A name in a thrown error's message text names no database.
 // - test/test-database-is-app-database: a CI workflow gives TEST_DB_NAME or BROWSER_TEST_DB_NAME the value of its DB_NAME.
 // - test/data-test-skip: a data test skips by its own reading of the environment: a `skip:` (or `{ skip }`) whose value
-//   reads process.env, directly or through a name of the file declared from it, in a file that calls
-//   createPackageTestKnex or names TEST_DB_NAME, or that reads DB_CLIENT or TEST_DB_NAME wherever it is. A data test
+//   reads process.env, directly or through a name of the file declared from it, in a file that uses the run's test
+//   database (it reads TEST_DB_NAME from the environment or uses @jskit-ai/database-runtime/server/testDatabases), or
+//   that reads DB_CLIENT or TEST_DB_NAME wherever it is. A string or comment naming TEST_DB_NAME makes no data test. A data test
 //   never skips for want of a database: skipUnlessDialect() (@jskit-ai/database-runtime/server/testDatabases) skips it
 //   only on a run for another explicit DB_CLIENT and fails it without TEST_DB_NAME. A name imported from another file
 //   is not followed.
@@ -97,8 +98,16 @@ const YAML_PAIR = new RegExp(`^\\s*-?\\s*["']?(${DATABASE_VARIABLE})["']?\\s*:\\
 const SHELL_PAIR = new RegExp(`(?:^|[\\s"'])(${DATABASE_VARIABLE})=([^\\s"';&|]+)`, "gu");
 const REFERS_TO_DB_NAME = /^(?:\$\{\{\s*env\.DB_NAME\s*\}\}|\$\{?DB_NAME\}?)$/u;
 const GENERATED_INTO_SRC = /\bdts\s*:\s*(["'`])((?:\.\/)?src\/[^"'`]+)\1/gu;
-// What makes a file a data test, and the variables that make a skip one wherever it is.
-const DATA_TEST = /\bcreatePackageTestKnex\b|\bTEST_DB_NAME\b/u;
+// What makes a file a data test: it uses the run's test database, reading TEST_DB_NAME from the environment (a member,
+// an index or a destructured name) or using JSKIT's test-database helpers. A string naming TEST_DB_NAME, such as a
+// binding in sample settings, or a comment, uses no database. The variables that make a skip one wherever it is.
+const DATA_TEST = new RegExp([
+  String.raw`\bcreatePackageTestKnex\b`,
+  String.raw`["'\x60]@jskit-ai\/database-runtime\/server\/testDatabases["'\x60]`,
+  String.raw`\.\s*TEST_DB_NAME\b`,
+  String.raw`\[\s*(["'\x60])TEST_DB_NAME\1\s*\]`,
+  String.raw`\{[^{}]*\bTEST_DB_NAME\b[^{}]*\}\s*=\s*[\w$.]*\benv\b`
+].join("|"), "u");
 const DATABASE_SKIP_VARIABLE = /\b(?:DB_CLIENT|TEST_DB_NAME)\b/u;
 const ENVIRONMENT_READ = /\bprocess\.env\b/u;
 // A name declared to a value, the value running on over lines that go on with ?, :, && or ||, up to its `;`.
