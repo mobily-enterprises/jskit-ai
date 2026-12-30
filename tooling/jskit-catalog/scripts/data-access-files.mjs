@@ -65,14 +65,21 @@ async function frameworkPackages(root) {
   return packages;
 }
 
+// The app's own source files and Vue components, relative to root (POSIX): those the walk above keeps, the
+// dependencies, build output, tests and the rest it skips left out. `jskit check`'s import part (missing-imports.mjs)
+// reads them too.
+async function appSourceFiles(root) {
+  const files = [];
+  await walk(root, "", files, APP_FILE);
+  return files.map(toPosixPath);
+}
+
 // The app's source files and Vue components but those its ESLint config ignores outside server source (lintSkipped),
 // and the source files of its installed @jskit-ai packages (framework: true): `sources`, each { file, absolute,
 // framework }, and `vue`, each { file, absolute }, which data/search-q reads for the list screens they show. With each
 // app source file's ESLint config (`lint`, lintConfigs) and the paths of the files skipped (`skipped`, skippedPaths).
 async function sourceFiles(root) {
-  const appFiles = [];
-  await walk(root, "", appFiles, APP_FILE);
-  const names = appFiles.map(toPosixPath);
+  const names = await appSourceFiles(root);
   const { lint, skipped, paths } = await lintSkipped(root, names);
   const read = names.filter((file) => !skipped.has(file)).map((file) => ({ file, absolute: path.join(root, file) }));
   const sources = read.filter(({ file }) => SOURCE_FILE.test(file)).map((entry) => ({ ...entry, framework: false }));
@@ -89,4 +96,4 @@ async function sourceFiles(root) {
   };
 }
 
-export { sourceFiles };
+export { appSourceFiles, sourceFiles };
