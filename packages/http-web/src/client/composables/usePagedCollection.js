@@ -128,7 +128,16 @@ function usePagedCollection({
   const hasMore = computed(() => Boolean(query.hasNextPage.value));
   const loadError = computed(() => toQueryErrorMessage(query.error.value, fallbackLoadError, "jskit.http.list.loadFailed"));
 
-  async function reload() {
+  /**
+   * A reload reads again every page shown. With `firstPageOnly` (a poll's), it reads only the first: the later pages
+   * are dropped and `loadMore()` reads them again, because they follow cursors that a changed first page would leave
+   * with records missing or repeated. A click handler's event, given as the options, reads every page.
+   * @param {{ firstPageOnly?: boolean } | null} [options]
+   */
+  async function reload(options = null) {
+    if (options?.firstPageOnly === true) {
+      trimToFirstPage();
+    }
     return query.refetch();
   }
 
