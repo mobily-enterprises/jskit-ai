@@ -1,6 +1,6 @@
 import { ThemeSymbol } from "vuetify/lib/composables/theme.js";
 import { resolveWorkspaceThemePalette } from "@jskit-ai/workspaces-core/shared/settings";
-import { pageLocalStorage, pagePrefersDark } from "../browser.js";
+import { pageColorSchemeMedia, pageLocalStorage, pagePrefersDark } from "../browser.js";
 
 const THEME_PREFERENCE_LIGHT = "light";
 const THEME_PREFERENCE_DARK = "dark";
@@ -107,6 +107,35 @@ function setVuetifyThemeName(themeController, themeName) {
   }
   themeController.change(normalizedThemeName);
   return true;
+}
+
+/**
+ * Follows the system colour scheme after load: while the persisted theme preference is "system", each change of the
+ * scheme applies the matching light or dark theme, then calls `onChange` so the caller can re-apply what it layers on
+ * that theme (a workspace palette). A chosen light or dark preference is left alone.
+ * @param {object | null} themeController Vuetify's theme controller.
+ * @param {{ media?: MediaQueryList | null, storage?: Storage | null, onChange?: () => void }} [options]
+ * @returns {() => void} Stops following; nothing to stop where the page has no colour scheme query.
+ */
+function followSystemColorScheme(
+  themeController,
+  { media = pageColorSchemeMedia(), storage = pageLocalStorage(), onChange = () => {} } = {}
+) {
+  if (!themeController || !media) {
+    return () => {};
+  }
+
+  const handleChange = () => {
+    if (readPersistedThemePreference({ storage }) !== THEME_PREFERENCE_SYSTEM) {
+      return;
+    }
+    setVuetifyThemeName(themeController, resolveSystemThemeName({ prefersDark: media.matches === true }));
+    onChange();
+  };
+  media.addEventListener("change", handleChange);
+  return () => {
+    media.removeEventListener("change", handleChange);
+  };
 }
 
 function normalizeHexColor(value = "") {
@@ -257,6 +286,7 @@ function setVuetifyPrimaryColorOverride(themeController, themeInput = null) {
 }
 
 export {
+  followSystemColorScheme,
   hexColorToRgb,
   normalizeThemePreference,
   persistBootstrapThemePreference,

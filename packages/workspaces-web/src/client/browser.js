@@ -36,14 +36,19 @@ function assignPageLocation(href) {
   return true;
 }
 
-/** Whether the system asks for a dark theme; false where the page cannot tell. */
-function pagePrefersDark() {
+/** The page's query for a dark system colour scheme; null where the page cannot tell. */
+function pageColorSchemeMedia() {
   const page = pageWindow();
   // readable-check: allow method-probe - platform object: matchMedia exists only in a browser, and not in every one
   if (typeof page?.matchMedia !== "function") {
-    return false;
+    return null;
   }
-  return page.matchMedia("(prefers-color-scheme: dark)").matches;
+  return page.matchMedia("(prefers-color-scheme: dark)");
+}
+
+/** Whether the system asks for a dark theme; false where the page cannot tell. */
+function pagePrefersDark() {
+  return pageColorSchemeMedia()?.matches === true;
 }
 
 /** The page's clipboard; null where the browser offers none, as on an insecure origin. */
@@ -51,4 +56,4 @@ function pageClipboard() {
   return globalThis.navigator?.clipboard || null;
 }
 
-export { assignPageLocation, pageClipboard, pageLocalStorage, pagePathname, pagePrefersDark };
+export { assignPageLocation, pageClipboard, pageColorSchemeMedia, pageLocalStorage, pagePathname, pagePrefersDark };
