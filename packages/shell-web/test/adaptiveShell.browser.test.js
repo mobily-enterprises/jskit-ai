@@ -413,6 +413,33 @@ test("the rail and the drawer run the window's full height beside the top app ba
   await expect(toggle).toBeFocused();
 });
 
+// With the closed drawer hidden on a wide window there is no rail and no rail header, so the app bar's leading slot is
+// the only place for the menu control: an inner page shows it first, then its Up arrow, and both work.
+test("a wide window whose closed drawer is hidden keeps the menu control beside Up on an inner page", options, async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  const appBar = page.getByTestId("jskit-shell-app-bar");
+  const drawer = page.getByTestId("jskit-shell-drawer");
+  const toggle = appBar.getByTestId("jskit-shell-nav-toggle");
+  const up = appBar.getByTestId("jskit-shell-back");
+
+  // ?drawerDefault=rail opens the page with the drawer closed, which hides it whole here.
+  await page.goto("/home/contacts/ada?closedMode=hidden&drawerDefault=rail");
+  await expect(drawer).not.toHaveAttribute("data-presentation", "drawer");
+  await expect(shellPageTitle(page)).toHaveText("Ada Lovelace");
+  await expect(toggle).toBeVisible();
+  await expect(up).toBeVisible();
+  // The menu control first, then Up, as the legacy app had them.
+  assert.ok((await toggle.boundingBox()).x < (await up.boundingBox()).x);
+  await expect(toggle).toHaveAttribute("aria-controls", "jskit-shell-drawer");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(drawer).toHaveAttribute("data-presentation", "drawer");
+
+  // With the drawer shown, its own header holds the menu control: the bar keeps Up alone.
+  await expect(toggle).toHaveCount(0);
+  await expect(up).toBeVisible();
+});
+
 // What a navigation list holds as assistive technology sees it, as axe reads it: the roles of its children, where a
 // child with no role of its own (a div) or a presentational one hands its children to the list; and for each
 // destination, the links in its list item and where it sits in the list.
