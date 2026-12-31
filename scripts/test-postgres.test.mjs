@@ -84,4 +84,12 @@ test("test:postgres runs only the files it is named, as paths from the repositor
   const file = "packages/database-runtime/test/testDatabaseCopy.postgres.test.js";
   assert.deepEqual(testPostgres.namedPostgresTestFiles([`./${file}`, file, "README.md"]), { files: [file], untaken: ["README.md"] });
   assert.deepEqual(testPostgres.namedPostgresTestFiles([]), { files: testPostgres.postgresTestFiles(), untaken: [] });
+  // A named file the run does not take is refused before any file runs, so a run of it never passes having run none.
+  const refused = spawnSync(process.execPath, ["./scripts/test-postgres.mjs", file, "README.md"], {
+    encoding: "utf8",
+    env: { PATH: process.env.PATH, DB_CLIENT: "pg", TEST_DB_NAME: "jskit_test" }
+  });
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /test:postgres: its files do not include README\.md/u);
+  assert.doesNotMatch(refused.stderr, /test:postgres: \d+ package test file/u);
 });
