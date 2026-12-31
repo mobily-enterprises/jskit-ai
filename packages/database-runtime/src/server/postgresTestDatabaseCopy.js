@@ -11,7 +11,8 @@ const COPY_CLAIM_TIMEOUT_MS = 60_000;
 /**
  * The first lettered copy of `base` whose advisory lock no other session holds, the lock held by a session of its own
  * on the maintenance database for as long as the test runs, recreated from the snapshot database (`restore`), or
- * created empty.
+ * created empty. The test's teardown destroys the copy's Knex and gives up the claim, and leaves the copy for the next
+ * claim, which recreates it, or the run's end, which drops it.
  * @param {{ after(cleanup: () => unknown): unknown }} context The test's context (node:test's `t`).
  * @param {{ knexFactory: Function, connection: object, pool: object, restore: (database: string) => Promise<unknown>,
  *   base: string, empty: boolean }} options The Knex factory, the run's PostgreSQL connection settings, the copy's
@@ -52,11 +53,12 @@ async function claimPostgresCopy(context, { knexFactory, connection, pool, resto
     throw error;
   }
   let knex = null;
-  // From here the test's teardown drops the copy, whatever the test or the restore does.
+  // From here the test's teardown closes the copy's connections and gives up the claim, whatever the test or the
+  // restore does. It leaves the copy: a DROP DATABASE waits on PostgreSQL's checkpoint, which under load outlasts an
+  // after hook's bound. The next claim of the copy recreates it, and the run's end drops it (dropTestDatabaseCopies()).
   context.after(async () => {
     try {
       await knex?.destroy();
-      await on("DROP DATABASE IF EXISTS ??", [database]);
       await on("SELECT pg_advisory_unlock(hashtext(?))", [database]);
     } finally {
       await giveUp();

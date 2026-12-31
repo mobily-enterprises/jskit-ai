@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fix.** A PostgreSQL copy claimed with `claimTestDatabaseCopy()` no longer holds its test file past the after-hook bound: the test's teardown destroyed the copy's Knex and then dropped the copy, and that `DROP DATABASE` waits on PostgreSQL's checkpoint (7 to 17 s under load, past the 10 s bound), so the file ended held open by its sockets and timers. The teardown now closes the copy's connections and gives up its advisory lock without dropping it; the next claim of that copy recreates it (from the snapshot, or empty with `empty: true`), and the run's end drops it with the run's other copies (`dropTestDatabaseCopies()`). MySQL and MariaDB copies are still dropped in the teardown. The PostgreSQL claim lives in `src/server/postgresTestDatabaseCopy.js`, given its Knex factory and restore, so `test/postgresCopyStrategy.test.js` proves it with a stand-in Knex whose `DROP DATABASE` never answers.
+
 ## 0.1.331 - 2026-12-29
 
 - A MySQL or MariaDB test database restore reads which tables a trigger is on by `EVENT_OBJECT_SCHEMA`, and a snapshot build counts its triggers the same way: both read `information_schema.TRIGGERS` by `TRIGGER_SCHEMA`, which MariaDB cannot narrow by, so every restore scanned TRIGGERS for every database on the server (the slow read the auto-increment keys fix removed, one statement earlier in the same restore).

@@ -654,8 +654,9 @@ function runSettings(environment, use) {
  * test runs (createPackageTestKnex() claims the same copies on MySQL and MariaDB, under the same locks), and restored
  * from the run's snapshot, rows included; with `empty: true` it is left empty, for a test that only needs another
  * database on the server, so neither its claim nor its drop pays for the snapshot's tables. Each call claims another.
- * The test's teardown destroys the Knex and drops the copy, whether the test passed or failed. Outside such a run it
- * fails, naming the command.
+ * The test's teardown destroys the Knex and, passed or failed, gives up the claim: on MySQL and MariaDB it drops the
+ * copy; on PostgreSQL, whose DROP DATABASE waits on a checkpoint, it leaves the copy for the next claim, which
+ * recreates it, or the run's end, which drops it. Outside such a run it fails, naming the command.
  * @param {{ after(cleanup: () => unknown): unknown }} context The test's context (node:test's `t`).
  * @param {{ environment: import("@jskit-ai/kernel/server/types").RuntimeEnv, empty?: boolean }} options The file's
  *   environment, such as `process.env`, and whether the copy stays empty.
