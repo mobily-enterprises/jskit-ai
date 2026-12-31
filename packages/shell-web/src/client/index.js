@@ -11,6 +11,7 @@ export { default as ShellMenuLinkItem } from "./components/ShellMenuLinkItem.vue
 export { default as ShellSurfaceAwareMenuLinkItem } from "./components/ShellSurfaceAwareMenuLinkItem.vue";
 export { default as ShellTabLinkItem } from "./components/ShellTabLinkItem.vue";
 export { default as ShellSectionTabLinkItem } from "./components/ShellSectionTabLinkItem.vue";
+export { default as ShellSectionTabs } from "./components/ShellSectionTabs.vue";
 export { default as ShellPageActions } from "./components/ShellPageActions.vue";
 export { default as ShellPageAction } from "./components/ShellPageAction.vue";
 export { default as ShellPrimaryAction } from "./components/ShellPrimaryAction.vue";
