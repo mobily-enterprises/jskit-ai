@@ -570,6 +570,34 @@ const sites = useList({ resource: sitesResource, requestRecovery: true, requestR
 const contacts = useCrudListScreen({ resource: contactsResource, requestRecoveryLabel: "Contacts" });
 ```
 
+### Refusals a screen shows
+
+**A command (`useCommand`) reports each failed `run()` through the shell's
+error snackbar. A screen that shows a refusal itself, such as a dialog that
+explains why a delete was refused, passes `handlesError(error)` answering
+`true` for that refusal, so the shell leaves it to the screen. Every other
+failure still reports.**
+
+For a refusal it handles, the command's `message` stays empty and nothing
+reaches the shell, whether the refusal came before sending (the person's
+permissions, see `runPermissions`) or from the server. `run()` still rejects
+with the error and `onRunError` still runs, so the screen shows it from there.
+
+Why: the snackbar showed the refusal a second time, over the dialog's buttons,
+and stayed after the person closed the dialog.
+
+```js
+// good: the dialog shows "not empty"; any other failure still reaches the snackbar
+const deleteFolder = useCommand({
+  apiSuffix: "/folders/:folderId/delete",
+  handlesError: (error) => error?.code === "folder_not_empty"
+  /* ... */
+});
+
+// bad: the dialog shows the refusal and the snackbar shows it again
+const deleteFolder = useCommand({ apiSuffix: "/folders/:folderId/delete" /* ... */ });
+```
+
 ### Unsaved edits
 
 **Fetched data reaches a form's fields only through its form runtime, which

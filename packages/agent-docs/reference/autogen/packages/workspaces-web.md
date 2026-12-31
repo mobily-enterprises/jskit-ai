@@ -26,6 +26,7 @@ Exports
 Exports
 - `assignPageLocation(href)`
 - `pageClipboard()`
+- `pageColorSchemeMedia()`
 - `pageLocalStorage()`
 - `pagePathname()`
 - `pagePrefersDark()`
@@ -194,6 +195,7 @@ Local functions
 
 ### `src/client/lib/theme.js`
 Exports
+- `followSystemColorScheme(themeController, { media = pageColorSchemeMedia(), storage = pageLocalStorage(), onChange = () => {} } = {})`
 - `hexColorToRgb(value = "")`
 - `normalizeThemePreference(value)`
 - `persistBootstrapThemePreference(payload = {}, options = {})`

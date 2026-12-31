@@ -66,7 +66,9 @@ the [test pass](test-pass.md).
   again only those a mounted screen uses, at most twice a query for a burst of
   events
   ([Realtime](/guide/app-extras/realtime#event-contract)). A `setInterval`
-  that refetches is a finding.
+  that refetches is a finding. Where no event exists and a list must poll, the
+  poll calls `reload({ firstPageOnly: true })` on its `useList`, which reads
+  only the first page again instead of every page shown.
 - **Render what is visible.** A long list reads pages and renders with pages
   or `v-virtual-scroll`
   ([Screens](sanity-checks.md#screens)).

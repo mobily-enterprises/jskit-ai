@@ -288,7 +288,7 @@ Exports
 
 ### `src/server/standaloneResources.js`
 Exports
-- `createStandaloneResources({ knex, feature, owns, systemScope, logger = silentLogger })`
+- `createStandaloneResources({ knex, feature, owns, systemScope, changeHorizonScope, logger = silentLogger })`
 - `registerServerRuntime(knex, runtime)`
 
 ### `src/server/types.js`

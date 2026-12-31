@@ -37,8 +37,10 @@ a filename alone.
 - Placed components are registered by token through a client provider.
 - Section navigation is Material 3 primary tabs: the section's `page.section-nav`
   topology names a section-tab renderer (`ShellSectionTabLinkItem`, registered as
-  `local.main.ui.section-tab-link-item`), and the page draws the tab row (one
-  row over a 1dp `outline-variant` divider that scrolls sideways). A navigation
+  `local.main.ui.section-tab-link-item`), and the page draws the tab row,
+  `ShellSectionTabs` (one row over a 1dp `outline-variant` divider that scrolls
+  sideways, fading each side with tabs past it; the selected tab scrolls the
+  row until it shows). A navigation
   bar destination (`ShellTabLinkItem`) belongs to the shell's navigation bar
   only; placed in a page it draws a section tab.
 - Compact navigation controls remain accessible and at least 48 CSS pixels.
