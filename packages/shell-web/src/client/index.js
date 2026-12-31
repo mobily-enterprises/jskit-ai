@@ -20,6 +20,10 @@ export { default as ShellUpButton } from "./components/ShellUpButton.vue";
 export { default as ShellPageTitle } from "./components/ShellPageTitle.vue";
 export { default as ShellPageTitleTrailing } from "./components/ShellPageTitleTrailing.vue";
 export { default as ShellPageActionsTarget } from "./components/ShellPageActionsTarget.vue";
+export {
+  APP_ENVIRONMENT_BAND_HEIGHT,
+  appEnvironmentBannerShown
+} from "./appEnvironment/appEnvironmentBanner.js";
 export { useShellAppBar } from "./composables/useShellAppBar.js";
 export { useShellLayoutState } from "./composables/useShellLayoutState.js";
 export { useShellPageTitle } from "./composables/useShellPageTitle.js";
