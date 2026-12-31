@@ -208,6 +208,11 @@ function listingsOf(bucket) {
   return bucket.requests.filter((request) => request.method === "GET" && request.path.startsWith(`/${BUCKET.bucket}?`));
 }
 
+// The bucket's DeleteObjects requests, each with the keys it named.
+function deletesOf(bucket) {
+  return bucket.requests.filter((request) => request.method === "POST" && request.path === `/${BUCKET.bucket}?delete`);
+}
+
 function bulkKeys(count) {
   return Array.from({ length: count }, (_, index) => `bulk/${String(index).padStart(4, "0")}`);
 }
@@ -241,14 +246,14 @@ test("with JSKIT_STORAGE_S3_PREFIX a listing past 1,000 objects reads every page
   await storage.clear();
   assert.deepEqual([...bucket.objects.keys()].filter((key) => key.startsWith("jskit/")), []);
   assert.equal(listingsOf(bucket).length, 9, "clear lists the same three pages");
-  const deletes = bucket.requests.filter((request) => request.method === "DELETE");
-  assert.equal(deletes.length, 2500, "clear sends one delete for each listed key");
-  assert.equal(deletes.every((request) => request.path.startsWith(`/${BUCKET.bucket}/jskit/bulk/`)), true);
+  const deletes = deletesOf(bucket);
+  assert.deepEqual(deletes.map((request) => request.deleted.length), [1000, 1000, 500], "one delete for each page");
+  assert.equal(deletes.flatMap((request) => request.deleted).every((key) => key.startsWith("jskit/bulk/")), true);
   assert.equal([...bucket.objects.keys()].filter((key) => key.startsWith("aaa-theirs/")).length, 1000);
   assertNeighboursUntouched(bucket);
 });
 
-test("with no JSKIT_STORAGE_S3_PREFIX a listing past 1,000 objects reads every page, and clear(base) removes only that base", async (t) => {
+test("with no JSKIT_STORAGE_S3_PREFIX a listing past 1,000 objects reads every page, and clear removes every object", async (t) => {
   const bucket = await startBucket(t);
   seedNeighbours(bucket);
   const ours = bulkKeys(2500);
@@ -262,9 +267,29 @@ test("with no JSKIT_STORAGE_S3_PREFIX a listing past 1,000 objects reads every p
   assert.equal(listingsOf(bucket).length, 3, "one request for each page of the listing");
   assert.equal((await storage.getKeys()).length, 2500 + NEIGHBOURS.length);
 
-  await storage.clear("bulk");
-  assert.deepEqual([...bucket.objects.keys()].filter((key) => key.startsWith("bulk/")), []);
-  assertNeighboursUntouched(bucket);
+  assert.equal(listingsOf(bucket).length, 6, "one request for each page of the listing");
+
+  // Without a prefix the storage owns the whole bucket, so clear removes every object in it.
+  await storage.clear();
+  assert.deepEqual([...bucket.objects.keys()], []);
+  assert.equal(listingsOf(bucket).length, 9, "clear lists the same three pages");
+  assert.deepEqual(deletesOf(bucket).map((request) => request.deleted.length), [1000, 1000, 505]);
+});
+
+test("a clear whose objects S3 does not delete refuses, naming each such key", async (t) => {
+  const bucket = await startBucket(t);
+  for (const key of ["jskit/notes/a&b", "jskit/notes/kept", "jskit/notes/gone"]) {
+    bucket.objects.set(key, Buffer.from(key));
+  }
+  bucket.undeletable.add("jskit/notes/a&b");
+  bucket.undeletable.add("jskit/notes/kept");
+  const storage = await startStorage(t, s3Env(bucket.endpoint, { JSKIT_STORAGE_S3_PREFIX: "jskit" }));
+
+  await assert.rejects(storage.clear(), (error) => {
+    assert.match(error.message, /S3 did not delete jskit\/notes\/a&b \(AccessDenied\), jskit\/notes\/kept \(AccessDenied\)\.$/u);
+    return true;
+  });
+  assert.deepEqual([...bucket.objects.keys()].sort(), ["jskit/notes/a&b", "jskit/notes/kept"]);
 });
 
 test("with JSKIT_STORAGE_S3_PREFIX a key with a . or .. segment refuses before any request", async (t) => {

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fix.** With `JSKIT_STORAGE_DRIVER=s3`, `runtime.storage`'s `getKeys` and `clear` see every object, not only the first 1,000. S3 answers a listing 1,000 keys at a time: JSKIT's listing under `JSKIT_STORAGE_S3_PREFIX` read one page, and without a prefix unstorage's `s3` driver read one page of the whole bucket. Both now list with ListObjectsV2 and follow its continuation token to the end, with S3's `prefix` parameter set to the base. `clear` deletes what it listed with DeleteObjects, 1,000 keys a request, and refuses naming each key S3 did not delete; the access key needs no new permission (`s3:ListBucket` and `s3:DeleteObject`).
+
 ## 0.1.309 - 2026-12-23
 
 Entries of the releases up to 0.1.309. Those releases did not date their entries, so they are not split by version.
