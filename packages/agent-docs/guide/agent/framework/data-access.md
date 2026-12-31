@@ -1530,7 +1530,9 @@ the change horizon miss neither:
   write this one's rows, at the cost of a read of `pg_locks` and
   `pg_stat_activity` at each horizon; one it can't place is kept, so the
   horizon is lower, never wrong. Unset or `server` keeps the default; any other
-  value stops the start.
+  value stops the start. Code outside a server reads no environment for it:
+  `createStandaloneResources` takes the same choice as its
+  `changeHorizonScope` option (`"server"`, the default, or `"database"`).
 
 ```js
 async function catchUp(conversationId, since, options) {

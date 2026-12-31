@@ -41,7 +41,7 @@ A missing required setting stops the app at startup, naming it. A bucket
 shared with another application takes `JSKIT_STORAGE_S3_PREFIX=jskit`: every
 key goes under `jskit/`, and listing and clearing see only that folder. The
 `@jskit-ai/storage-runtime` README lists what the `s3` driver does not do, such
-as listing past 1,000 objects; JSKIT's own packages need none of it.
+as a file's size or time in `getMeta`; JSKIT's own packages need none of it.
 
 Keep `fs` only when `JSKIT_STORAGE_FS_BASE_PATH` is a folder every copy
 mounts, such as a network share, or when the app runs as one copy only, and

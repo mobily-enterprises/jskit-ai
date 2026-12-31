@@ -24,7 +24,9 @@ Exports
 
 ### `src/client/appEnvironment/appEnvironmentBanner.js`
 Exports
+- `APP_ENVIRONMENT_BAND_HEIGHT`
 - `APP_ENVIRONMENT_BANNER_ID`
+- `appEnvironmentBannerShown(documentObject = pageDocument())`
 - `createAppEnvironmentBannerRuntime(options)`
 - `installAppEnvironmentBanner({ documentObject = pageDocument(), environment = pageAppEnvironment(documentObject), reachesRealPeople = pageStagingReachesRealPeople(documentObject) } = {})`
 Local functions
@@ -164,6 +166,14 @@ Exports
 ### `src/client/components/ShellSectionTabLinkItem.vue`
 Exports
 - None
+Local functions
+- `showInRow(smooth)`
+
+### `src/client/components/ShellSectionTabs.vue`
+Exports
+- None
+Local functions
+- `stop()`
 
 ### `src/client/components/ShellSurfaceAwareMenuLinkItem.vue`
 Exports
@@ -319,6 +329,7 @@ Exports
 - `resolveSeverityColor(severity = "error")`
 - `resolveSeverityIcon(severity = "error")`
 - `resolveTimeout(entry)`
+- `showsOnFields(event)`
 
 ### `src/client/error/presentationDefaults.js`
 Exports
@@ -370,6 +381,7 @@ Exports
 - `ShellSurfaceAwareMenuLinkItem`
 - `ShellTabLinkItem`
 - `ShellSectionTabLinkItem`
+- `ShellSectionTabs`
 - `ShellPageActions`
 - `ShellPageAction`
 - `ShellPrimaryAction`
@@ -747,6 +759,17 @@ Local functions
 ### `src/client/support/routeTransitionKey.js`
 Exports
 - `resolveShellRouteTransitionKey({ routePathKey = "", routeTransitionName = "", surfaceId = "" } = {})`
+
+### `src/client/support/sectionTabRow.js`
+Exports
+- `SECTION_TAB_ROW_INSET`
+- `findSectionTabRow(tab)`
+- `readSectionTabRowOverflow(row)`
+- `scrollSectionTabIntoView(tab, { smooth = false } = {})`
+- `watchSectionTabRowOverflow(row, onChange)`
+Local functions
+- `windowOf(element)`
+- `scrollsSideways(element, view)`
 
 ### `src/client/support/shellLayoutClass.js`
 Exports

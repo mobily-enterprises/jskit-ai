@@ -69,6 +69,10 @@ Local functions
 - `copiesOf(environment, testDatabase)`
 - `grantHint(base)`
 
+### `src/server/postgresTestDatabaseCopy.js`
+Exports
+- `claimPostgresCopy(context, { knexFactory, connection, pool, restore, base, empty })`
+
 ### `src/server/providers/DatabaseProvider.js`
 Exports
 - `DatabaseProvider`
@@ -177,7 +181,6 @@ Local functions
 - `recordStatements(listen, work)`
 - `dropPackageTestData(knex, admin, statement, name)`
 - `runSettings(environment, use)`
-- `claimPostgresCopy(context, { knexFactory, knexConfig, snapshot, base, empty })`
 
 ### `src/server/testDatabaseSnapshots.js`
 Exports

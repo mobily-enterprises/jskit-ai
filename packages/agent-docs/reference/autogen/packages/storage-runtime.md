@@ -26,10 +26,14 @@ Exports
 Exports
 - `STORAGE_S3_PREFIX_ENV_KEY`
 - `normalizeS3Prefix(value)`
-- `prefixS3Driver(driver, { prefix, endpoint, bucket, region, accessKeyId, secretAccessKey })`
+- `prefixS3Driver(driver, { prefix = "", endpoint, bucket, region, accessKeyId, secretAccessKey })`
 Local functions
 - `hasDotSegment(value)`
+- `escapeXml(value)`
 - `unescapeXml(value)`
+- `firstMatch(xml, element)`
+- `listAllKeys(client, bucketUrl, keyPrefix)`
+- `deleteKeys(client, bucketUrl, keys)`
 
 ### `src/server/storageBinding.js`
 Exports

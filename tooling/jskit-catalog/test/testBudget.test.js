@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -19,6 +19,22 @@ import { useTestAppEnvironment } from "../scripts/testing/environment.mjs";
 import { testEnvironment } from "./support/environment.js";
 
 const execFileAsync = promisify(execFile);
+
+// Whether a process has ended. One that ended but that no parent has reaped yet (a zombie, as where the container's
+// first process never reaps its orphans) still answers kill(pid, 0); its state in /proc says it has ended.
+function processEnded(pid) {
+  try {
+    process.kill(pid, 0);
+  } catch (error) {
+    if (error.code === "ESRCH") return true;
+    throw error;
+  }
+  try {
+    return readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").at(-1).startsWith("Z");
+  } catch {
+    return true;
+  }
+}
 const CLI_PATH = fileURLToPath(new URL("../scripts/jskit.mjs", import.meta.url));
 const ALONE_LINE = "// jskit-test: alone - it rewrites the shared fixture directory";
 
@@ -883,7 +899,7 @@ test("jskit test stops from outside the processes a stopped file started, so a c
     const command = Number(await readFile(path.join(root, "blocked.pid"), "utf8"));
     assert.match(outcome.stderr, /^ {2}test\/blocked\.test\.js was stopped after [\d.]+ s, past 3 times its 1\.0 s bound, not yielding to its event loop: it did not finish\./mu, said);
     assert.match(outcome.stderr, new RegExp(`^jskit test: also stopped the process test/blocked\\.test\\.js started \\(${command}\\)\\.$`, "mu"), said);
-    assert.throws(() => process.kill(command, 0), { code: "ESRCH" }, said);
+    assert.ok(processEnded(command), said);
   });
 });
 
@@ -906,7 +922,7 @@ test("a file's own stop ends the processes it started too, so one that shares it
     const server = Number(await readFile(path.join(root, "server.pid"), "utf8"));
     assert.match(outcome.stdout, /^jskit test: stopped test\/serves\.test\.js [\d.]+ s after its last test and after hooks, held open by: .*ProcessWrap/mu, said);
     assert.match(outcome.stdout, new RegExp(`^jskit test: also stopped the process test/serves\\.test\\.js started \\(${server}\\)\\.$`, "mu"), said);
-    assert.throws(() => process.kill(server, 0), { code: "ESRCH" }, said);
+    assert.ok(processEnded(server), said);
   });
 });
 
@@ -974,7 +990,7 @@ test("a file's own hang stop ends the processes it started too, so one that shar
     const server = Number(await readFile(path.join(root, "server.pid"), "utf8"));
     assert.match(outcome.stdout, /^jskit test: stopped test\/hangs-serving\.test\.js after [\d.]+ s, past 3 times its 1\.0 s bound\.$/mu, said);
     assert.match(outcome.stdout, new RegExp(`^jskit test: also stopped the process test/hangs-serving\\.test\\.js started \\(${server}\\)\\.$`, "mu"), said);
-    assert.throws(() => process.kill(server, 0), { code: "ESRCH" }, said);
+    assert.ok(processEnded(server), said);
   });
 });
 
