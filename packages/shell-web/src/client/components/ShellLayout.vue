@@ -30,6 +30,7 @@ import ShellPullRefresh from "./ShellPullRefresh.vue";
 import ShellRouteTransition from "./ShellRouteTransition.vue";
 import ShellUpButton from "./ShellUpButton.vue";
 import { useJskitText } from "../i18n.js";
+import { APP_ENVIRONMENT_BAND_HEIGHT, appEnvironmentBannerShown } from "../appEnvironment/appEnvironmentBanner.js";
 
 const { t, text } = useJskitText();
 
@@ -93,6 +94,8 @@ const display = useDisplay();
 const { canGoUp } = useShellNavigation();
 const navigationToggle = ref(null);
 const scrolled = ref(false);
+// The shell installs a development, test or staging page's banner before the application mounts.
+const environmentBand = appEnvironmentBannerShown();
 
 const viewportWidth = computed(() => display.width.value);
 const sizeClass = computed(() => resolveWindowSizeClass(display.width.value));
@@ -200,6 +203,15 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <!-- The band the environment banner hangs in: a layout item above the app bar, so the bar, the drawers and the page
+       start below it and the banner covers none of their controls at any width. Its colour is the bar's. -->
+  <v-system-bar
+    v-if="environmentBand"
+    :color="scrolled ? 'surface-container' : 'surface'"
+    :height="APP_ENVIRONMENT_BAND_HEIGHT"
+    aria-hidden="true"
+    data-testid="jskit-app-environment-band"
+  />
   <v-app-bar
     :color="scrolled ? 'surface-container' : 'surface'"
     flat

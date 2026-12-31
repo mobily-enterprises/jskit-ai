@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createAppEnvironmentBannerRuntime, installAppEnvironmentBanner } from "../src/client/appEnvironment/appEnvironmentBanner.js";
+import {
+  APP_ENVIRONMENT_BAND_HEIGHT,
+  appEnvironmentBannerShown,
+  createAppEnvironmentBannerRuntime,
+  installAppEnvironmentBanner
+} from "../src/client/appEnvironment/appEnvironmentBanner.js";
 
 // The part of a document the banner uses: a body to append to, elements, and lookup by id. Its meta tags answer
 // `environment`, and the real-people tag `realPeople` when given.
@@ -93,4 +98,23 @@ test("the shell's banner runtime shows the banner on install and removes it on d
   runtime.dispose();
   assert.equal(documentObject.appended.length, 0);
   runtime.dispose();
+});
+
+// ShellLayout reserves a band of this height above its app bar while the banner shows, so the banner, hanging from the
+// top edge, covers neither the bar's items nor the page title at any width (the bar starts below the band).
+test("the banner fits the band the shell's layout reserves for it, and the layout can tell when it shows", () => {
+  const documentObject = fakeDocument("development");
+  assert.equal(appEnvironmentBannerShown(documentObject), false, "before the shell installs it");
+  const remove = installAppEnvironmentBanner({ documentObject });
+  assert.equal(appEnvironmentBannerShown(documentObject), true);
+  const { padding, font } = documentObject.appended[0].style;
+  const [top, , bottom] = padding.split(" ").map((value) => Number.parseFloat(value));
+  const height = top + Number.parseFloat(font.split("/")[1]) + bottom;
+  assert.ok(height <= APP_ENVIRONMENT_BAND_HEIGHT, `${height}px in a ${APP_ENVIRONMENT_BAND_HEIGHT}px band`);
+  remove();
+  assert.equal(appEnvironmentBannerShown(documentObject), false, "once removed");
+  const production = fakeDocument("production");
+  installAppEnvironmentBanner({ documentObject: production });
+  assert.equal(appEnvironmentBannerShown(production), false, "production shows none");
+  assert.equal(appEnvironmentBannerShown(null), false, "no document");
 });

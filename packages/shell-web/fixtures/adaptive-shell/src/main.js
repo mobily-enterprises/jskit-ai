@@ -53,6 +53,7 @@ import { createDefaultMaterialErrorPresenters } from "../../../src/client/error/
 import { createErrorPresentationStore } from "../../../src/client/error/store.js";
 import { useShellErrorPresentationStore } from "../../../src/client/stores/useShellErrorPresentationStore.js";
 import { silentLogger } from "@jskit-ai/kernel/shared/support/silentLogger";
+import { installAppEnvironmentBanner } from "../../../src/client/appEnvironment/appEnvironmentBanner.js";
 
 const COMPONENTS = new Map([
   ["fixture.menu-link", ShellMenuLinkItem],
@@ -554,4 +555,7 @@ window.__fixtureMount = {
   at: performance.now(),
   robotoFlex: [...document.fonts].filter((face) => face.family.includes("Roboto Flex")).map((face) => face.status)
 };
+// `?appEnv=development` shows the environment banner, which the shell installs before the application mounts.
+const appEnv = new URLSearchParams(window.location.search).get("appEnv");
+if (appEnv) installAppEnvironmentBanner({ environment: appEnv });
 app.mount("#app");

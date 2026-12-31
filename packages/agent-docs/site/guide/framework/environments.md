@@ -148,6 +148,8 @@ receives its email and SMS, and reads it through
   after it). The shell (`@jskit-ai/shell-web`) shows a small "Development",
   "Test", "Staging" or "Staging · real people" banner from them, with no
   application code, and none in production.
+  It hangs from the top edge in a 24px band that `ShellLayout` reserves above
+  its app bar, so it covers none of the bar's items nor the page title.
   The banner never takes a click or a tap. Screen readers read it as a note,
   with a sentence such as "Development: emails and messages are logged, not
   sent; payments use the sandbox." as its description. It has no label, so a
