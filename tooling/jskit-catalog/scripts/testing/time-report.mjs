@@ -60,6 +60,11 @@ const END_THE_BUSY_TEST = `Find what keeps its process busy without yielding ${B
 const END_THE_BLOCKING_HOOK = `Find the work its after hooks do without yielding ${BLOCKING} and make it end, or run it asynchronously and await it.`;
 const END_THE_BLOCKING_EXIT = "Find what its process.on(\"exit\") listeners do that never ends (a blocking call such as execFileSync or " +
   "spawnSync) and end it, or do that work in an after hook.";
+// What a file is told whose exit, made by its own stop, was stopped from outside: Node joins its thread pool as a
+// process exits, so a call a test left running there holds the exit.
+const END_THE_POOL_WORK = "It had been stopped, and its exit then waited on work still running in Node's thread pool, which Node waits " +
+  "for as a process exits (a file system call that never returns, such as opening a FIFO no process opens to write), or on its " +
+  "process.on(\"exit\") listeners: end that work in the test, and make those listeners end.";
 // Every test's own bound, node:test's --test-timeout, which `jskit test` passes unless its command passes one. It is low:
 // a test that needs more sets its own `{ timeout }`, about twice its longest measured time, with the measurement
 // beside it (node:test lets nothing outside a test file give one test a timeout). It bounds a file's top-level `before`
@@ -328,13 +333,15 @@ function writeFileStops({ cwd, files, directory }) {
  * @param {{ bounds: { runMs: number, fileMs: number, lingerMs?: number, files: Record<string, number> },
  *   files: Record<string, number>, tests: Array<{ file: string, name: string, ms: number }>, wallMs: number,
  *   stopped?: Array<{ file: string, ms: number, reason: string, outside?: boolean }>,
- *   lingered?: Array<{ file: string, ms: number, resources: string[] | null, afterHooks?: boolean, exiting?: boolean }>,
+ *   lingered?: Array<{ file: string, ms: number, resources: string[] | null, afterHooks?: boolean, exiting?: boolean,
+ *     atLeast?: boolean, stopped?: boolean }>,
  *   exited?: Array<{ file: string, ms: number }>, exitTook?: Array<{ file: string, ms: number }>, empty?: string[],
  *   previous?: Record<string, number>, finished?: Record<string, number> }} times
  *   `stopped`: the files stopped while running
  *   (`outside`: from outside their process, which never yielded); `lingered`: those stopped after their last test and
  *   after hooks, or while their after hooks still ran (`afterHooks`), or while their process exited (`exiting`), with
- *   what was still open (null: stopped from outside, never yielding; `atLeast`: an exit whose start was not recorded);
+ *   what was still open (null: stopped from outside, never yielding; `atLeast`: an exit whose start was not recorded;
+ *   `stopped`: an exit the file's own stop made);
  *   `exited`: how long after its last test and after hooks each other file's process ended, failing one past
  *   `lingerMs`, which was still busy then with nothing holding it open; `exitTook`: how long each file's exit took, from
  *   its exit listeners to its end, as the stop from outside saw it; `empty`: the files that passed declaring no tests,
@@ -352,7 +359,7 @@ function checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered =
     // Held open, its after hooks wait on something; with nothing open, or never yielding, they are busy.
     ...lingered.map((stop) => (stop.exiting
       ? `${stop.file} was still exiting ${stop.atLeast ? "at least " : ""}${seconds(stop.ms)} after its process began to exit, and it was stopped, ` +
-        `${describeHold(stop.resources)}. ${END_THE_BLOCKING_EXIT}`
+        `${describeHold(stop.resources)}. ${stop.stopped ? END_THE_POOL_WORK : END_THE_BLOCKING_EXIT}`
       : stop.afterHooks
       ? `${stop.file}'s after hooks still ran ${seconds(stop.ms)} after its last test, and it was stopped, ` +
         `${describeHold(stop.resources)}. ${stop.resources?.length > 0 ? END_THE_WAIT : END_THE_BLOCKING_HOOK}`
@@ -422,7 +429,7 @@ function checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered =
  * @returns {{ files: Record<string, number>, tests: Array<{ file: string, name: string, ms: number }>,
  *   stopped: Array<{ file: string, ms: number, reason: string, outside?: boolean }>,
  *   lingered: Array<{ file: string, ms: number, resources: string[] | null, afterHooks?: boolean, exiting?: boolean,
- *     atLeast?: boolean }>,
+ *     atLeast?: boolean, stopped?: boolean }>,
  *   exited: Array<{ file: string, ms: number }>, exitTook: Array<{ file: string, ms: number }>,
  *   empty: string[], finished: Record<string, number>, previous: Record<string, number> } | null} `empty`: the files that
  *   passed declaring no test; `finished`: the times it recorded; `previous`: the record before it

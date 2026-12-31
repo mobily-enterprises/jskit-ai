@@ -259,8 +259,9 @@ test("jskit test ends the run within its bound when a stopped file's exit waits 
       assert.ok(elapsed < 12_000, said);
       assert.match(outcome.stderr, /^ {2}test\/fifo\.test\.js was stopped after 2\.\d s, past 3 times its 0\.5 s bound: it did not finish\.$/mu, said);
       assert.match(outcome.stderr, new RegExp("^ {2}test/fifo\\.test\\.js was still exiting [\\d.]+ s after its process began to exit, and it was " +
-        "stopped, busy, not yielding to its event loop\\. It had been stopped, and its exit waited on work still running in Node's thread pool " +
-        "\\(a file system call that never returns, such as opening a FIFO no process opens to write\\): end that work in the test\\.$", "mu"), said);
+        "stopped, busy, not yielding to its event loop\\. It had been stopped, and its exit then waited on work still running in Node's thread " +
+        "pool, which Node waits for as a process exits \\(a file system call that never returns, such as opening a FIFO no process opens to " +
+        "write\\), or on its process\\.on\\(\"exit\"\\) listeners: end that work in the test, and make those listeners end\\.$", "mu"), said);
     } finally {
       // A reader and writer at once, which never blocks on Linux: the file's open() returns, so a process left behind ends.
       closeSync(openSync(fifo, constants.O_RDWR | constants.O_NONBLOCK));
