@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFile, spawn, spawnSync } from "node:child_process";
+import { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 // As a namespace, so a name a version does not export fails its own test, not the file.
 import * as fileStop from "../scripts/testing/file-stop.mjs";
+import { testEnvironment } from "./support/environment.js";
 
 const PROC = existsSync("/proc/self/stat");
 // This system's ps, which the outside stop reads processes with where there is no /proc.
@@ -15,6 +18,9 @@ const PS = process.platform !== "win32" && spawnSync("ps", ["-p", String(process
 const clock = () => Number(process.hrtime.bigint()) / 1e6;
 // Several turns of the watch, which looks every 250 ms.
 const WATCHED_MS = 1500;
+const CLI_PATH = fileURLToPath(new URL("../scripts/jskit.mjs", import.meta.url));
+// This system's mkfifo, which makes the FIFO a test file opens and no process writes to.
+const MKFIFO = process.platform !== "win32" && spawnSync("mkfifo", ["--version"]).status === 0;
 
 /** A process's start time in clock ticks after boot, from its /proc/<pid>/stat (Linux). */
 function startOf(pid) {
@@ -227,4 +233,37 @@ test("the outside stop reads a running process and an ended one from this system
     await own.ended;
   }
   assert.deepEqual(fileStop.processOf(own.child.pid, { procfs: false }), { state: "gone" });
+});
+
+test("jskit test ends the run within its bound when a stopped file's exit waits on a FIFO open in Node's thread pool, even writing coverage", { skip: !(PROC && MKFIFO) && "reads processes from /proc and makes a FIFO with mkfifo" }, async () => {
+  await withDirectory(async (root) => {
+    const fifo = path.join(root, "nobody-writes");
+    spawnSync("mkfifo", [fifo]);
+    mkdirSync(path.join(root, "test"));
+    // Its test waits on an open() of a FIFO no process opens to write, which blocks a thread of Node's thread pool; Node
+    // waits for that thread as the process exits, so its exit never ends.
+    writeFileSync(path.join(root, "test/fifo.test.js"), "import { open } from \"node:fs/promises\";\nimport test from \"node:test\";\n" +
+      `test("opens a FIFO nobody writes to", () => open(${JSON.stringify(fifo)}, "r"));\n`);
+    writeFileSync(path.join(root, "test-time-bounds.json"), JSON.stringify({ lingerMs: 1000, files: { "test/fifo.test.js": 500 } }));
+    // Coverage, which the stop from outside otherwise leaves a file's exit to finish however long it takes.
+    const env = testEnvironment({ V64_TEST_CONCURRENCY: "1", NODE_V8_COVERAGE: path.join(root, "coverage") });
+    const started = performance.now();
+    try {
+      const outcome = await promisify(execFile)(process.execPath, [CLI_PATH, "test"], { cwd: root, env, timeout: 20_000 })
+        .then((result) => ({ ...result, code: 0 }), (error) => error);
+      const elapsed = performance.now() - started;
+      const said = `after ${Math.round(elapsed)} ms\nstdout:\n${outcome.stdout}\nstderr:\n${outcome.stderr}`;
+      // Its stop at 2 s, then its exit's linger bound and grace: about 4 s.
+      assert.equal(outcome.signal, null, said);
+      assert.equal(outcome.code, 1, said);
+      assert.ok(elapsed < 12_000, said);
+      assert.match(outcome.stderr, /^ {2}test\/fifo\.test\.js was stopped after 2\.\d s, past 3 times its 0\.5 s bound: it did not finish\.$/mu, said);
+      assert.match(outcome.stderr, new RegExp("^ {2}test/fifo\\.test\\.js was still exiting [\\d.]+ s after its process began to exit, and it was " +
+        "stopped, busy, not yielding to its event loop\\. It had been stopped, and its exit waited on work still running in Node's thread pool " +
+        "\\(a file system call that never returns, such as opening a FIFO no process opens to write\\): end that work in the test\\.$", "mu"), said);
+    } finally {
+      // A reader and writer at once, which never blocks on Linux: the file's open() returns, so a process left behind ends.
+      closeSync(openSync(fifo, constants.O_RDWR | constants.O_NONBLOCK));
+    }
+  });
 });
