@@ -16,7 +16,7 @@ test.afterEach(() => {
 // A command that needs orders.pay, on a page whose placement context grants `permissions`, against a server that
 // refuses every request it is sent as an action permission denial. Answers the command, the requests it sent and the
 // notices its feedback showed through the shell.
-async function payOrderCommand(permissions) {
+async function payOrderCommand(permissions, options = {}) {
   const requests = [];
   const notices = [];
   configureHttpWebClient({
@@ -39,7 +39,8 @@ async function payOrderCommand(permissions) {
         apiSuffix: "/orders/7/pay",
         runPermissions: ["orders.pay"],
         resource: { apiAccess: "public" },
-        messages: { error: "Unable to pay the order." }
+        messages: { error: "Unable to pay the order." },
+        ...options
       });
       return () => h("div");
     }
@@ -84,4 +85,35 @@ test("a command the person's permissions do not allow sends nothing and shows th
   assert.deepEqual(refused.notices, answered.notices);
   assert.equal(refused.command.messageType, "error");
   assert.equal(refused.command.message, answered.command.message);
+});
+
+// Before, every failed run() reported through the shell, so a refusal a dialog already showed also showed in the
+// snackbar, over the dialog's buttons.
+test("a refusal the screen handles reaches no shell report; one it does not handle still does", async () => {
+  const seen = [];
+  const handlesError = (error) => error?.code === "ACTION_PERMISSION_DENIED";
+  const onRunError = (error) => {
+    seen.push(error.status);
+  };
+
+  const handled = await payOrderCommand(["orders.pay"], { handlesError, onRunError });
+  await assert.rejects(handled.command.run(), (error) => error.status === 403, "run() still rejects with the refusal.");
+  assert.deepEqual(seen, [403], "onRunError still runs.");
+  assert.deepEqual(handled.notices, [], "The shell reports nothing.");
+  assert.equal(handled.command.message, "");
+
+  const handledBeforeSending = await payOrderCommand(["orders.view"], { handlesError });
+  assert.equal(await handledBeforeSending.command.run(), null);
+  assert.deepEqual(handledBeforeSending.requests, []);
+  assert.deepEqual(handledBeforeSending.notices, [], "A refusal before sending is handled the same way.");
+
+  const unhandled = await payOrderCommand(["orders.pay"], { handlesError: () => false });
+  await assert.rejects(unhandled.command.run(), (error) => error.status === 403);
+  assert.deepEqual(unhandled.notices, [{
+    source: "http-web.command.feedback",
+    message: "Forbidden.",
+    intent: "action-feedback",
+    severity: "error"
+  }]);
+  assert.equal(unhandled.command.messageType, "error");
 });
