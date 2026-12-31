@@ -1087,6 +1087,38 @@ test("a page's section tabs are Material 3 primary tabs at every width, and the 
   }
 });
 
+// A row of section tabs too wide for a narrow phone (ShellSectionTabs) scrolls to the selected tab, when the page opens
+// on its section and when another tab is chosen, and fades each side with tabs past it.
+test("a page's section tab row scrolls the selected tab into view and fades the sides it overflows", options, async ({ browser, vite }) => {
+  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 320, height: 700 } });
+  await page.goto("/home/reports/quarterly");
+  await expect(page.getByTestId("fixture-report-section")).toHaveText("quarterly");
+  const tabs = page.getByTestId("fixture-section-tabs");
+  const readRow = (name) => tabs.evaluate((nav, tabName) => {
+    const row = nav.querySelector(".shell-section-tabs__row");
+    const tab = [...row.querySelectorAll(".section-tab-link-item")].find((item) => item.textContent.trim() === tabName);
+    const rowBox = row.getBoundingClientRect();
+    const tabBox = tab.getBoundingClientRect();
+    return {
+      overflows: row.scrollWidth > row.clientWidth + 1,
+      tabInView: tabBox.left >= rowBox.left - 1 && tabBox.right <= rowBox.right + 1,
+      fadeLeft: row.classList.contains("shell-section-tabs__row--fade-left"),
+      fadeRight: row.classList.contains("shell-section-tabs__row--fade-right"),
+      atStart: row.scrollLeft <= 1
+    };
+  }, name);
+  await expect.poll(() => readRow("Quarterly performance"), { message: "the page opened on the last section shows its tab" })
+    .toEqual({ overflows: true, tabInView: true, fadeLeft: true, fadeRight: false, atStart: false });
+  // A dispatched click, as Playwright scrolls a clicked element into view itself.
+  await tabs.getByRole("link", { name: "Overview" }).dispatchEvent("click");
+  await expect(page.getByTestId("fixture-report-section")).toHaveText("overview");
+  await expect.poll(() => readRow("Overview"), { message: "choosing the first section scrolls the row back to it" })
+    .toEqual({ overflows: true, tabInView: true, fadeLeft: false, fadeRight: true, atStart: true });
+  const pageOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.ok(pageOverflow <= 1, "the page never scrolls sideways; the tab row does");
+  await page.close();
+});
+
 test("every button keeps its size, gets a 48dp touch target and ends a long label in an ellipsis; FABs and cards keep theirs", options, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/home/buttons");
