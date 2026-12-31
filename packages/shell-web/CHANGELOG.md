@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Fix.** A refusal whose field errors its form already shows beside the fields is not repeated in the error snackbar. A report may name the fields whose error the screen shows (`fieldsShown`); when every field error the refusal carries, its own or its cause's (`fieldErrors` or `details.fieldErrors`), is on one of them, the runtime presents nothing and answers `{ skipped: true, reason: "shown-on-fields" }`, notifying `reported.shownOnFields`. A field error the screen does not show, a report naming no fields, and a refusal sent to a banner or a dialog show as before. `showsOnFields(event)` in `error/presentation.js` is the rule (`errorPresentation.test.js`, `errorRuntime.test.js`).
 - **Fix.** The shell's error snackbar sits clear of an open dialog's actions at desktop widths: a message that shows while a dialog or a bottom sheet is open goes to the top at every width, as it already did on a phone. Before, a wider window kept it at the bottom start, where a tall dialog (a scrollable form) keeps its action row, so the message lay over that row (`useShellErrorHost.test.js`, `adaptiveShell.browser.test.js`).
 
 ## 0.2.107 - 2026-12-31

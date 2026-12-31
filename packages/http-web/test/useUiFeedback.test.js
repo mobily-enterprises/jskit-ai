@@ -87,8 +87,8 @@ test("error() names the fields of its form's field bag that show an error, so th
   open.feedback.error(refusal);
   assert.deepEqual(open.reports[0].fieldsShown, []);
 
-  // Without a field bag the report is as before.
+  // Without a field bag the report names no field.
   const plain = feedbackWithShell({});
   plain.feedback.error(refusal);
-  assert.equal("fieldsShown" in plain.reports[0], false);
+  assert.deepEqual(plain.reports[0].fieldsShown, []);
 });

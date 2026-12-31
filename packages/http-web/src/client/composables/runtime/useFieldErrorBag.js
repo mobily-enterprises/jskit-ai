@@ -51,11 +51,18 @@ function useFieldErrorBag(keys = []) {
     errors[key] = String(message || "");
   }
 
+  // The fields that show an error: with fixed fields, those of them holding one. A bag that holds any field does not
+  // know which of them the screen draws, so it names none.
+  function shownFields() {
+    return hasFixedKeys ? normalizedKeys.filter((key) => errors[key]) : [];
+  }
+
   return {
     errors,
     clear,
     apply,
-    set
+    set,
+    shownFields
   };
 }
 
