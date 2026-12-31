@@ -32,6 +32,17 @@
   }
 }
 
+/*
+ * A paragraph has no top margin of its own, so `<p class="mb-0">` sits flush, as it did under Vuetify 3, whose reset
+ * took every margin to 0; Vuetify 4's resets none, which left the browser's 1em above every paragraph. A paragraph
+ * keeps the browser's space after it, and in Vuetify's lowest layer every margin class (mt-4, my-2) still wins.
+ */
+@layer vuetify-core {
+  p {
+    margin-block-start: 0;
+  }
+}
+
 :root {
   --md-sys-motion-easing-standard: cubic-bezier(0.2, 0, 0, 1);
   --md-sys-motion-easing-emphasized: cubic-bezier(0.2, 0, 0, 1);
