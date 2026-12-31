@@ -95,7 +95,7 @@
     "paddingInlineStart": "0px"
   },
   "content": {
-    "height": 376,
+    "height": 360,
     "width": 1150,
     "backgroundColor": "rgba(0, 0, 0, 0)",
     "color": "rgb(230, 224, 233)",
@@ -136,7 +136,7 @@
   "tableCell": null,
   "rowAction": null,
   "state": {
-    "height": 272,
+    "height": 256,
     "backgroundColor": "rgba(0, 0, 0, 0)",
     "color": "rgb(202, 196, 207)",
     "borderTopLeftRadius": "0px",
