@@ -20,6 +20,18 @@
   }
 }
 
+/*
+ * A link in running text is drawn in the scheme's primary role, underlined, in light and dark. Vuetify gives a bare
+ * link no colour, so the browser's own blue and visited purple showed. It sits in Vuetify's lowest layer, so every
+ * component that draws a link of its own (a button, list item, card or chip with `to`), every colour class and every
+ * app rule keeps its colour.
+ */
+@layer vuetify-core {
+  a {
+    color: rgb(var(--v-theme-primary));
+  }
+}
+
 :root {
   --md-sys-motion-easing-standard: cubic-bezier(0.2, 0, 0, 1);
   --md-sys-motion-easing-emphasized: cubic-bezier(0.2, 0, 0, 1);

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Fix.** A link in running text (an `<a>` or `RouterLink` in a sentence) is drawn in the scheme's `primary` role, underlined, in light and dark. Vuetify and material.css gave a bare link no colour, so the browser's own blue and visited purple showed. The rule sits in Vuetify's lowest cascade layer (`vuetify-core`), so every component that draws a link of its own (a button, list item, card or chip with `to`), every colour class and every app rule keeps its colour. `materialWeb.test.js` reads the rule and its layer in material.css.
 - **Fix.** A switch that is off is Material 3's unselected switch in light and dark: a `surface-container-highest` track with its border in `outline`, and an `outline` thumb. Vuetify's inset `material` switch (the `VSwitch` default) mixed `surface-variant` and `on-surface-variant` with fixed greys, which assumes Vuetify's dark `surface-variant`; Material 3's is a light tone in a light scheme, so the off track came out inverted, dark in light and light in dark, with its thumb under 3:1 against it. A switch that is on, disabled or invalid is unchanged. `materialWeb.test.js` reads the rule and its layer in material.css.
 
 ## 0.1.25 - 2026-12-29
