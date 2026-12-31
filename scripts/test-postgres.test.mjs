@@ -78,3 +78,10 @@ test("test:postgres runs its files with TEST_DB_NAME as their DB_NAME, whatever 
   assert.throws(() => testPostgres.postgresRunEnvironment({ DB_CLIENT: "pg", DB_NAME: "jskit_test" }),
     /set DB_CLIENT=pg and TEST_DB_NAME/u);
 });
+
+test("test:postgres runs only the files it is named, as paths from the repository, and every one when named none", () => {
+  assert.equal(typeof testPostgres.namedPostgresTestFiles, "function");
+  const file = "packages/database-runtime/test/testDatabaseCopy.postgres.test.js";
+  assert.deepEqual(testPostgres.namedPostgresTestFiles([`./${file}`, file, "README.md"]), { files: [file], untaken: ["README.md"] });
+  assert.deepEqual(testPostgres.namedPostgresTestFiles([]), { files: testPostgres.postgresTestFiles(), untaken: [] });
+});
