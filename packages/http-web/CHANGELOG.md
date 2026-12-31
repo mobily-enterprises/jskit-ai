@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Change.** `useCommand` takes `handlesError(error)`: for a refusal it answers `true` to, such as one a dialog shows itself, the command's feedback stays empty and the shell's error snackbar reports nothing, before sending (a permission refusal) or after. `run()` still rejects with it and `onRunError` still runs; every other failure reports as before, also one whose `handlesError` throws, which counts as not handled. Before, every failed `run()` reported through the shell, so a refusal a dialog showed also showed in the snackbar, over the dialog's buttons.
+- **Change.** `useCommand` takes `handlesError(error)`: for a refusal it answers `true` to, such as one a dialog shows itself, the command's feedback stays empty and the shell's error snackbar reports nothing, before sending (a permission refusal) or after. For a server refusal, `run()` still rejects with it and `onRunError` still runs; one refused before sending answers `null`, as before. Every other failure reports as before, also one whose `handlesError` throws, which counts as not handled. Before, every failed `run()` reported through the shell, so a refusal a dialog showed also showed in the snackbar, over the dialog's buttons.
 
 - **Change.** `useList().reload({ firstPageOnly: true })` (and `usePagedCollection`'s) reads only the list's first page again, so a poll is one request however many pages are shown. The later pages are dropped and `loadMore()` reads them again, since they follow cursors a changed first page would leave with records missing or repeated. `reload()` without it reads every page shown, as before; before, there was no way to read only the first.
 

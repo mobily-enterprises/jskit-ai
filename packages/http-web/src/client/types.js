@@ -237,8 +237,8 @@
  * @property {(response: any, context: Record<string, any>) => unknown} [onRunSuccess]
  * @property {(error: unknown, context: Record<string, any>) => unknown} [onRunError]
  * @property {(error: unknown) => boolean} [handlesError] True for a refusal the screen shows itself: the command's
- *   feedback stays empty and the shell reports nothing for it. `run()` still rejects with it and `onRunError` still runs.
- *   One that throws counts as not handled.
+ *   feedback stays empty and the shell reports nothing for it. For a server refusal, `run()` still rejects with it and
+ *   `onRunError` still runs; one refused before sending answers `null`, as before. One that throws counts as not handled.
  * @property {boolean} [suppressSuccessMessage]
  * @property {Record<string, string>} [messages]
  */

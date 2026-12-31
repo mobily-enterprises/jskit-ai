@@ -578,8 +578,10 @@ failure still reports.**
 
 For a refusal it handles, the command's `message` stays empty and nothing
 reaches the shell, whether the refusal came before sending (the person's
-permissions, see `runPermissions`) or from the server. `run()` still rejects
-with the error and `onRunError` still runs, so the screen shows it from there.
+permissions, see `runPermissions`) or from the server. For a server refusal,
+`run()` still rejects with the error and `onRunError` still runs, so the screen
+shows it from there; one refused before sending answers `null`, as before, and
+`onRunError` does not run, since nothing was sent.
 A `handlesError` that throws counts as not handled: the refusal reports as any
 other failure.
 
