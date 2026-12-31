@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fix.** A page's section tab row scrolls to the selected tab and shows that it overflows. `ShellSectionTabLinkItem` scrolled nothing, so on a phone a page opened on a later section had its selected tab off the row's end, and nothing showed that the row scrolls, whose scrollbar a phone hides: an app needed its own watcher to scroll the row. The selected tab now scrolls its row, and only its row, the least distance that shows it clear of the row's edges: when the page opens on its section, and smoothly (at once under reduced motion) when it becomes the selected one. `ShellSectionTabs` (new, `@jskit-ai/shell-web/client/components/ShellSectionTabs`) is the row itself: a navigation named by its `label`, over the 1dp `outline-variant` divider, its slot's tabs in one row that scrolls sideways, with each side that has tabs past it fading over 24px. The page-and-placement pattern's Reports page and the adaptive-shell fixture use it (`sectionTabs.test.js`, `adaptiveShell.browser.test.js`).
+
 ## 0.2.107 - 2026-12-31
 
 - **Fix.** `ShellLayout` keeps the navigation menu button on an inner page when a wider window's closed drawer is hidden (`desktopDrawerClosedMode: "hidden"`, drawer closed, not modal): there is no rail to hold it, so the app bar shows the menu button first, then Up, where before it showed Up alone and the menu could not be opened. The button keeps its `ref`, `aria-label`, `aria-expanded`, `aria-controls` and the focus return on close. A modal drawer's inner page, and an open drawer, keep Up alone in the bar (#523).

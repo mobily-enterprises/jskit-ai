@@ -1,17 +1,20 @@
 <script setup>
-import { computed } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useLink } from "vue-router";
 import {
   shellNavigationLinkProps,
   useShellNavigationLink
 } from "../composables/useShellNavigationLink.js";
 import { useJskitText } from "../i18n.js";
+import { scrollSectionTabIntoView } from "../support/sectionTabRow.js";
 
 // A Material 3 primary tab that links to a section of a page (page.section-nav): its label in title-small, with the
 // placement's icon above it when it names one, and under the active one's content a 3dp primary indicator with
 // rounded top corners. The tabs sit in the page's own row, which draws the 1dp outline-variant divider under them
-// and scrolls sideways when they don't fit; this is not the navigation bar's destination (ShellTabLinkItem). Sections
-// are peers: a tab switches in place (replace), so neither Back nor the shell's Up steps through the tabs visited.
+// and scrolls sideways when they don't fit (ShellSectionTabs); the selected tab scrolls that row until it shows, when
+// the page opens on its section and when it becomes the selected one. This is not the navigation bar's destination
+// (ShellTabLinkItem). Sections are peers: a tab switches in place (replace), so neither Back nor the shell's Up steps
+// through the tabs visited.
 const props = defineProps(shellNavigationLinkProps);
 const { t } = useJskitText();
 const { resolvedLabel, resolvedTarget, resolvedIcon } = useShellNavigationLink(props);
@@ -21,11 +24,16 @@ const active = computed(() =>
 );
 // Only an icon the placement names: a section tab guesses none from its label.
 const icon = computed(() => (props.icon ? resolvedIcon.value : ""));
+const tab = ref(null);
+const showInRow = (smooth) => scrollSectionTabIntoView(tab.value?.$el, { smooth });
+onMounted(() => active.value && showInRow(false));
+watch(active, (isActive) => isActive && showInRow(true), { flush: "post" });
 </script>
 
 <template>
   <v-btn
     v-if="resolvedTarget.href"
+    ref="tab"
     class="section-tab-link-item text-none"
     :class="{ 'section-tab-link-item--active': active, 'section-tab-link-item--icon': Boolean(icon) }"
     :to="resolvedTarget.sameOrigin ? resolvedTarget.href : undefined"
