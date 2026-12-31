@@ -356,3 +356,50 @@ test("error runtime dismisses through the named presenter only, or through every
   const { channels } = store.getState();
   assert.deepEqual([channels.snackbar.length, channels.banner.length, channels.dialog.length], [0, 0, 0]);
 });
+
+// A form's field refusal shows beside its field; the snackbar does not say it again. The field errors come with the
+// error the reporter passes as its cause (a server's details.fieldErrors, or a client check's fieldErrors).
+test("error runtime keeps out of the snackbar a refusal whose every field error the screen shows on its field", () => {
+  const calls = [];
+  const runtime = createErrorRuntime({
+    presenters: [createPresenter("module.presenter", { calls })],
+    moduleDefaultPresenterId: "module.presenter",
+    logger: silentLogger
+  });
+  const refusal = (fieldErrors) => Object.assign(new Error("Validation failed."), { status: 422, details: { fieldErrors } });
+
+  const shown = runtime.report({
+    source: "test.form",
+    message: "Validation failed.",
+    cause: refusal({ email: "Email is already taken." }),
+    intent: "action-feedback",
+    fieldsShown: ["email", "name"]
+  });
+  assert.equal(shown.skipped, true);
+  assert.equal(shown.reason, "shown-on-fields");
+  assert.deepEqual(shown.event.fieldErrors, { email: "Email is already taken." });
+  assert.deepEqual(shown.event.fieldsShown, ["email", "name"]);
+  assert.equal(calls.length, 0);
+
+  // A client check's failure carries its field errors at its top.
+  const checked = runtime.report({
+    message: "Validation failed.",
+    cause: { fieldErrors: { name: "Name is required." } },
+    intent: "action-feedback",
+    fieldsShown: ["name"]
+  });
+  assert.equal(checked.reason, "shown-on-fields");
+  assert.equal(calls.length, 0);
+
+  // A field error the screen does not show, a refusal reported without the fields shown, and one sent to a banner
+  // on purpose all still show.
+  for (const event of [
+    { cause: refusal({ email: "Email is already taken.", plan: "Choose a plan." }), fieldsShown: ["email"] },
+    { cause: refusal({ email: "Email is already taken." }) },
+    { cause: refusal({ email: "Email is already taken." }), fieldsShown: ["email"], channel: "banner" }
+  ]) {
+    const result = runtime.report({ message: "Validation failed.", intent: "action-feedback", ...event });
+    assert.equal(result.skipped, false, JSON.stringify(event));
+  }
+  assert.equal(calls.length, 3);
+});
