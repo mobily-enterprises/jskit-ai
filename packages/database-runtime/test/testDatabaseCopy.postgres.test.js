@@ -8,6 +8,7 @@ import { createKnexMigrationConfig } from "../src/server/knexMigrationConfig.js"
 import {
   RUN_SETTINGS_FILE, claimTestDatabaseCopy, resetTestDatabase, testDatabaseDefinitions, testDatabaseRun
 } from "../src/server/testDatabases.js";
+import { dropTestDatabaseCopies } from "../src/server/testDatabaseCopies.js";
 
 // claimTestDatabaseCopy() on PostgreSQL. Runs beside the PostgreSQL test database: run with DB_NAME set to TEST_DB_NAME
 // (and the usual DB_HOST, DB_PORT, DB_USER and DB_PASSWORD), DB_CLIENT unset or pg, and a database user that may
@@ -64,7 +65,18 @@ async function runFile(context, suffix) {
   return { name, file, admin, knexConfig, fileEnvironment, titles };
 }
 
-/** A test context whose teardown the test runs itself, to see what it drops. */
+/**
+ * Whether each of `databases` is left after a test's teardown with no session connected and no claim, so the run's end
+ * drops it: it drops them as the run's end does (dropTestDatabaseCopies()), and answers those still on the server.
+ */
+async function leftForTheRunsEnd(admin, knexConfig, name, databases) {
+  const { rows: left } = await admin.raw("SELECT datname FROM pg_database WHERE datname = ANY(?)", [databases]);
+  assert.equal(left.length, databases.length, "the teardown leaves the copies for the next claim or the run's end");
+  await dropTestDatabaseCopies(knexConfig, name);
+  return (await admin.raw("SELECT datname FROM pg_database WHERE datname = ANY(?)", [databases])).rows;
+}
+
+/** A test context whose teardown the test runs itself, to see what it leaves. */
 function teardown() {
   const cleanups = [];
   const run = async () => {
@@ -73,10 +85,10 @@ function teardown() {
   return { context: { after: (cleanup) => cleanups.push(cleanup) }, run };
 }
 
-test("on PostgreSQL claimTestDatabaseCopy() gives a file two more databases holding the run's snapshot, each its own, dropped in the test's teardown", {
+test("on PostgreSQL claimTestDatabaseCopy() gives a file two more databases holding the run's snapshot, each its own, left unclaimed by the test's teardown for the run's end to drop", {
   skip: SKIP
 }, async (context) => {
-  const { name, file, admin, fileEnvironment, titles } = await runFile(context, "copy1");
+  const { name, file, admin, knexConfig, fileEnvironment, titles } = await runFile(context, "copy1");
   const scratch = teardown();
   const copies = await Promise.all([
     claimTestDatabaseCopy(scratch.context, { environment: fileEnvironment }),
@@ -96,14 +108,13 @@ test("on PostgreSQL claimTestDatabaseCopy() gives a file two more databases hold
   } finally {
     await scratch.run();
   }
-  const { rows } = await admin.raw("SELECT datname FROM pg_database WHERE datname = ANY(?)", [copies.map(({ database }) => database)]);
-  assert.deepEqual(rows, []);
+  assert.deepEqual(await leftForTheRunsEnd(admin, knexConfig, name, copies.map(({ database }) => database)), []);
 });
 
-test("on PostgreSQL claimTestDatabaseCopy() with empty: true gives a database with no tables, dropped in the test's teardown", {
+test("on PostgreSQL claimTestDatabaseCopy() with empty: true gives a database with no tables, left unclaimed by the test's teardown for the run's end to drop", {
   skip: SKIP
 }, async (context) => {
-  const { admin, fileEnvironment } = await runFile(context, "empty1");
+  const { name, admin, knexConfig, fileEnvironment } = await runFile(context, "empty1");
   const scratch = teardown();
   const { database, knex: db } = await claimTestDatabaseCopy(scratch.context, { environment: fileEnvironment, empty: true });
   try {
@@ -112,8 +123,7 @@ test("on PostgreSQL claimTestDatabaseCopy() with empty: true gives a database wi
   } finally {
     await scratch.run();
   }
-  const { rows } = await admin.raw("SELECT datname FROM pg_database WHERE datname = ?", [database]);
-  assert.deepEqual(rows, []);
+  assert.deepEqual(await leftForTheRunsEnd(admin, knexConfig, name, [database]), []);
 });
 
 test("on PostgreSQL claimTestDatabaseCopy() outside a jskit test --databases run fails, naming the command", { skip: SKIP }, async () => {

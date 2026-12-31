@@ -680,10 +680,14 @@ the application's `knexfile.js`:
   environment: process.env })` (from
   `@jskit-ai/database-runtime/server/testDatabases`): one of the same 26
   lettered copies, under the same lock on the database server, restored from
-  the run's snapshot. Each call claims another; the test's teardown drops each,
-  passed or failed. A test that only needs another database on the server
-  (to hold a transaction or a lock there) passes `empty: true`: the copy is
-  left empty, so neither the claim nor the drop pays for the snapshot's tables.
+  the run's snapshot. Each call claims another; the test's teardown, passed
+  or failed, closes each copy's connections and gives up its claim. On MySQL
+  and MariaDB it drops the copy. On PostgreSQL it leaves the copy, since a
+  `DROP DATABASE` there waits on a checkpoint that can outlast an after hook's
+  bound: the next claim of that copy recreates it, and the run's end drops it.
+  A test that only needs another database on the server (to hold a
+  transaction or a lock there) passes `empty: true`: the copy is left empty,
+  so neither the claim nor the drop pays for the snapshot's tables.
   It needs a `jskit test --databases` run, and fails outside one, naming it.
   Never build slots of your own in a global setup.
 - A test that runs migrations up or down, or otherwise changes the tables,
