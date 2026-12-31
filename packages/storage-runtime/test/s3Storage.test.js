@@ -308,7 +308,7 @@ test("a clear past 1,000 objects deletes every batch before it refuses, naming e
     assert.match(error.message, new RegExp(`S3 did not delete ${kept} \\(AccessDenied\\), ${alsoKept} \\(AccessDenied\\)\\.$`, "u"));
     return true;
   });
-  assert.deepEqual(deletesOf(bucket).map((request) => request.deleted.length), [999, 1000, 499], "every batch is sent");
+  assert.deepEqual(deletesOf(bucket).map((request) => request.deleted.length), [1000, 1000, 500], "every batch is sent");
   assert.deepEqual([...bucket.objects.keys()].sort(), [kept, alsoKept].sort());
 });
 
