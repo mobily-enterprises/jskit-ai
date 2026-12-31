@@ -37,7 +37,6 @@ import diagnosticsChannel from "node:diagnostics_channel";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { assertNoRetiredVariables } from "@jskit-ai/kernel/server/runtime/appEnvironment";
 import { appEnvironment, isStagingOrProduction } from "@jskit-ai/kernel/shared/support/appEnvironment";
@@ -45,14 +44,14 @@ import { parseDatabaseUrl, resolveKnexConnectionFromEnvironment, resolveKnexPool
 import { detectDialectFromClient } from "../shared/dialect.js";
 import { RUNTIME_QUERY_CHANNEL } from "./database.js";
 import { loadKnexFactory } from "./knexFactory.js";
-import { createMysqlPackageTestKnex, letteredCopies } from "./mysqlPackageTestDatabase.js";
+import { createMysqlPackageTestKnex } from "./mysqlPackageTestDatabase.js";
+import { claimPostgresCopy } from "./postgresTestDatabaseCopy.js";
 import { backgroundRestores, markUsed } from "./testDatabaseClaims.js";
 import { dropTestDatabaseCopies, rememberTestDatabaseCopies } from "./testDatabaseCopies.js";
 import { holdingRun, whileHeld } from "./testDatabaseRunLock.js";
 import {
   DIALECTS,
   POSTGRES_INSUFFICIENT_PRIVILEGE,
-  POSTGRES_MAINTENANCE_DATABASE,
   dialectOf,
   fillConnections,
   ledgerOf,
@@ -74,8 +73,6 @@ const RUN_SETTINGS_FILE = "settings.json";
 // The run's settings file, in the environment of each file of a `jskit test --databases` run (testDatabaseFile.js),
 // for claimTestDatabaseCopy().
 const RUN_SETTINGS_VARIABLE = "JSKIT_TEST_DATABASE_SETTINGS";
-// How long a claim of a lettered copy waits for one to come free.
-const COPY_CLAIM_TIMEOUT_MS = 60_000;
 const TEST_DATABASE_FILE = fileURLToPath(new URL("./testDatabaseFile.js", import.meta.url));
 const LOCKFILE = "package-lock.json";
 
@@ -674,66 +671,9 @@ async function claimTestDatabaseCopy(context, { environment, empty = false }) {
       pool: PACKAGE_TEST_POOL, fill });
     return { database: knex.client.config.connection.database, knex };
   }
-  return claimPostgresCopy(context, { knexFactory, knexConfig, snapshot, base: databases[0], empty });
-}
-
-/**
- * claimTestDatabaseCopy() on PostgreSQL: the first lettered copy of `base` whose advisory lock no other session holds,
- * the lock held by a session of its own on the maintenance database for as long as the test runs, recreated from the
- * snapshot database, or created empty.
- */
-async function claimPostgresCopy(context, { knexFactory, knexConfig, snapshot, base, empty }) {
-  const admin = knexFactory({ client: "pg", connection: { ...knexConfig.connection, database: POSTGRES_MAINTENANCE_DATABASE },
-    pool: { min: 0, max: 1 } });
-  let session;
-  const on = (sql, bindings = []) => admin.raw(sql, bindings).connection(session);
-  const giveUp = async () => {
-    try {
-      if (session) await admin.client.releaseConnection(session);
-    } finally {
-      await admin.destroy();
-    }
-  };
-  let database = "";
-  try {
-    session = await admin.client.acquireConnection();
-    for (const deadline = Date.now() + COPY_CLAIM_TIMEOUT_MS; !database; await delay(250)) {
-      for (const name of letteredCopies(base)) {
-        const { rows: [{ claimed }] } = await on("SELECT pg_try_advisory_lock(hashtext(?)) AS claimed", [name]);
-        if (claimed) {
-          database = name;
-          break;
-        }
-      }
-      if (!database && Date.now() >= deadline) {
-        throw new Error(`All 26 lettered copies of ${base} are held by other tests, and none came free within ` +
-          `${COPY_CLAIM_TIMEOUT_MS / 1000}s: let some finish, or run fewer at once.`);
-      }
-    }
-  } catch (error) {
-    await giveUp();
-    throw error;
-  }
-  let knex = null;
-  // From here the test's teardown drops the copy, whatever the test or the restore does.
-  context.after(async () => {
-    try {
-      await knex?.destroy();
-      await on("DROP DATABASE IF EXISTS ??", [database]);
-      await on("SELECT pg_advisory_unlock(hashtext(?))", [database]);
-    } finally {
-      await giveUp();
-    }
-  });
-  if (empty) {
-    await on("DROP DATABASE IF EXISTS ??", [database]);
-    await on("CREATE DATABASE ??", [database]);
-  } else {
-    await restoreTestDatabase(knexConfig, database, snapshot);
-  }
-  knex = knexFactory({ client: "pg", connection: { ...knexConfig.connection, database },
-    pool: { ...resolveKnexPool("pg"), ...PACKAGE_TEST_POOL } });
-  return { database, knex };
+  return claimPostgresCopy(context, { knexFactory, connection: knexConfig.connection,
+    pool: { ...resolveKnexPool("pg"), ...PACKAGE_TEST_POOL }, restore: (database) => restoreTestDatabase(knexConfig, database, snapshot),
+    base: databases[0], empty });
 }
 
 /**
