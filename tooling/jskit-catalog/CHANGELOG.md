@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fix.** `jskit check`'s import part (`imports/missing-subpath`), which `jskit update` and `jskit add` also run and roll back on, refused a Vite query or fragment import of a file the package exports, such as `import contract from "@jskit-ai/payments-core/docs/contract.md?raw"`: it looked the subpath up in the package's `exports` with its `?raw` still on, so it found no such subpath. Now the query or fragment (`?raw`, `?url`, `?inline`, `?worker`, any `?...` or `#...`) is left off before the subpath is resolved, a subpath the package does not export is still reported with the import as written, and the names such an import takes are not judged, as Vite, not the module, gives them. `missingImports.test.js` covers it.
+
 - **Fix.** `jskit test` ends a run whose file it stopped when that file's exit never ends because work a test left in Node's thread pool never returns, such as an `open()` of a FIFO no process opens to write: Node waits for its thread pool as a process exits. A file writing coverage (`NODE_V8_COVERAGE`) or a profile was left to finish its exit however long it took, so the run waited for ever on a file already stopped; now a file whose own stop made its exit is stopped from outside its linger bound after it began to exit, as any other file, and the report says its exit waited on work in Node's thread pool or on its `process.on("exit")` listeners. A file exiting by itself is still left to finish writing its coverage or profile. `testFileStop.test.js` covers it.
 
 ## 0.3.2 - 2026-12-31
