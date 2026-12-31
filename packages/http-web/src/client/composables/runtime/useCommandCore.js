@@ -45,9 +45,21 @@ function useCommandCore({
   const messageType = feedback.messageType;
 
   // A refusal the screen shows itself, such as in a dialog, is left to it: the command's feedback stays empty and the
-  // shell reports nothing. Every other failure reports through the feedback.
+  // shell reports nothing. Every other failure reports through the feedback, also one whose handlesError throws: its
+  // exception must not replace the refusal it was asked about.
+  function screenHandles(error) {
+    if (!handlesError) {
+      return false;
+    }
+    try {
+      return handlesError(error) === true;
+    } catch {
+      return false;
+    }
+  }
+
   function reportFailure(error) {
-    if (handlesError && handlesError(error) === true) {
+    if (screenHandles(error)) {
       return;
     }
     feedback.error(error, text(messages.error) || t("jskit.http.feedback.actionFailed"));

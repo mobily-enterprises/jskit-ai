@@ -75,7 +75,7 @@ async function listAllKeys(client, bucketUrl, keyPrefix) {
 
 /**
  * Deletes `keys` (whole object keys, at most 1,000) in one DeleteObjects request, as S3 asks: with the body's SHA-256
- * checksum, and quiet, so the answer lists only the keys S3 could not delete, which refuse here by name.
+ * checksum, and quiet, so the answer lists only the keys S3 could not delete, which it answers, each with S3's code.
  * @param {{ fetch: (url: string, init?: RequestInit) => Promise<Response> }} client
  * @param {string} bucketUrl
  * @param {string[]} keys
@@ -89,12 +89,9 @@ async function deleteKeys(client, bucketUrl, keys) {
   if (!response.ok) {
     throw new Error(`[unstorage] [s3] [POST] ${url}: ${response.status} ${response.statusText} ${xml}`);
   }
-  const failed = [...xml.matchAll(/<Error>([\s\S]*?)<\/Error>/gu)].map(([, error]) => {
+  return [...xml.matchAll(/<Error>([\s\S]*?)<\/Error>/gu)].map(([, error]) => {
     return `${firstMatch(error, "Key")} (${firstMatch(error, "Code")})`;
   });
-  if (failed.length > 0) {
-    throw new Error(`[unstorage] [s3] [POST] ${url}: S3 did not delete ${failed.join(", ")}.`);
-  }
 }
 
 /**
@@ -129,10 +126,15 @@ function prefixS3Driver(driver, { prefix = "", endpoint, bucket, region, accessK
 
   const listing = {
     getKeys: (base) => listKeys(base),
+    // Every batch is sent, then the keys S3 did not delete refuse together, by name.
     async clear(base) {
       const keys = await listAllKeys(client, bucketUrl, prefixed(base));
+      const failed = [];
       for (let start = 0; start < keys.length; start += DELETE_BATCH_SIZE) {
-        await deleteKeys(client, bucketUrl, keys.slice(start, start + DELETE_BATCH_SIZE));
+        failed.push(...(await deleteKeys(client, bucketUrl, keys.slice(start, start + DELETE_BATCH_SIZE))));
+      }
+      if (failed.length > 0) {
+        throw new Error(`[unstorage] [s3] [POST] ${bucketUrl}?delete: S3 did not delete ${failed.join(", ")}.`);
       }
     }
   };

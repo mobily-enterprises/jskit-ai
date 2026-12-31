@@ -94,6 +94,11 @@ test("a selected tab already clear of both edges, or wider than the row, moves t
   assert.deepEqual(element.scrolls, [], "a tab in view leaves the row where it is");
   scrollSectionTabIntoView(tabIn(element, 100, 900));
   assert.deepEqual(element.scrolls, [{ left: 100 - SECTION_TAB_ROW_INSET, behavior: "auto" }], "its start shows");
+  // A right-to-left row starts at its right edge, so a tab wider than it shows its right edge.
+  const rtl = row({ style: { overflowX: "auto", direction: "rtl" } });
+  scrollSectionTabIntoView(tabIn(rtl.element, 100, 900));
+  assert.deepEqual(rtl.element.scrolls, [{ left: 900 - (300 - SECTION_TAB_ROW_INSET), behavior: "auto" }],
+    "a right-to-left tab's start shows");
 });
 
 test("a tab scrolls only the row that scrolls sideways, never the page, and nothing when its row fits", () => {

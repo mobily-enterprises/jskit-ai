@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -14,6 +14,7 @@ import { testConcurrency } from "../scripts/testing/budget.mjs";
 import { browserTestWorkers } from "../scripts/browser-tests.mjs";
 import { planTestRuns, runnerInvocation, withTimeReporter } from "../scripts/testing/command.mjs";
 import { checkTestTimes, FILE_TIMES, fileStop, writeFileStops } from "../scripts/testing/time-report.mjs";
+import { processOf } from "../scripts/testing/file-stop.mjs";
 import { checkTestRuns, formatTestRunsReport } from "../scripts/testing/runs.mjs";
 import { useTestAppEnvironment } from "../scripts/testing/environment.mjs";
 import { testEnvironment } from "./support/environment.js";
@@ -21,7 +22,8 @@ import { testEnvironment } from "./support/environment.js";
 const execFileAsync = promisify(execFile);
 
 // Whether a process has ended. One that ended but that no parent has reaped yet (a zombie, as where the container's
-// first process never reaps its orphans) still answers kill(pid, 0); its state in /proc says it has ended.
+// first process never reaps its orphans) still answers kill(pid, 0); the runner's own reading of it (processOf(), from
+// /proc or ps) says it has ended.
 function processEnded(pid) {
   try {
     process.kill(pid, 0);
@@ -29,11 +31,7 @@ function processEnded(pid) {
     if (error.code === "ESRCH") return true;
     throw error;
   }
-  try {
-    return readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").at(-1).startsWith("Z");
-  } catch {
-    return true;
-  }
+  return processOf(pid).state === "gone";
 }
 const CLI_PATH = fileURLToPath(new URL("../scripts/jskit.mjs", import.meta.url));
 const ALONE_LINE = "// jskit-test: alone - it rewrites the shared fixture directory";

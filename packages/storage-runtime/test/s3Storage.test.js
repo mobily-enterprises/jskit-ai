@@ -292,6 +292,26 @@ test("a clear whose objects S3 does not delete refuses, naming each such key", a
   assert.deepEqual([...bucket.objects.keys()].sort(), ["jskit/notes/a&b", "jskit/notes/kept"]);
 });
 
+test("a clear past 1,000 objects deletes every batch before it refuses, naming each key S3 did not delete", async (t) => {
+  const bucket = await startBucket(t);
+  const ours = bulkKeys(2500).map((key) => `jskit/${key}`);
+  for (const key of ours) {
+    bucket.objects.set(key, Buffer.from(key));
+  }
+  // One key S3 keeps in the first batch of 1,000 and one in the last.
+  const [kept, alsoKept] = [ours[0], ours[2400]];
+  bucket.undeletable.add(kept);
+  bucket.undeletable.add(alsoKept);
+  const storage = await startStorage(t, s3Env(bucket.endpoint, { JSKIT_STORAGE_S3_PREFIX: "jskit" }));
+
+  await assert.rejects(storage.clear(), (error) => {
+    assert.match(error.message, new RegExp(`S3 did not delete ${kept} \\(AccessDenied\\), ${alsoKept} \\(AccessDenied\\)\\.$`, "u"));
+    return true;
+  });
+  assert.deepEqual(deletesOf(bucket).map((request) => request.deleted.length), [1000, 1000, 500], "every batch is sent");
+  assert.deepEqual([...bucket.objects.keys()].sort(), [kept, alsoKept].sort());
+});
+
 test("with JSKIT_STORAGE_S3_PREFIX a key with a . or .. segment refuses before any request", async (t) => {
   const bucket = await startBucket(t);
   seedNeighbours(bucket);

@@ -10,6 +10,7 @@ and the continuous-integration workflows of the JSKIT repository.
 - `scripts/build-agent-docs.mjs`
 - `scripts/check-generated-files.mjs`
 - `scripts/check-ci-contract.mjs`
+- `scripts/test-postgres.mjs`
 - `.github/workflows/verify.yml`
 - `.github/workflows/publish-packages.yml`
 
@@ -30,7 +31,10 @@ package's test files as one pool; given files, it runs only those, `--list`
 prints the files it would run, and node's `--test-reporter` and
 `--test-reporter-destination` pairs hand every file's tests to those reporters,
 with the run's counts once (a check reads which tests ran from its JUnit
-report). Releases run through the
+report). `npm run test:postgres` runs the `*.postgres.test.js` files and the
+data tests that take the run's Knex on PostgreSQL; given files, named as paths
+from the repository, it runs only those, and it refuses a named file it does
+not take. Releases run through the
 published `@jskit-ai/release` tool, explained in `release.md`; the root
 `package.json` `jskitRelease` field declares JSKIT's regeneration step and
 nested pattern/example manifests for it.

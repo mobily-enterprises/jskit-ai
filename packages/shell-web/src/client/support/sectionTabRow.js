@@ -42,7 +42,10 @@ function scrollSectionTabIntoView(tab, { smooth = false } = {}) {
   const tabBox = tab.getBoundingClientRect();
   const pastStart = tabBox.left - (rowBox.left + SECTION_TAB_ROW_INSET);
   const pastEnd = tabBox.right - (rowBox.right - SECTION_TAB_ROW_INSET);
-  const left = pastStart < 0 ? pastStart : pastEnd > 0 ? Math.min(pastEnd, pastStart) : 0;
+  // A tab wider than the room between the fades shows its start: its left edge, or its right in a right-to-left row.
+  const wider = tabBox.right - tabBox.left > rowBox.right - rowBox.left - 2 * SECTION_TAB_ROW_INSET;
+  const rightToLeft = windowOf(tab).getComputedStyle(row).direction === "rtl";
+  const left = wider ? (rightToLeft ? pastEnd : pastStart) : pastStart < 0 ? pastStart : Math.max(pastEnd, 0);
   if (left === 0) {
     return;
   }

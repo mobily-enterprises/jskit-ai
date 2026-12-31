@@ -598,6 +598,54 @@ test("bootstrap placement runtime follows a system colour scheme change after lo
   assert.equal(listeners.size, 0);
 });
 
+// Where the browser refuses local storage (site data blocked), the preference the server sent is the one followed: a
+// person who chose dark keeps it when the system scheme turns light.
+test("bootstrap placement runtime keeps a chosen dark theme through a scheme change where local storage is refused", async (context) => {
+  const listeners = new Set();
+  let prefersDark = true;
+  const media = {
+    get matches() {
+      return prefersDark;
+    },
+    addEventListener: (type, listener) => listeners.add(listener),
+    removeEventListener: (type, listener) => listeners.delete(listener)
+  };
+  globalThis.window = {
+    get localStorage() {
+      throw new Error("The operation is insecure.");
+    },
+    matchMedia: () => media
+  };
+  context.after(() => {
+    delete globalThis.window;
+  });
+  const themeController = createVuetifyThemeController("light");
+  const runtime = createTestRuntime({
+    placementRuntime: createPlacementRuntimeStub(),
+    router: createRouterStub("/w/acme/dashboard"),
+    vueApp: createVueAppWithThemeController(themeController)
+  });
+
+  await runtime.initialize();
+  await runtime.applyBootstrapPayload({
+    request: createBootstrapRequest("/w/acme/dashboard", "acme"),
+    payload: {
+      session: { authenticated: true, userId: "1" },
+      userSettings: { theme: "dark" },
+      workspaces: [{ id: "1", slug: "acme", name: "Workspace" }],
+      permissions: []
+    }
+  });
+  assert.equal(themeController.global.name.value, "workspace-dark");
+
+  prefersDark = false;
+  for (const listener of [...listeners]) {
+    listener({ matches: false });
+  }
+  assert.equal(themeController.global.name.value, "workspace-dark", "the chosen dark theme stays");
+  runtime.shutdown();
+});
+
 test("bootstrap placement runtime applies workspace palette and clears it when leaving workspace routes", async () => {
   const placementRuntime = createPlacementRuntimeStub();
   const router = createRouterStub("/w/acme/dashboard");

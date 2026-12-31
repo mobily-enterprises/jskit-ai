@@ -142,6 +142,12 @@ function useCrudAddEdit({
   const defaultFieldErrorKeys = normalizedFields.map((field) => field.key);
   const providedFieldErrorKeys = normalizeFieldErrorKeys(normalizedAddEditOptions.fieldErrorKeys);
   const fieldErrorKeys = providedFieldErrorKeys.length > 0 ? providedFieldErrorKeys : defaultFieldErrorKeys;
+  // A field filled from the route (routeParamKey) is not drawn by the screen's fields: the form still holds its error,
+  // but does not name it as shown, so the shell's snackbar shows a refusal of it.
+  const routeBoundFieldKeys = new Set(
+    normalizedFields.filter((field) => String(field.routeParamKey || "").trim()).map((field) => field.key)
+  );
+  const shownFieldErrorKeys = fieldErrorKeys.filter((key) => !routeBoundFieldKeys.has(key));
   const providedModel = normalizedAddEditOptions.model;
   const hasProvidedModel = Boolean(providedModel && typeof providedModel === "object" && !Array.isArray(providedModel));
   const form = hasProvidedModel ? providedModel : reactive(asPlainObject(createModel(normalizedFields)));
@@ -235,6 +241,7 @@ function useCrudAddEdit({
     transport: resolvedTransport,
     model: form,
     fieldErrorKeys,
+    shownFieldErrorKeys,
     input: resolvedInput,
     buildRawPayload: resolveBuildRawPayload,
     mapLoadedToModel: effectiveMapLoadedToModel,

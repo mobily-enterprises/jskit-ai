@@ -21,7 +21,7 @@
 }
 
 /*
- * A link in running text is drawn in the scheme's primary role, underlined, in light and dark. Vuetify gives a bare
+ * A link in running text is drawn in the scheme's primary role, in light and dark. Vuetify gives a bare
  * link no colour, so the browser's own blue and visited purple showed. It sits in Vuetify's lowest layer, so every
  * component that draws a link of its own (a button, list item, card or chip with `to`), every colour class and every
  * app rule keeps its colour.
@@ -29,6 +29,11 @@
 @layer vuetify-core {
   a {
     color: rgb(var(--v-theme-primary));
+  }
+
+  /* On a surface drawn in a strong colour role, primary text would not show: a link takes the surface's own text colour. */
+  :is(.v-snackbar, .v-alert--variant-flat, .v-alert--variant-elevated, .bg-primary, .bg-secondary, .bg-tertiary, .bg-error, .bg-success, .bg-info, .bg-warning, .bg-inverse-surface) a {
+    color: inherit;
   }
 }
 

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   APP_ENVIRONMENT_BAND_HEIGHT,
@@ -117,4 +118,10 @@ test("the banner fits the band the shell's layout reserves for it, and the layou
   installAppEnvironmentBanner({ documentObject: production });
   assert.equal(appEnvironmentBannerShown(production), false, "production shows none");
   assert.equal(appEnvironmentBannerShown(null), false, "no document");
+});
+
+test("a layout of the app's own imports what it needs to reserve the band from the shell's client entry", () => {
+  const clientIndex = readFileSync(new URL("../src/client/index.js", import.meta.url), "utf8");
+  assert.match(clientIndex,
+    /export \{\s*APP_ENVIRONMENT_BAND_HEIGHT,\s*appEnvironmentBannerShown\s*\} from "\.\/appEnvironment\/appEnvironmentBanner\.js";/u);
 });

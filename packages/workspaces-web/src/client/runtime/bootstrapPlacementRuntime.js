@@ -8,7 +8,9 @@ import { normalizePermissionList } from "@jskit-ai/http-web/client/lib/permissio
 import {
   followSystemColorScheme,
   persistBootstrapThemePreference,
+  readPersistedThemePreference,
   resolveBootstrapThemeName,
+  resolveBootstrapThemePreference,
   setVuetifyPrimaryColorOverride,
   resolveVuetifyThemeController,
   setVuetifyThemeName
@@ -28,6 +30,7 @@ import {
   resolveRouteState
 } from "./bootstrapPlacementRuntimeHelpers.js";
 import { resolveErrorStatusCode } from "../support/runtimeNormalization.js";
+import { pageLocalStorage } from "../browser.js";
 
 /**
  * @param {object} options
@@ -231,6 +234,10 @@ function createBootstrapPlacementRuntime({
     return vuetifyThemeController;
   }
 
+  // The theme preference last applied from a bootstrap payload: what a scheme change follows where the browser refuses
+  // local storage, which otherwise holds it (and what an account settings screen saves there).
+  let appliedThemePreference = readPersistedThemePreference();
+
   function applyThemeFromBootstrapPayload(payload = {}, reason = "manual") {
     const themeController = getVuetifyThemeController();
     if (!themeController) {
@@ -240,6 +247,7 @@ function createBootstrapPlacementRuntime({
     try {
       const nextThemeName = resolveBootstrapThemeName(payload);
       setVuetifyThemeName(themeController, nextThemeName);
+      appliedThemePreference = resolveBootstrapThemePreference(payload);
       persistBootstrapThemePreference(payload);
     } catch (error) {
       logger.warn(
@@ -453,6 +461,7 @@ function createBootstrapPlacementRuntime({
     if (themeController) {
       cleanup.push(
         followSystemColorScheme(themeController, {
+          preference: () => (pageLocalStorage() ? readPersistedThemePreference() : appliedThemePreference),
           onChange: () => applyWorkspaceColorFromPlacementContext("color-scheme")
         })
       );

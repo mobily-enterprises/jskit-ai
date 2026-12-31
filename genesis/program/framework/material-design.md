@@ -44,7 +44,12 @@ application's own as `$name`. Typography uses Roboto Flex unless `brand` or
 `plain` names another family. The options carry JSKIT's Material 3 component
 defaults; `material.css` sets what props cannot, in Vuetify's
 `vuetify-overrides` cascade layer so the application's own props and utility
-classes still win, without `!important`. In a browser, creating the options
+classes still win, without `!important`. Its element defaults sit in Vuetify's
+lowest layer, `vuetify-core`: a link in running text takes the `primary` role
+(on a surface in a strong colour role, that surface's text colour), and a
+paragraph has no top margin of its own. A switch that is off draws Material 3's
+unselected switch: a `surface-container-highest` track with an `outline`
+border and an `outline` thumb. In a browser, creating the options
 also adds key listeners on the window, once per window, that end a keyboard
 ripple left on a control whose own key handler moved focus away, and starts
 loading the theme's typefaces.

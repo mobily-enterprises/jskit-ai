@@ -3,12 +3,11 @@
 // each a schema of its own. `npm run verify` runs the packages' tests on MariaDB, where the PostgreSQL ones skip, so
 // this is a whole run's PostgreSQL half, and CI's PostgreSQL job. It picks the files itself, so a new one is never
 // left out of a list kept by hand. `npm run test:postgres -- <file>...` runs only those of its files, named as paths from
-// the repository, as `npm run test:packages -- <file>...` narrows its own, and refuses a named file it does not take.
+// the repository, and refuses a named file it does not take.
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { namedTestGroups } from "./test-packages.mjs";
 import { packageTestFiles, runKnexTestFiles, testRunEnvironment } from "./test-sqlite.mjs";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
@@ -27,8 +26,11 @@ function postgresTestFiles(rootDir = ROOT_DIR) {
  * @param {string[]} names files, from the repository
  */
 function namedPostgresTestFiles(names, rootDir = ROOT_DIR) {
-  const { files, untaken } = namedTestGroups([{ cwd: path.resolve(rootDir), args: postgresTestFiles(rootDir) }], names, rootDir);
-  return { files, untaken };
+  const files = postgresTestFiles(rootDir);
+  if (names.length === 0) return { files, untaken: [] };
+  // The run's files are exact paths, so a name is matched against them as one, never planned as a test:packages run is.
+  const named = new Set(names.map((name) => path.relative(rootDir, path.resolve(rootDir, name))));
+  return { files: files.filter((file) => named.has(file)), untaken: [...named].filter((name) => !files.includes(name)) };
 }
 
 /**

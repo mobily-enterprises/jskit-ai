@@ -15,16 +15,26 @@ test("a PostgreSQL copy is made file by file only where the server skips its dis
 
 /**
  * A stand-in PostgreSQL server for claimPostgresCopy(): a Knex factory whose statements are recorded, whose advisory
- * locks are held per name until unlocked, and whose `DROP DATABASE` never answers when `dropsHang` is set, as one
- * waiting on PostgreSQL's checkpoint under load may not within an after hook's bound.
+ * locks are held per name until unlocked, and whose databases (`existing`) are made by CREATE DATABASE or a restore and
+ * removed by DROP DATABASE. A `DROP DATABASE` of a database that exists never answers when `dropsHang` is set, as one
+ * waiting on PostgreSQL's checkpoint under load may not within a test's or an after hook's bound; dropping one that does
+ * not exist returns at once, as PostgreSQL's does.
  */
-function standInServer({ dropsHang = false } = {}) {
+function standInServer({ dropsHang = false, existing = [] } = {}) {
   const statements = [];
   const locks = new Set();
+  const databases = new Set(existing);
   const destroyed = [];
   const answer = (sql, [name] = []) => {
     statements.push({ sql, name });
-    if (sql.startsWith("DROP DATABASE")) return dropsHang ? new Promise(() => {}) : Promise.resolve();
+    if (sql.startsWith("DROP DATABASE")) {
+      if (!databases.has(name)) return Promise.resolve();
+      if (dropsHang) return new Promise(() => {});
+      databases.delete(name);
+      return Promise.resolve();
+    }
+    if (sql.startsWith("CREATE DATABASE")) databases.add(name);
+    if (sql.includes("pg_database")) return Promise.resolve({ rows: name.filter((each) => databases.has(each)).map((datname) => ({ datname })) });
     if (sql.includes("pg_try_advisory_lock")) {
       const claimed = !locks.has(name);
       locks.add(name);
@@ -40,7 +50,7 @@ function standInServer({ dropsHang = false } = {}) {
       destroyed.push(config.connection.database);
     }
   });
-  return { knexFactory, statements, locks, destroyed };
+  return { knexFactory, statements, locks, databases, destroyed };
 }
 
 /** A test context whose teardown the test runs itself. */
@@ -71,7 +81,10 @@ const claimOptions = (server, restored, empty = false) => ({
   knexFactory: server.knexFactory,
   connection: { host: "127.0.0.1", database: "app_test" },
   pool: { min: 0, max: 1 },
+  // A restore drops the copy and creates it again from the snapshot, as postgres.restore() does.
   restore: async (database) => {
+    await server.knexFactory({ connection: {} }).raw("DROP DATABASE IF EXISTS ??", [database]).connection();
+    await server.knexFactory({ connection: {} }).raw("CREATE DATABASE ?? TEMPLATE ??", [database, "app_test"]).connection();
     restored.push(database);
   },
   base: "app_test",
@@ -95,24 +108,41 @@ test("a claimed PostgreSQL copy's teardown returns without dropping it, so a slo
   assert.deepEqual(server.destroyed.sort(), ["app_test_a", "postgres"]);
 });
 
-test("the next claim of a copy a teardown left recreates it, from the snapshot or empty", async () => {
-  const server = standInServer();
+test("the next claim takes a copy no teardown left, so it drops no database and waits on no checkpoint", async () => {
+  const server = standInServer({ dropsHang: true });
   const restored = [];
   const first = teardown();
   await claimPostgresCopy(first.context, claimOptions(server, restored));
   await first.run();
+  assert.deepEqual([...server.databases], ["app_test_a"], "the teardown leaves its copy");
+  for (const empty of [false, true]) {
+    const next = teardown();
+    const claim = claimPostgresCopy(next.context, claimOptions(server, restored, empty));
+    assert.equal(await settlesWithin(claim, 1000), true, `a claim${empty ? " of an empty copy" : ""} drops no left copy`);
+    const { database } = await claim;
+    assert.equal(database, empty ? "app_test_c" : "app_test_b");
+    await next.run();
+  }
+  assert.deepEqual(restored, ["app_test_a", "app_test_b"], "the snapshot is restored into each copy it gives");
+});
 
+test("a claim recreates a copy a teardown left only when every free copy was left, from the snapshot or empty", async () => {
+  const letters = "abcdefghijklmnopqrstuvwxyz".split("").map((letter) => `app_test_${letter}`);
+  const server = standInServer({ existing: letters });
+  const restored = [];
+  const holder = teardown();
+  await claimPostgresCopy(holder.context, claimOptions(server, restored));
   const second = teardown();
   const { database } = await claimPostgresCopy(second.context, claimOptions(server, restored));
-  assert.equal(database, "app_test_a");
-  assert.deepEqual(restored, ["app_test_a", "app_test_a"], "the snapshot is restored into it again");
+  assert.equal(database, "app_test_b", "the first copy no other test holds");
+  assert.deepEqual(restored, ["app_test_a", "app_test_b"], "the snapshot is restored into it again");
   await second.run();
-
   const third = teardown();
   const before = server.statements.length;
   const { database: empty } = await claimPostgresCopy(third.context, claimOptions(server, restored, true));
-  assert.equal(empty, "app_test_a");
+  assert.equal(empty, "app_test_b");
   assert.deepEqual(server.statements.slice(before).filter(({ sql }) => /^(DROP|CREATE) DATABASE/u.test(sql)),
-    [{ sql: "DROP DATABASE IF EXISTS ??", name: "app_test_a" }, { sql: "CREATE DATABASE ??", name: "app_test_a" }]);
+    [{ sql: "DROP DATABASE IF EXISTS ??", name: "app_test_b" }, { sql: "CREATE DATABASE ??", name: "app_test_b" }]);
   await third.run();
+  await holder.run();
 });
