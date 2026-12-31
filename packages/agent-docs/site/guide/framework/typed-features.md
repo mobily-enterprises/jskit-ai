@@ -1433,8 +1433,10 @@ the last run's largest app server reached.**
   to, an `exit` listener never ending. That exit window covers Node's own exit
   work too, but a file writing coverage (`NODE_V8_COVERAGE`) or a profile
   (`--cpu-prof`, `--heap-prof`, `--prof`) is left to finish, with a line saying
-  how long it has been exiting, and the report says the longest any file's
-  exit took. Either stop, from outside or the file's own, also ends the
+  how long it has been exiting, unless its own stop made that exit: Node waits
+  for its thread pool as a process exits, so a call a test left running there
+  (an `open()` of a FIFO no process opens to write) would hold the exit for
+  ever. The report says the longest any file's exit took. Either stop, from outside or the file's own, also ends the
   processes the file started, one started with `spawn(…, { detached: true })`
   included; a daemon that forked again and was handed to init is left
   running. The stop from outside works on Linux, and on macOS by `ps`, not yet
