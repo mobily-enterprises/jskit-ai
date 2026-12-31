@@ -139,6 +139,8 @@ const router = createRouter({
     // An app whose "/" is not its app names where a sign-in lands.
     { path: "/auth/landing/login", component: { render: () => h(DefaultLoginView, { fallbackReturnTo: "/home?landed=app" }) } },
     { path: "/auth/branded/login", component: branded(DefaultLoginView) },
+    // An auth surface whose layout draws its own app bar around the view.
+    { path: "/auth/app-bar/login", component: DefaultLoginView, meta: { appBar: true } },
     { path: "/auth/branded/reset-password", component: branded(DefaultResetPasswordView) },
     { path: "/auth/branded/signout", component: branded(DefaultSignOutView) },
     // An app that names its own icon for a field, and keeps JSKIT's for the others.
@@ -149,7 +151,8 @@ const router = createRouter({
     { path: "/auth/pattern/signout", component: PatternSignOutPage }
   ]
 });
-// A page in the shell's layout (`meta.shell`) has the layout's main; the others have a plain one. Only the console
+// A page in the shell's layout (`meta.shell`) has the layout's main; one with `meta.appBar` has its own app bar above a
+// plain main, as an auth surface's layout can draw; the others have a plain main. Only the console
 // page is in the layout, so only it loads the layout: the sign-in pages load what they did before.
 const ShellLayout = defineAsyncComponent(() => import("@jskit-ai/shell-web/client/components/ShellLayout"));
 const app = createApp({
@@ -158,7 +161,10 @@ const app = createApp({
     return () => h(components.VApp, null, {
       default: () => route.meta.shell
         ? h(ShellLayout, { title: "Console" }, { default: () => h(RouterView) })
-        : h(components.VMain, null, { default: () => h(RouterView) })
+        : [
+            route.meta.appBar ? h(components.VAppBar, { title: "Racerlog", "data-testid": "fixture-app-bar" }) : null,
+            h(components.VMain, null, { default: () => h(RouterView) })
+          ]
     });
   }
 });
