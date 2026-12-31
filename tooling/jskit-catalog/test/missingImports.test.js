@@ -136,6 +136,43 @@ test("a subpath the installed package's exports map no longer has is reported", 
   });
 });
 
+test("a Vite query or fragment import (?raw, ?url, ?inline, #...) resolves the subpath without it, and one not exported is still reported", async () => {
+  await withProject({
+    ...APP,
+    ...FIXTURE_PACKAGE,
+    "node_modules/@jskit-ai/fixture-docs/package.json": {
+      name: "@jskit-ai/fixture-docs",
+      version: "0.3.0",
+      type: "module",
+      exports: { "./docs/*": "./docs/*", "./styles/theme.css": "./styles/theme.css" }
+    },
+    "node_modules/@jskit-ai/fixture-docs/docs/contract.md": "# Contract\n",
+    "node_modules/@jskit-ai/fixture-docs/styles/theme.css": ":root {}\n",
+    "node_modules/@jskit-ai/fixture-docs/hidden/notes.md": "# Not exported\n",
+    "src/client/docs.js": [
+      "import contract from \"@jskit-ai/fixture-docs/docs/contract.md?raw\";",
+      "import contractUrl from \"@jskit-ai/fixture-docs/docs/contract.md?url\";",
+      "import theme from \"@jskit-ai/fixture-docs/styles/theme.css?inline\";",
+      "import \"@jskit-ai/fixture-docs/styles/theme.css#dark\";",
+      "import notes from \"@jskit-ai/fixture-docs/hidden/notes.md?raw\";",
+      "import absent from \"@jskit-ai/fixture-docs/docs/absent.md?raw\";",
+      "export { contract, contractUrl, theme, notes, absent };",
+      ""
+    ].join("\n")
+  }, async (root) => {
+    const result = await checkMissingImports({ projectRoot: root });
+    assert.deepEqual(findingLines(result), ["src/client/docs.js:5 imports/missing-subpath", "src/client/docs.js:6 imports/missing-subpath"]);
+    assert.equal(result.findings[0].message,
+      "@jskit-ai/fixture-docs/hidden/notes.md?raw is not exported by the installed @jskit-ai/fixture-docs 0.3.0 (its " +
+      "package.json \"exports\" has no \"./hidden/notes.md\"), so the app fails at load (ERR_PACKAGE_PATH_NOT_EXPORTED). " +
+      "node_modules/@jskit-ai/fixture-docs/CHANGELOG.md names what replaced it: import that instead, or stay on the " +
+      "earlier release line, which exports it.");
+    assert.equal(result.findings[1].message,
+      "@jskit-ai/fixture-docs/docs/absent.md?raw resolves to ./docs/absent.md, which the installed @jskit-ai/fixture-docs " +
+      "0.3.0 does not have, so the app fails at load (ERR_MODULE_NOT_FOUND). Reinstall it with npm ci.");
+  });
+});
+
 test("names reached through export * and export { a as b } re-exports are found; an export * from CommonJS is never reported", async () => {
   await withProject({
     ...APP,

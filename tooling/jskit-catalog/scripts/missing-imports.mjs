@@ -19,7 +19,9 @@ import { formatSkipped, lintSkipped } from "./lint-ignores.mjs";
 // running that module would tell its names: such a name is counted, never reported.
 
 const SCOPE = "@jskit-ai/";
-const SPECIFIER = /^(@jskit-ai\/[^/]+)(\/.*)?$/u;
+// A package name, its subpath, and a query or fragment Vite reads off before it resolves the file (?raw, ?url, ?inline,
+// ?worker, #...), which the package's "exports" never names.
+const SPECIFIER = /^(@jskit-ai\/[^/?#]+)(\/[^?#]*)?([?#].*)?$/u;
 const BARE_SPECIFIER = /^((?:@[^/]+\/)?[^/]+)(\/.*)?$/u;
 // The conditions Node matches for an import, in the exports map's own order of keys.
 const NODE_CONDITIONS = new Set(["node", "import", "module-sync", "default"]);
@@ -325,7 +327,7 @@ async function checkMissingImports({ projectRoot }) {
       }
       for (const { specifier, line, names } of jskitImports(program)) {
         read = true;
-        const [, packageName, rest] = SPECIFIER.exec(specifier) || [];
+        const [, packageName, rest, query] = SPECIFIER.exec(specifier) || [];
         // A package that is not installed fails the JSKIT graph check, or is not the app's to load.
         const installed = packageName && await installedPackage(state, directory, packageName);
         if (!installed) continue;
@@ -348,7 +350,8 @@ async function checkMissingImports({ projectRoot }) {
             `${release} does not have, so the app fails at load (ERR_MODULE_NOT_FOUND). Reinstall it with npm ci.` });
           continue;
         }
-        if (names.length < 1) continue;
+        // With a query, Vite's plugin, not the module, says what the import gives (?raw and ?url: a default string).
+        if (names.length < 1 || query) continue;
         const exported = await exportedNames(state, absolute);
         for (const { name, line: nameLine } of names) {
           if (exported.names.has(name)) {
