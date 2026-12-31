@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fix.** `createStandaloneResources` takes `changeHorizonScope` (`"server"`, the default, or `"database"`) and gives it to its resource runtime, as `createTestResourceRuntime` does, so a script's handles can read the change horizon a server reads with `DB_CHANGE_HORIZON=database`. Before, the option was ignored and a script's `changeHorizon()` always waited on every database's open transactions. Any other value is refused with a `TypeError`. `test/standaloneResources.test.js` proves it.
+
 ## 0.2.102 - 2026-12-29
 
 - A write to a table whose owns entry has an `afterWrite` hook (`create`, `createMany`, `patch`, `patchMany`, `patchWhere`, `delete`, `deleteWhere`) refuses a context the table's ownership does not take (`MissingScopeError`, `SystemContextRequiredError`) before its transaction takes a connection, as a table without a hook does. Before, it sent BEGIN and ROLLBACK first. `test/resourceRuntime.test.js` proves it.
