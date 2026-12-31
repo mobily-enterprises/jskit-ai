@@ -719,6 +719,25 @@ test("on a phone, the waiting screen's quiet actions stay inside the card, none 
   await finish(api);
 });
 
+// An auth surface's layout can draw its own app bar around the view: on a phone the screen starts below the bar, so the
+// card's first line, its title, is not hidden under it.
+test("on a phone, the sign-in screen starts below the surface's own app bar, its title in view", options, async ({ openApp }) => {
+  const api = await openApp({ viewport: { width: 390, height: 844 } });
+  const { page } = api;
+  await page.goto("/auth/app-bar/login");
+  await expect(page.locator("h1")).toBeVisible();
+  const layout = await page.evaluate(() => ({
+    bar: document.querySelector("[data-testid='fixture-app-bar']").getBoundingClientRect().toJSON(),
+    screen: document.querySelector("[data-testid='auth-screen']").getBoundingClientRect().toJSON(),
+    title: document.querySelector("h1").getBoundingClientRect().toJSON()
+  }));
+  assert.ok(layout.bar.bottom > 0, "the app bar shows");
+  assert.ok(Math.abs(layout.screen.top - layout.bar.bottom) < 1, `the screen starts at the bar's bottom (${layout.screen.top} vs ${layout.bar.bottom})`);
+  assert.ok(Math.abs(layout.screen.bottom - 844) < 1, "the screen reaches the window's bottom");
+  assert.ok(layout.title.top >= layout.bar.bottom, `the title starts below the bar (${layout.title.top} vs ${layout.bar.bottom})`);
+  await finish(api);
+});
+
 test("where the server only logs its emails, forgot password and the waiting screen say no email is sent and to look in the server log", options, async ({ openApp }) => {
   const session = {
     ...SIGNED_OUT,
