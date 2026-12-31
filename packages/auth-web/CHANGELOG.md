@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fix.** The auth views' screen (`AuthScreen`) starts below an app bar the surface's layout draws around it, the layout's top Vuetify gives the `v-main` it is in (`--v-layout-top`), and fills the window below it, so on a phone the sign-in, reset, email change and sign-out cards' first line is no longer hidden under the bar. Before, the fixed screen started at the window's top, below only the shell's banners. `test/authScreenLayout.test.js` covers it.
+
 ## 0.2.126 - 2026-12-29
 
 - `DefaultLoginView` and `DefaultResetPasswordView` take `titleVisibility` (`"visible"`, the default, or `"hidden"`). With `"hidden"` the card's title stays the page's one `h1`, read by screen readers, but is drawn visually hidden (Vuetify's `d-sr-only`) in every mode and leaves no space where it was. `DefaultLoginView` also takes `"hidden-with-switch"`, which hides the title that way only while the Sign in and Create account switch shows, whose selected segment already names the mode, and keeps it visible in forgot password, the one-time code, confirm your email and the remembered account: the value to use when the title repeats the switch. Before, the title always showed; an app that sets nothing sees it as before.
