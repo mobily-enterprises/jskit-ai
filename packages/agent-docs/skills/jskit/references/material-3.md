@@ -328,12 +328,10 @@ dialog, chip or FAB.
   primary tabs: the topology names `ShellSectionTabLinkItem`'s token (the
   starter registers it as `local.main.ui.section-tab-link-item`), and the page
   draws one tab row, `ShellSectionTabs`
-  (`@jskit-ai/shell-web/client/components/ShellSectionTabs`) with its `label`
-  around the page's `ShellOutlet`: one row that scrolls sideways over a 1dp
-  `outline-variant` divider, each side with tabs past it fading. The selected
-  tab scrolls its row until it shows, when the page opens on its section and
-  when it is chosen, in any row that scrolls sideways, so a page needs no
-  watcher of its own. `ShellTabLinkItem` is the navigation bar's
+  (`@jskit-ai/shell-web/client/components/ShellSectionTabs`, named by `label`)
+  around its `ShellOutlet`: it scrolls sideways over a 1dp `outline-variant`
+  divider, fades where tabs run past and keeps the selected tab in view.
+  `ShellTabLinkItem` is the navigation bar's
   destination; placed in a page it draws a section tab. material.css draws an
   app's own `v-bottom-navigation` the same way, keeping its colour props.
 - **Navigation bar and rail labels:** a phone's bar gives each destination about 68px

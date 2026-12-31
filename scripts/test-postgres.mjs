@@ -2,11 +2,13 @@
 // data tests take the run's Knex (test:sqlite's selection), on a DB_CLIENT=pg run, where createPackageTestKnex() gives
 // each a schema of its own. `npm run verify` runs the packages' tests on MariaDB, where the PostgreSQL ones skip, so
 // this is a whole run's PostgreSQL half, and CI's PostgreSQL job. It picks the files itself, so a new one is never
-// left out of a list kept by hand.
+// left out of a list kept by hand. `npm run test:postgres -- <file>...` runs only those of its files, named as paths from
+// the repository, as `npm run test:packages -- <file>...` narrows its own, and refuses a named file it does not take.
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { namedTestGroups } from "./test-packages.mjs";
 import { packageTestFiles, runKnexTestFiles, testRunEnvironment } from "./test-sqlite.mjs";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
@@ -17,6 +19,16 @@ const POSTGRES_RUN = /\.postgres\.test\.js$/u;
 /** The package test files a PostgreSQL run runs, relative to the repository, sorted. */
 function postgresTestFiles(rootDir = ROOT_DIR) {
   return [...packageTestFiles((entry) => POSTGRES_RUN.test(entry), rootDir), ...runKnexTestFiles(rootDir)].sort();
+}
+
+/**
+ * The PostgreSQL run's files the named ones narrow it to, as paths from the repository, and the named files it does not
+ * take; with no names, every file.
+ * @param {string[]} names files, from the repository
+ */
+function namedPostgresTestFiles(names, rootDir = ROOT_DIR) {
+  const { files, untaken } = namedTestGroups([{ cwd: path.resolve(rootDir), args: postgresTestFiles(rootDir) }], names, rootDir);
+  return { files, untaken };
 }
 
 /**
@@ -40,7 +52,12 @@ function postgresRunEnvironment(environment) {
 
 function main() {
   const env = postgresRunEnvironment(process.env);
-  const files = postgresTestFiles();
+  const { files, untaken } = namedPostgresTestFiles(process.argv.slice(2));
+  if (untaken.length > 0) {
+    process.stderr.write(`test:postgres: its files do not include ${untaken.join(", ")}, so a run of them would run none of them.\n`);
+    process.exitCode = 2;
+    return;
+  }
   process.stderr.write(`test:postgres: ${files.length} package test file(s) on PostgreSQL (TEST_DB_NAME=${env.TEST_DB_NAME}).\n`);
   const run = spawnSync(process.execPath, [JSKIT_CLI, "test", ...files], { cwd: ROOT_DIR, env, stdio: "inherit" });
   process.exitCode = run.status ?? 1;
@@ -50,4 +67,4 @@ if (process.argv[1] && path.resolve(process.argv[1]) === SCRIPT_PATH) {
   main();
 }
 
-export { postgresRunEnvironment, postgresTestFiles };
+export { namedPostgresTestFiles, postgresRunEnvironment, postgresTestFiles };

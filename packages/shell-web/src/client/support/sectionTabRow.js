@@ -68,15 +68,21 @@ function readSectionTabRowOverflow(row) {
   return rightToLeft ? { left: pastEnd, right: pastStart } : { left: pastStart, right: pastEnd };
 }
 
-// Reads the row's overflow now, and again whenever it scrolls or it or one of its tabs changes size. Returns the stop.
+// Reads the row's overflow now, and again whenever it scrolls or it or one of its tabs changes size. A change of size
+// (its font loading, its page settling after the tabs were drawn) also scrolls the selected tab back into view; a
+// person scrolling the row moves nothing else. Returns the stop.
 function watchSectionTabRowOverflow(row, onChange) {
   if (!row) {
     return () => {};
   }
   const read = () => onChange(readSectionTabRowOverflow(row));
+  const laidOut = () => {
+    scrollSectionTabIntoView(row.querySelector("[aria-current=\"page\"]"));
+    read();
+  };
   const view = windowOf(row);
   const ResizeObserverClass = view.ResizeObserver;
-  const resizes = typeof ResizeObserverClass === "function" ? new ResizeObserverClass(read) : null;
+  const resizes = typeof ResizeObserverClass === "function" ? new ResizeObserverClass(laidOut) : null;
   const MutationObserverClass = view.MutationObserver;
   const observeTabs = () => {
     if (!resizes) {
@@ -92,7 +98,7 @@ function watchSectionTabRowOverflow(row, onChange) {
   const mutations = typeof MutationObserverClass === "function"
     ? new MutationObserverClass(() => {
       observeTabs();
-      read();
+      laidOut();
     })
     : null;
   row.addEventListener("scroll", read, { passive: true });

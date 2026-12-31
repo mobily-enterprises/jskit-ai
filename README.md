@@ -40,7 +40,8 @@ package's directory as `npm test` there runs it; a package whose test script is
 not `jskit test [files or globs]` fails it, named. The `*.postgres.test.js` files skip on the MariaDB run: `npm run
 test:postgres` (CI's PostgreSQL job) runs them and the same data-test files on
 PostgreSQL, with `DB_CLIENT=pg` and `TEST_DB_NAME`, which it gives its files as
-`DB_NAME` too. A whole
+`DB_NAME` too; `npm run test:postgres -- <file>...` runs only those of its
+files, named as paths from the repository, and refuses one it does not take. A whole
 run is `npm run verify` on MariaDB, then `npm run test:postgres`. The browser
 test files (`<name>.browser.test.js`) are Playwright specs: `npm run test:browser`
 (`playwright test`, `playwright.config.mjs`) runs them, each file on the
