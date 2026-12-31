@@ -615,3 +615,40 @@ test("material.css draws segmented buttons, filter chips, fixed tabs and dialog 
     /\.v-btn > \.v-btn__overlay,\s*\.v-btn > \.v-btn__underlay,\s*\.v-btn > \.v-ripple__container,\s*\.v-chip > \.v-chip__overlay,\s*\.v-chip > \.v-chip__underlay,\s*\.v-chip > \.v-ripple__container \{\s*border-radius: inherit;/u
   );
 });
+
+// The cascade layer a rule of material.css sits in: the last `@layer <name> {` before it, or "" when none is.
+function layerOf(css, index) {
+  const layers = [...css.slice(0, index).matchAll(/@layer ([a-z-]+) \{/gu)];
+  return layers.at(-1)?.[1] || "";
+}
+
+function ruleOf(css, selector) {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  const match = new RegExp(`(?:^|\\n)\\s*${escaped}\\s*\\{([^}]*)\\}`, "u").exec(css);
+  return match ? { body: match[1], layer: layerOf(css, match.index) } : { body: "", layer: "" };
+}
+
+// Material 3's unselected switch: a surface-container-highest track with an outline border and an outline thumb.
+// Vuetify's inset "material" switch mixes surface-variant with fixed greys, which assumes Vuetify's dark
+// surface-variant; Material 3's is light in a light scheme, so the off track came out inverted. A switch that is on,
+// disabled or invalid keeps its own look.
+test("an unselected switch draws its track and thumb from Material 3's roles in light and dark", async () => {
+  const css = await readFile(path.join(PACKAGE_ROOT, "src/client/material.css"), "utf8");
+  const control =
+    ".v-switch--inset-material .v-selection-control:not(.v-selection-control--dirty, .v-selection-control--disabled, .v-selection-control--error)";
+  const track = ruleOf(css, `${control} .v-switch__track`);
+  assert.equal(track.layer, "vuetify-overrides", "the track rule sits in the overrides layer, over Vuetify's switch");
+  assert.match(track.body, /background-color: rgb\(var\(--v-theme-surface-container-highest\)\);/u);
+  assert.match(track.body, /border-color: rgb\(var\(--v-theme-outline\)\);/u);
+  const thumb = ruleOf(css, `${control} .v-switch__thumb`);
+  assert.equal(thumb.layer, "vuetify-overrides");
+  assert.match(thumb.body, /background-color: rgb\(var\(--v-theme-outline\)\);/u);
+  assert.match(thumb.body, /color: rgb\(var\(--v-theme-surface-container-highest\)\);/u);
+  // Both themes read the same roles, so each scheme gives its own colours: no fixed grey or surface-variant mix.
+  assert.doesNotMatch(`${track.body}${thumb.body}`, /color-mix|surface-variant|#[0-9a-f]{3,6}/u);
+  const { themes } = createMaterialVuetifyOptions().theme;
+  for (const theme of [themes.light, themes.dark]) {
+    assert.match(theme.colors["surface-container-highest"], HEX);
+    assert.match(theme.colors.outline, HEX);
+  }
+});
