@@ -234,6 +234,8 @@
  * @property {(parsedInput: any, context: Record<string, any>) => Record<string, any>} [buildCommandOptions]
  * @property {(response: any, context: Record<string, any>) => unknown} [onRunSuccess]
  * @property {(error: unknown, context: Record<string, any>) => unknown} [onRunError]
+ * @property {(error: unknown) => boolean} [handlesError] True for a refusal the screen shows itself: the command's
+ *   feedback stays empty and the shell reports nothing for it. `run()` still rejects with it and `onRunError` still runs.
  * @property {boolean} [suppressSuccessMessage]
  * @property {Record<string, string>} [messages]
  */
@@ -352,6 +354,7 @@
  * @property {CommandCoreOptions["buildCommandOptions"]} [buildCommandOptions]
  * @property {CommandCoreOptions["onRunSuccess"]} [onRunSuccess]
  * @property {CommandCoreOptions["onRunError"]} [onRunError]
+ * @property {CommandCoreOptions["handlesError"]} [handlesError]
  * @property {boolean} [suppressSuccessMessage]
  * @property {Record<string, string>} [messages]
  * @property {OperationRealtime | false | null} [realtime]

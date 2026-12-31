@@ -28,6 +28,7 @@ function useCommandCore({
   buildCommandOptions = emptyRecord,
   onRunSuccess,
   onRunError,
+  handlesError,
   suppressSuccessMessage = false,
   messages = {}
 }) {
@@ -43,6 +44,15 @@ function useCommandCore({
   const message = feedback.message;
   const messageType = feedback.messageType;
 
+  // A refusal the screen shows itself, such as in a dialog, is left to it: the command's feedback stays empty and the
+  // shell reports nothing. Every other failure reports through the feedback.
+  function reportFailure(error) {
+    if (handlesError && handlesError(error) === true) {
+      return;
+    }
+    feedback.error(error, text(messages.error) || t("jskit.http.feedback.actionFailed"));
+  }
+
   async function run(context = {}) {
     if (running.value) {
       return null;
@@ -52,9 +62,10 @@ function useCommandCore({
     fieldBag.clear();
 
     // The person's permissions do not allow the command, so it sends nothing and says so through its feedback, as the
-    // server's refusal of the request would. It still answers null, and onRunError does not run: nothing was sent.
+    // server's refusal of the request would, unless the screen handles it. It still answers null, and onRunError does
+    // not run: nothing was sent.
     if (!canRun.value) {
-      feedback.error(permissionRefusal(), text(messages.error) || t("jskit.http.feedback.actionFailed"));
+      reportFailure(permissionRefusal());
       return null;
     }
 
@@ -129,7 +140,7 @@ function useCommandCore({
         });
       }
 
-      feedback.error(error, text(messages.error) || t("jskit.http.feedback.actionFailed"));
+      reportFailure(error);
       throw error;
     }
   }
