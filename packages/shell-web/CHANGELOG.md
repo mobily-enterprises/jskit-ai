@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fix.** The "Development", "Test" or "Staging" environment banner no longer covers the app bar: it hung from the top edge over `ShellLayout`'s bar, hiding a centred link at 1280px and the page title at 390px. While the banner shows, `ShellLayout` reserves a 24px band above its app bar (a `v-system-bar` in the bar's colour, `data-testid="jskit-app-environment-band"`), so the bar, the drawers and the page start below it and the banner, inside the band, covers nothing at any width. A layout of the app's own can ask `appEnvironmentBannerShown()` and reserve `APP_ENVIRONMENT_BAND_HEIGHT` itself (`appEnvironmentBanner.test.js`, `topAppBarRoom.browser.test.js`).
+
 ## 0.2.107 - 2026-12-31
 
 - **Fix.** `ShellLayout` keeps the navigation menu button on an inner page when a wider window's closed drawer is hidden (`desktopDrawerClosedMode: "hidden"`, drawer closed, not modal): there is no rail to hold it, so the app bar shows the menu button first, then Up, where before it showed Up alone and the menu could not be opened. The button keeps its `ref`, `aria-label`, `aria-expanded`, `aria-controls` and the focus return on close. A modal drawer's inner page, and an open drawer, keep Up alone in the bar (#523).
