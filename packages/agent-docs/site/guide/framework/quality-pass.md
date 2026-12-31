@@ -27,7 +27,9 @@ in a JSKIT app. The rules it applies are already in [Material 3](/guide/framewor
   server's `details.fieldErrors`; a command's failure goes through the shell's
   action feedback and snackbar path (`ShellErrorHost`), never as an alert that
   pushes the page down. A refusal whose every field error shows on one of the
-  form's fields (`fieldErrorKeys`) is not repeated in the snackbar. The
+  fields the form draws (its `fieldErrorKeys`, less a CRUD form's fields filled
+  from the route, those with a `routeParamKey`) is not repeated in the
+  snackbar; an error on a field the form does not draw still shows there. The
   person's input stays in the form.
 - **Refused by permission:** a screen the person may not use says so and
   offers a way out; an action the person may not take is not offered, or is

@@ -6,10 +6,17 @@ function normalizeFieldErrorKeys(keys) {
     : [];
 }
 
-/** @param {string[]} [keys] The only fields the bag holds; any field when empty. */
-function useFieldErrorBag(keys = []) {
+/**
+ * @param {string[]} [keys] The only fields the bag holds; any field when empty.
+ * @param {{ shownKeys?: string[] }} [options] `shownKeys`: the fields of `keys` the screen draws, by default all of
+ *   them. The bag holds the errors of the others too, but does not name them as shown.
+ */
+function useFieldErrorBag(keys = [], { shownKeys } = {}) {
   const normalizedKeys = normalizeFieldErrorKeys(keys);
   const hasFixedKeys = normalizedKeys.length > 0;
+  const drawnKeys = shownKeys === undefined
+    ? normalizedKeys
+    : normalizeFieldErrorKeys(shownKeys).filter((key) => normalizedKeys.includes(key));
   const errors = reactive(
     Object.fromEntries(normalizedKeys.map((key) => [key, ""]))
   );
@@ -51,10 +58,10 @@ function useFieldErrorBag(keys = []) {
     errors[key] = String(message || "");
   }
 
-  // The fields that show an error: with fixed fields, those of them holding one. A bag that holds any field does not
-  // know which of them the screen draws, so it names none.
+  // The fields that show an error: with fixed fields, those of them the screen draws holding one. A bag that holds any
+  // field does not know which of them the screen draws, so it names none.
   function shownFields() {
-    return hasFixedKeys ? normalizedKeys.filter((key) => errors[key]) : [];
+    return hasFixedKeys ? drawnKeys.filter((key) => errors[key]) : [];
   }
 
   return {

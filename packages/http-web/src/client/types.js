@@ -311,6 +311,8 @@
  * @property {string} [fallbackLoadError]
  * @property {string} [fallbackSaveError]
  * @property {string[]} [fieldErrorKeys]
+ * @property {string[]} [shownFieldErrorKeys] The fields of `fieldErrorKeys` the screen draws, by default all of them: a
+ *   refusal reports only these as shown (`fieldsShown`), so the shell's snackbar still shows an error of another.
  * @property {boolean} [clearOnRouteChange]
  * @property {object} [model]
  * @property {unknown} [input]

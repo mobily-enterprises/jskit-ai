@@ -44,6 +44,7 @@ function useAddEdit({
   fallbackLoadError = "jskit.http.resource.loadFailed",
   fallbackSaveError = "",
   fieldErrorKeys,
+  shownFieldErrorKeys,
   clearOnRouteChange = true,
   model,
   input,
@@ -143,7 +144,7 @@ function useAddEdit({
     fallbackSaveError: effectiveMessages.saveError
   });
 
-  const fieldBag = useFieldErrorBag(fieldErrorKeys);
+  const fieldBag = useFieldErrorBag(fieldErrorKeys, { shownKeys: shownFieldErrorKeys });
   const feedback = useUiFeedback({
     source: `${placementSource}.feedback`,
     fieldBag
