@@ -48,6 +48,7 @@ function row({ window = view(), scrollLeft = 0, scrollWidth = 600, clientWidth =
     children: [],
     scrolls: [],
     parentElement: { ownerDocument: document, style: {}, scrollWidth: 2000, clientWidth: 300, parentElement: null },
+    querySelector: () => null,
     getBoundingClientRect: () => ({ left: 0, right: clientWidth }),
     scrollBy(options) {
       this.scrolls.push(options);
@@ -134,6 +135,25 @@ test("a row's overflow is read again when it scrolls or it or its tabs change si
   stop();
   assert.equal(listeners.has("scroll"), false);
   assert.equal(observer.disconnected, true);
+});
+
+// A row laid out again after its tabs were drawn (its font loading, its page settling) can push the selected tab out of
+// view: the row scrolls back to it then, but leaves alone a person scrolling it.
+test("a row whose tabs change size scrolls the selected tab back into view, but not when it is scrolled", () => {
+  const { element, listeners, window } = row();
+  tabIn(element, 0, 100);
+  let selected = null;
+  element.querySelector = (selector) => (selector === "[aria-current=\"page\"]" ? selected : null);
+  const stop = watchSectionTabRowOverflow(element, () => {});
+  const [observer] = window.observers;
+  observer.callback();
+  assert.deepEqual(element.scrolls, [], "a row with no selected tab stays where it is");
+  selected = tabIn(element, 400, 500);
+  listeners.get("scroll")();
+  assert.deepEqual(element.scrolls, [], "a person scrolling the row moves nothing else");
+  observer.callback();
+  assert.deepEqual(element.scrolls, [{ left: 500 - (300 - SECTION_TAB_ROW_INSET), behavior: "auto" }]);
+  stop();
 });
 
 // The tab with what it reads from the router and the shell's link stood in for, and the row's scroll recorded.
