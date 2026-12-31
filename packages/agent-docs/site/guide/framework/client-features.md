@@ -580,6 +580,8 @@ For a refusal it handles, the command's `message` stays empty and nothing
 reaches the shell, whether the refusal came before sending (the person's
 permissions, see `runPermissions`) or from the server. `run()` still rejects
 with the error and `onRunError` still runs, so the screen shows it from there.
+A `handlesError` that throws counts as not handled: the refusal reports as any
+other failure.
 
 Why: the snackbar showed the refusal a second time, over the dialog's buttons,
 and stayed after the person closed the dialog.
