@@ -41,3 +41,12 @@ test("material.css declares Roboto Flex for both typefaces only as a fallback be
   assert.match(fallback[1], /--v-font-body: "Roboto Flex Variable"/u);
   assert.equal((css.match(/--v-font-(?:heading|body)\s*:/gu) || []).length, 2, "no unlayered rule outranks the theme's typefaces");
 });
+
+// Vuetify 3's reset took every element's margin to 0; Vuetify 4's resets none, so a paragraph kept the browser's 1em
+// top margin and `<p class="mb-0">` did not sit flush. material.css takes only the top margin away, in Vuetify's lowest
+// layer, so a paragraph still keeps its space after it and every margin class (mt-4, my-2) still wins.
+test("a paragraph has no top margin of its own, below every margin class", async () => {
+  const css = await readFile(new URL("../src/client/material.css", import.meta.url), "utf8");
+  assert.match(css, /@layer vuetify-core \{\s*p \{\s*margin-block-start: 0;\s*\}\s*\}/u);
+  assert.doesNotMatch(css, /(?:^|\n)\s*p \{[^}]*margin-block-end/u, "a paragraph keeps the space after it");
+});
