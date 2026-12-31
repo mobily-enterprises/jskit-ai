@@ -203,7 +203,21 @@ test("with JSKIT_STORAGE_S3_PREFIX a listing asks only for the prefix and never 
   assertNeighboursUntouched(bucket);
 });
 
-test("with JSKIT_STORAGE_S3_PREFIX a listing past 1,000 objects reads the first 1,000 under the prefix, and clear removes only those", async (t) => {
+// The bucket's listing requests: GETs of the bucket itself, with a query.
+function listingsOf(bucket) {
+  return bucket.requests.filter((request) => request.method === "GET" && request.path.startsWith(`/${BUCKET.bucket}?`));
+}
+
+// The bucket's DeleteObjects requests, each with the keys it named.
+function deletesOf(bucket) {
+  return bucket.requests.filter((request) => request.method === "POST" && request.path === `/${BUCKET.bucket}?delete`);
+}
+
+function bulkKeys(count) {
+  return Array.from({ length: count }, (_, index) => `bulk/${String(index).padStart(4, "0")}`);
+}
+
+test("with JSKIT_STORAGE_S3_PREFIX a listing past 1,000 objects reads every page under the prefix, and clear removes them all", async (t) => {
   const bucket = await startBucket(t);
   seedNeighbours(bucket);
   // Another application's objects that sort before the prefix: a listing of the whole bucket would fill its page with
@@ -211,29 +225,71 @@ test("with JSKIT_STORAGE_S3_PREFIX a listing past 1,000 objects reads the first 
   for (let index = 0; index < 1000; index += 1) {
     bucket.objects.set(`aaa-theirs/${String(index).padStart(4, "0")}`, Buffer.from("theirs"));
   }
-  const ours = Array.from({ length: 1005 }, (_, index) => `bulk/${String(index).padStart(4, "0")}`);
+  const ours = bulkKeys(2500);
   for (const key of ours) {
     bucket.objects.set(`jskit/${key}`, Buffer.from(key));
   }
   const storage = await startStorage(t, s3Env(bucket.endpoint, { JSKIT_STORAGE_S3_PREFIX: "jskit" }));
-  const firstPage = ours.slice(0, 1000).map((key) => key.replace("/", ":"));
+  const expected = ours.map((key) => key.replace("/", ":"));
 
-  // README's limit: one listing reads at most 1,000 objects, counted under the prefix only.
-  assert.deepEqual((await storage.getKeys()).sort(), firstPage);
-  assert.deepEqual((await storage.getKeys("bulk")).sort(), firstPage);
+  // S3 answers 1,000 keys a page: 2,500 keys are three pages, each asked for once.
+  assert.deepEqual((await storage.getKeys()).sort(), expected);
+  assert.equal(listingsOf(bucket).length, 3, "one request for each page of the listing");
+  assert.deepEqual((await storage.getKeys("bulk")).sort(), expected);
+  assert.equal(listingsOf(bucket).length, 6, "one request for each page of the listing");
+  for (const listing of listingsOf(bucket)) {
+    const query = new URL(listing.path, "http://bucket").searchParams;
+    assert.equal(query.get("list-type"), "2", listing.path);
+    assert.ok(query.get("prefix").startsWith("jskit/"), listing.path);
+  }
 
   await storage.clear();
-  assert.deepEqual(
-    [...bucket.objects.keys()].filter((key) => key.startsWith("jskit/")).sort(),
-    ours.slice(1000).map((key) => `jskit/${key}`)
-  );
-  const listings = bucket.requests.filter((request) => request.method === "GET" && request.path.includes("?"));
-  assert.equal(listings.length, 3, "one listing for each getKeys call and one for clear");
-  const deletes = bucket.requests.filter((request) => request.method === "DELETE");
-  assert.equal(deletes.length, 1000, "clear sends one delete for each listed key");
-  assert.equal(deletes.every((request) => request.path.startsWith(`/${BUCKET.bucket}/jskit/bulk/`)), true);
+  assert.deepEqual([...bucket.objects.keys()].filter((key) => key.startsWith("jskit/")), []);
+  assert.equal(listingsOf(bucket).length, 9, "clear lists the same three pages");
+  const deletes = deletesOf(bucket);
+  assert.deepEqual(deletes.map((request) => request.deleted.length), [1000, 1000, 500], "one delete for each page");
+  assert.equal(deletes.flatMap((request) => request.deleted).every((key) => key.startsWith("jskit/bulk/")), true);
   assert.equal([...bucket.objects.keys()].filter((key) => key.startsWith("aaa-theirs/")).length, 1000);
   assertNeighboursUntouched(bucket);
+});
+
+test("with no JSKIT_STORAGE_S3_PREFIX a listing past 1,000 objects reads every page, and clear removes every object", async (t) => {
+  const bucket = await startBucket(t);
+  seedNeighbours(bucket);
+  const ours = bulkKeys(2500);
+  for (const key of ours) {
+    bucket.objects.set(key, Buffer.from(key));
+  }
+  const storage = await startStorage(t, s3Env(bucket.endpoint));
+  const expected = ours.map((key) => key.replace("/", ":"));
+
+  assert.deepEqual((await storage.getKeys("bulk")).sort(), expected);
+  assert.equal(listingsOf(bucket).length, 3, "one request for each page of the listing");
+  assert.equal((await storage.getKeys()).length, 2500 + NEIGHBOURS.length);
+
+  assert.equal(listingsOf(bucket).length, 6, "one request for each page of the listing");
+
+  // Without a prefix the storage owns the whole bucket, so clear removes every object in it.
+  await storage.clear();
+  assert.deepEqual([...bucket.objects.keys()], []);
+  assert.equal(listingsOf(bucket).length, 9, "clear lists the same three pages");
+  assert.deepEqual(deletesOf(bucket).map((request) => request.deleted.length), [1000, 1000, 505]);
+});
+
+test("a clear whose objects S3 does not delete refuses, naming each such key", async (t) => {
+  const bucket = await startBucket(t);
+  for (const key of ["jskit/notes/a&b", "jskit/notes/kept", "jskit/notes/gone"]) {
+    bucket.objects.set(key, Buffer.from(key));
+  }
+  bucket.undeletable.add("jskit/notes/a&b");
+  bucket.undeletable.add("jskit/notes/kept");
+  const storage = await startStorage(t, s3Env(bucket.endpoint, { JSKIT_STORAGE_S3_PREFIX: "jskit" }));
+
+  await assert.rejects(storage.clear(), (error) => {
+    assert.match(error.message, /S3 did not delete jskit\/notes\/a&b \(AccessDenied\), jskit\/notes\/kept \(AccessDenied\)\.$/u);
+    return true;
+  });
+  assert.deepEqual([...bucket.objects.keys()].sort(), ["jskit/notes/a&b", "jskit/notes/kept"]);
 });
 
 test("with JSKIT_STORAGE_S3_PREFIX a key with a . or .. segment refuses before any request", async (t) => {

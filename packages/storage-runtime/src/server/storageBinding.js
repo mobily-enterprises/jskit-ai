@@ -76,8 +76,9 @@ function resolveFsBasePath(fsBasePath, appRoot) {
 
 /**
  * unstorage's own s3 driver over the `JSKIT_STORAGE_S3_*` settings, for an S3 bucket or an S3-compatible store
- * (R2, MinIO) at `JSKIT_STORAGE_S3_ENDPOINT`, with every key under `JSKIT_STORAGE_S3_PREFIX` when it is set
- * (`prefixS3Driver`). A missing required setting refuses, naming each such setting and no value.
+ * (R2, MinIO) at `JSKIT_STORAGE_S3_ENDPOINT`, with every key under `JSKIT_STORAGE_S3_PREFIX` when it is set and a
+ * listing that reads every page (`prefixS3Driver`). A missing required setting refuses, naming each such setting and
+ * no value.
  * @param {import("@jskit-ai/kernel/server/types").RuntimeEnv} env
  */
 function createS3Driver(env) {
@@ -97,7 +98,7 @@ function createS3Driver(env) {
     accessKeyId: setting(STORAGE_S3_ACCESS_KEY_ID_ENV_KEY),
     secretAccessKey: setting(STORAGE_S3_SECRET_ACCESS_KEY_ENV_KEY)
   };
-  const driver = prefix ? prefixS3Driver(s3Driver(settings), { ...settings, prefix }) : s3Driver(settings);
+  const driver = prefixS3Driver(s3Driver(settings), { ...settings, prefix });
 
   return {
     ...driver,
