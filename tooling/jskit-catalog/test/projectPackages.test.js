@@ -1520,6 +1520,44 @@ test("an update whose catalog starts another line changes nothing and runs the l
   });
 });
 
+test("the app's line's catalog runs without the --package of an npm exec that started this catalog, which would make npx run its spec as a command", async () => {
+  await withProject(async (projectRoot) => {
+    await writeJson(path.join(projectRoot, "package.json"), LINE_APP);
+    const binRoot = path.join(projectRoot, ".fake-bin");
+    const seenPath = path.join(projectRoot, "npx-saw.json");
+    await mkdir(binRoot, { recursive: true });
+    await writeFile(path.join(binRoot, "npm"), `#!${process.execPath}\nprocess.stdout.write('["0.2.247"]\\n');\n`, "utf8");
+    await writeFile(path.join(binRoot, "npx"), `#!${process.execPath}\n` +
+      "const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^npm_config_/iu.test(key)));\n" +
+      `require("node:fs").writeFileSync(${JSON.stringify(seenPath)}, JSON.stringify({ args: process.argv.slice(2), env }));\n`, "utf8");
+    await Promise.all(["npm", "npx"].map((name) => chmod(path.join(binRoot, name), 0o755)));
+    // What `npx --package=@jskit-ai/jskit-catalog@latest jskit update` (or npm exec --package) exports to its command.
+    const exported = { PATH: `${binRoot}${path.delimiter}${process.env.PATH}`, npm_config_package: "@jskit-ai/jskit-catalog@latest",
+      NPM_CONFIG_PACKAGE: "@jskit-ai/jskit-catalog@latest", npm_config_yes: "true" };
+    const previous = Object.fromEntries(Object.keys(exported).map((key) => [key, process.env[key]]));
+    Object.assign(process.env, exported);
+    try {
+      const result = await updateProject({
+        projectRoot,
+        catalog: NEXT_LINE_CATALOG,
+        commandArgs: ["update"],
+        async installProject() { assert.fail("a line change installs nothing"); }
+      });
+      assert.equal(result.stayedOnLine.status, 0);
+    } finally {
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+    const seen = JSON.parse(await readFile(seenPath, "utf8"));
+    assert.deepEqual(seen.args, ["--yes", "@jskit-ai/jskit-catalog@0.2.247", "update"]);
+    assert.deepEqual(Object.keys(seen.env).filter((key) => /^npm_config_package$/iu.test(key)), [],
+      "npx given a --package runs @jskit-ai/jskit-catalog@0.2.247 through sh as a command: No such file or directory");
+    assert.equal(seen.env.npm_config_yes, "true", "the rest of npm's configuration still reaches npx");
+  });
+});
+
 test("an update refuses a catalog on an older line than the app's, with --next-line too, changing nothing", async () => {
   await withProject(async (projectRoot) => {
     const manifestPath = path.join(projectRoot, "package.json");

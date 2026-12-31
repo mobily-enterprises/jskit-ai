@@ -103,9 +103,12 @@ async function catalogLineChange(root, catalog) {
 }
 
 // Runs a command in the current directory: with `capture`, returns its standard output, else it shares this process's.
+// Without the npm_config_package that `npx --package=...` or `npm exec --package=...` exports to the command it starts
+// (npm reads it in any case): npx given a package runs its first argument, the catalog's spec, as a command through sh.
 function runCatalogCommand(command, args, { capture }) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^npm_config_package$/iu.test(key)));
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { env: process.env, stdio: ["inherit", capture ? "pipe" : "inherit", "inherit"] });
+    const child = spawn(command, args, { env, stdio: ["inherit", capture ? "pipe" : "inherit", "inherit"] });
     let stdout = "";
     child.stdout?.on("data", (chunk) => { stdout += chunk; });
     child.on("error", reject);
