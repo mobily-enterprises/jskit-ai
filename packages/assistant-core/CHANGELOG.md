@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.178 - 2026-12-31
+
 - **Fix.** `readClaudeCodeAuthStatus` keeps a signed-out answer for at most 30 seconds instead of until `.credentials.json` changes, and takes `refresh: true` to ask Claude again at once. Before, on Linux a signed-out answer was kept forever while that file's details stayed the same, so Claude stayed shown as signed out after the person signed in. A signed-in answer is still kept until the file changes.
 
 ## 0.2.175 - 2026-12-29
