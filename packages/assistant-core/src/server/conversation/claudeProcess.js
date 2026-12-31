@@ -56,15 +56,17 @@ async function fileRevision(file) {
 }
 
 /**
- * The CLI's own account status, cached until its credentials change.
+ * The CLI's own account status: a signed-in answer cached until its credentials
+ * change, a signed-out one for at most STATUS_RETRY_MS.
  * @param {object} options
  * @param {import("@jskit-ai/kernel/server/types").RuntimeEnv} options.env
  * @param {{ home: string, ok?: boolean, error?: string }} [options.credentialHome] The account's home; the environment's HOME when not given.
  * @param {string} [options.command]
  * @param {(request: Record<string, any>) => Promise<Record<string, any>>} options.commandRunner
  * @param {AbortSignal} [options.signal] Ends this caller's wait; the read other callers share runs on.
+ * @param {boolean} [options.refresh] Asks Claude again instead of using a cached answer.
  */
-export async function readClaudeCodeAuthStatus({ env, credentialHome, command = "claude", commandRunner, signal }) {
+export async function readClaudeCodeAuthStatus({ env, credentialHome, command = "claude", commandRunner, signal, refresh = false }) {
   if (!env) throw new TypeError("readClaudeCodeAuthStatus requires the application's environment, such as process.env.");
   const accountHome = credentialHome ?? { home: env.HOME || homedir() };
   if (accountHome.ok === false) return { loggedIn: false, error: accountHome.error };
@@ -81,7 +83,7 @@ export async function readClaudeCodeAuthStatus({ env, credentialHome, command = 
   const key = jsonHash([configRoot, accountHome.home, Object.entries(env).filter(([name, value]) =>
     value && (name === "CLAUDE_CODE_OAUTH_TOKEN" || name.startsWith("ANTHROPIC_"))).sort()]);
   const previous = statusReads.get(key);
-  if (previous?.revision === revision && (previous.pending || previous.expiresAt > Date.now())) {
+  if (!refresh && previous?.revision === revision && (previous.pending || previous.expiresAt > Date.now())) {
     return untilAborted(previous.value, signal);
   }
   const entry = { revision, pending: true, expiresAt: 0 };
@@ -92,10 +94,12 @@ export async function readClaudeCodeAuthStatus({ env, credentialHome, command = 
   entry.value = readNativeClaudeCodeAuthStatus({ env, credentialHome: accountHome, command, commandRunner }).then(({ status, unfinished }) => {
     // Keychain changes cannot be observed with file metadata on macOS.
     if (process.platform !== "darwin") {
-      // Claude's answer holds until its credentials change. A read the host timed
-      // out or refused for now backs off, so a busy host is not probed again by
-      // every caller; a read that ran and failed is asked again next time.
-      if (!status.error) entry.expiresAt = Infinity;
+      // A signed-in answer holds until its credentials change. A signed-out one
+      // holds for STATUS_RETRY_MS, since signing in need not change the file.
+      // A read the host timed out or refused for now backs off, so a busy host
+      // is not probed again by every caller; a read that ran and failed is
+      // asked again next time.
+      if (!status.error) entry.expiresAt = status.loggedIn ? Infinity : Date.now() + STATUS_RETRY_MS;
       else if (unfinished) entry.expiresAt = Date.now() + STATUS_RETRY_MS;
     }
     return Object.freeze(status);

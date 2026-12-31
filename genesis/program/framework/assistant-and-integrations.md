@@ -529,8 +529,10 @@ by the same query facility; the label does not change their lifecycle.
 
 `readClaudeCodeAuthStatus` keeps one entry per account (its configuration
 root, credential home and Claude identity variables), shared by every host
-runner and command path that reads it, and keeps Claude's answer until
-`.credentials.json`'s metadata changes. Sign-in writes that file, sign-out
+runner and command path that reads it, and keeps a signed-in answer until
+`.credentials.json`'s metadata changes and a signed-out answer for at most 30
+seconds, since a sign-in need not change that file; `refresh: true` skips the
+cached answer. Sign-in writes that file, sign-out
 removes it and a token refresh rewrites it; `.claude.json`, which Claude Code
 rewrites during turns and after every status run, is not watched. A read that
 ran and failed is reported and asked again next time. A read the host timed out

@@ -377,6 +377,41 @@ test("a Claude status answer holds until the credentials change, even across its
   assert.equal(calls, 5);
 });
 
+test("a signed-out Claude status is read again on refresh or after 30 s, though its credentials are unchanged", {
+  skip: process.platform === "darwin"
+}, async (t) => {
+  const home = await mkdtemp(path.join(os.tmpdir(), "claude-auth-status-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const clock = fakeClock(t);
+  const configRoot = path.join(home, ".claude");
+  await mkdir(configRoot);
+  await writeFile(path.join(configRoot, ".credentials.json"), "unchanged");
+  let calls = 0;
+  let result = { ok: false, exitCode: 1, stdout: JSON.stringify({ loggedIn: false }) };
+  const input = { env: { CLAUDE_CONFIG_DIR: configRoot }, credentialHome: { home },
+    commandRunner: async () => { calls += 1; return result; } };
+  assert.equal((await readClaudeCodeAuthStatus(input)).loggedIn, false);
+  assert.equal(calls, 1);
+  // Signed in elsewhere: the credentials file's details stay the same.
+  result = { ok: true, stdout: JSON.stringify({ loggedIn: true, email: "owner@example.test", authMethod: "claude.ai" }) };
+  clock.now += 29_000;
+  assert.equal((await readClaudeCodeAuthStatus(input)).loggedIn, false, "a plain read before 30 s keeps the answer");
+  assert.equal(calls, 1);
+  assert.equal((await readClaudeCodeAuthStatus({ ...input, refresh: true })).loggedIn, true);
+  assert.equal(calls, 2);
+  // Signed out again: the signed-out answer expires after 30 s.
+  result = { ok: false, exitCode: 1, stdout: JSON.stringify({ loggedIn: false }) };
+  assert.equal((await readClaudeCodeAuthStatus({ ...input, refresh: true })).loggedIn, false);
+  assert.equal(calls, 3);
+  result = { ok: true, stdout: JSON.stringify({ loggedIn: true, email: "owner@example.test", authMethod: "claude.ai" }) };
+  clock.now += 29_000;
+  assert.equal((await readClaudeCodeAuthStatus(input)).loggedIn, false);
+  assert.equal(calls, 3);
+  clock.now += 2_000;
+  assert.equal((await readClaudeCodeAuthStatus(input)).loggedIn, true);
+  assert.equal(calls, 4);
+});
+
 test("an unfinished Claude status read is reported without probing again at once", {
   skip: process.platform === "darwin"
 }, async (t) => {
