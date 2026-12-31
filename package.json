@@ -76,7 +76,7 @@
     "@fastify/csrf-protection": "^8.0.1",
     "@fastify/rate-limit": "^11.2.0",
     "@jskit-ai/auth-core": "0.2.80",
-    "@jskit-ai/auth-provider-supabase-core": "0.2.84",
+    "@jskit-ai/auth-provider-supabase-core": "0.2.85",
     "@jskit-ai/auth-web": "0.2.127",
     "@jskit-ai/http-runtime": "0.2.68",
     "@jskit-ai/kernel": "0.2.64",
