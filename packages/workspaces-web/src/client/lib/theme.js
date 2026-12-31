@@ -110,23 +110,30 @@ function setVuetifyThemeName(themeController, themeName) {
 }
 
 /**
- * Follows the system colour scheme after load: while the persisted theme preference is "system", each change of the
- * scheme applies the matching light or dark theme, then calls `onChange` so the caller can re-apply what it layers on
- * that theme (a workspace palette). A chosen light or dark preference is left alone.
+ * Follows the system colour scheme after load: while the theme preference is "system", each change of the scheme
+ * applies the matching light or dark theme, then calls `onChange` so the caller can re-apply what it layers on that
+ * theme (a workspace palette). A chosen light or dark preference is left alone. The preference is the persisted one,
+ * unless `preference` answers it.
  * @param {object | null} themeController Vuetify's theme controller.
- * @param {{ media?: MediaQueryList | null, storage?: Storage | null, onChange?: () => void }} [options]
+ * @param {{ media?: MediaQueryList | null, storage?: Storage | null, preference?: () => string,
+ *   onChange?: () => void }} [options]
  * @returns {() => void} Stops following; nothing to stop where the page has no colour scheme query.
  */
 function followSystemColorScheme(
   themeController,
-  { media = pageColorSchemeMedia(), storage = pageLocalStorage(), onChange = () => {} } = {}
+  {
+    media = pageColorSchemeMedia(),
+    storage = pageLocalStorage(),
+    preference = () => readPersistedThemePreference({ storage }),
+    onChange = () => {}
+  } = {}
 ) {
   if (!themeController || !media) {
     return () => {};
   }
 
   const handleChange = () => {
-    if (readPersistedThemePreference({ storage }) !== THEME_PREFERENCE_SYSTEM) {
+    if (preference() !== THEME_PREFERENCE_SYSTEM) {
       return;
     }
     setVuetifyThemeName(themeController, resolveSystemThemeName({ prefersDark: media.matches === true }));

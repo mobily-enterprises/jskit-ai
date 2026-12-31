@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Fix.** The workspace surface's theme follows a change of the system colour scheme after load, without a reload. Under the `system` theme preference the bootstrap runtime resolved the scheme once and applied `light` or `dark` (or `workspace-light` / `workspace-dark`), so a later change of the system scheme showed only after a reload. `lib/theme.js` adds `followSystemColorScheme`, which listens to `matchMedia("(prefers-color-scheme: dark)")` while the persisted preference is `system`, applies the matching theme and re-applies the workspace palette; the runtime stops listening at `shutdown()`. A chosen light or dark preference is left alone. `theme.test.js` and `bootstrapPlacementRuntime.test.js` prove it.
+- **Fix.** The workspace surface's theme follows a change of the system colour scheme after load, without a reload. Under the `system` theme preference the bootstrap runtime resolved the scheme once and applied `light` or `dark` (or `workspace-light` / `workspace-dark`), so a later change of the system scheme showed only after a reload. `lib/theme.js` adds `followSystemColorScheme`, which listens to `matchMedia("(prefers-color-scheme: dark)")` while the persisted preference is `system`, applies the matching theme and re-applies the workspace palette; the runtime stops listening at `shutdown()`. A chosen light or dark preference is left alone, also where the browser refuses local storage: the runtime then follows the preference it last applied from the server. `theme.test.js` and `bootstrapPlacementRuntime.test.js` prove it.
 
 ## 0.2.179 - 2026-12-31
 
