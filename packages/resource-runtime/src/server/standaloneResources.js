@@ -27,10 +27,12 @@ function registerServerRuntime(knex, runtime) {
  * @param {string} options.feature The owner's name, as a feature's id.
  * @param {ReadonlyArray<object>} options.owns The table resources it owns, as a feature's `owns`.
  * @param {string} [options.systemScope] Why it works across every workspace and user.
+ * @param {"server" | "database"} [options.changeHorizonScope] Which open transactions its handles' changeHorizon()
+ *   waits on, as DB_CHANGE_HORIZON sets it for a server: "server" (the default) or "database".
  * @param {import("@jskit-ai/kernel/server/types").RuntimeLogger} [options.logger]
  */
-async function createStandaloneResources({ knex, feature, owns, systemScope, logger = silentLogger }) {
-  const runtime = createResourceRuntime({ api: await createResourceHost({ knex, logger }) });
+async function createStandaloneResources({ knex, feature, owns, systemScope, changeHorizonScope, logger = silentLogger }) {
+  const runtime = createResourceRuntime({ api: await createResourceHost({ knex, logger }), changeHorizonScope });
   const resources = await runtime.own(feature, owns);
   const served = new Map((serverRuntimes.get(knex)?.ownedTables() ?? []).map(({ tableName, featureId }) => [tableName, featureId]));
   const taken = runtime.ownedTables().find(({ tableName }) => served.has(tableName));
