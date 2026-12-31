@@ -131,7 +131,7 @@
   },
   "scrim": null,
   "content": {
-    "height": 88,
+    "height": 72,
     "backgroundColor": "rgba(0, 0, 0, 0)",
     "color": "rgb(222, 228, 223)",
     "borderTopLeftRadius": "0px",
