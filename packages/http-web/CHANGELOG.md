@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Change.** `useCommand` takes `handlesError(error)`: for a refusal it answers `true` to, such as one a dialog shows itself, the command's feedback stays empty and the shell's error snackbar reports nothing, before sending (a permission refusal) or after. `run()` still rejects with it and `onRunError` still runs; every other failure reports as before. Before, every failed `run()` reported through the shell, so a refusal a dialog showed also showed in the snackbar, over the dialog's buttons.
+
 ## 0.2.133 - 2026-12-29
 
 - `CrudListScreen` takes a `#record-avatar` slot (slot props `record`, `records`, `index` and `row`, as `table-row`'s): what it renders leads the record's title on its card and fills a leading cell of its table row, under an empty header cell, so cards and table show the same avatar from one slot. The table cell right after it, the record's name, wraps instead of ending in an ellipsis, as the card's title already does. A list without the slot renders as before. Before, an avatar could go only in an app's own `table-row` cells and had no place on the cards.

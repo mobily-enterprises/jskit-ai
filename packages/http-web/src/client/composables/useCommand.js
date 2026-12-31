@@ -33,6 +33,7 @@ function useCommand({
   buildCommandOptions,
   onRunSuccess,
   onRunError,
+  handlesError,
   suppressSuccessMessage = false,
   messages = {},
   realtime
@@ -79,6 +80,7 @@ function useCommand({
     buildCommandOptions,
     onRunSuccess,
     onRunError,
+    handlesError,
     suppressSuccessMessage: Boolean(suppressSuccessMessage),
     messages: {
       // Keys, rendered when shown so they follow a language switch.
