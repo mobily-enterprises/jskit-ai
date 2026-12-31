@@ -422,10 +422,9 @@ test("a wide window whose closed drawer is hidden keeps the menu control beside 
   const toggle = appBar.getByTestId("jskit-shell-nav-toggle");
   const up = appBar.getByTestId("jskit-shell-back");
 
-  await page.goto("/home?closedMode=hidden");
-  await page.getByTestId("jskit-shell-nav-toggle").filter({ visible: true }).click();
+  // ?drawerDefault=rail opens the page with the drawer closed, which hides it whole here.
+  await page.goto("/home/contacts/ada?closedMode=hidden&drawerDefault=rail");
   await expect(drawer).not.toHaveAttribute("data-presentation", "drawer");
-  await page.goto("/home/contacts/ada?closedMode=hidden");
   await expect(shellPageTitle(page)).toHaveText("Ada Lovelace");
   await expect(toggle).toBeVisible();
   await expect(up).toBeVisible();

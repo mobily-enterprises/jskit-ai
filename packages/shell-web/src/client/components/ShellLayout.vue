@@ -143,8 +143,12 @@ const { settlingClass, waiting } = useShellSettled({ settleNavigation: settleDra
 
 const standardDrawerVisible = computed(() => hasDrawer.value && !modalLayout.value && drawerPresentation.value.visible);
 // The menu control sits in the rail or drawer header when one shows, otherwise first in the app bar of a top-level
-// page; an inner page's leading slot is its Up arrow.
+// page; an inner page's leading slot is its Up arrow. A wider window whose closed drawer is hidden has no rail to hold
+// the control, so an inner page shows it there too, before Up; a modal drawer's page keeps Up alone.
 const toggleInAppBar = computed(() => hasDrawer.value && !showsMediumRail.value && !standardDrawerVisible.value);
+const toggleBesideUp = computed(() => toggleInAppBar.value && !modalLayout.value &&
+  normalizeDesktopDrawerClosedMode(props.desktopDrawerClosedMode) === "hidden");
+const showsToggleInAppBar = computed(() => toggleInAppBar.value && (!canGoUp.value || toggleBesideUp.value));
 const fallbackTitle = computed(() => text(props.title) || resolvedSurfaceLabel.value);
 const navigationStyle = computed(() => ({
   "--shell-navigation-item-spacing": `${resolvedNavigationItemSpacing.value}px`,
@@ -207,9 +211,8 @@ onBeforeUnmount(() => {
     :data-size-class="sizeClass"
   >
     <div ref="appBarRow" class="shell-layout__app-bar-row">
-      <ShellUpButton v-if="canGoUp" class="shell-layout__leading" />
       <v-btn
-        v-else-if="toggleInAppBar"
+        v-if="showsToggleInAppBar"
         ref="navigationToggle"
         class="shell-layout__leading"
         icon="$menu"
@@ -221,11 +224,12 @@ onBeforeUnmount(() => {
         aria-controls="jskit-shell-drawer"
         @click="toggleDrawer"
       />
+      <ShellUpButton v-if="canGoUp" class="shell-layout__leading" />
 
       <div
         ref="appBarHeadline"
         class="shell-layout__headline"
-        :class="{ 'shell-layout__headline--leading': canGoUp || toggleInAppBar }"
+        :class="{ 'shell-layout__headline--leading': canGoUp || showsToggleInAppBar }"
       >
         <ShellPageTitle :title="fallbackTitle" />
         <p v-if="props.subtitle" class="shell-layout__page-subtitle">{{ text(props.subtitle) }}</p>
