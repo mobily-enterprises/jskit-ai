@@ -543,6 +543,61 @@ test("bootstrap placement runtime applies theme changes from bootstrap payloads"
   assert.equal(themeController.global.name.value, "workspace-light");
 });
 
+test("bootstrap placement runtime follows a system colour scheme change after load until shutdown", async (context) => {
+  const listeners = new Set();
+  let prefersDark = false;
+  const media = {
+    get matches() {
+      return prefersDark;
+    },
+    addEventListener: (type, listener) => listeners.add(listener),
+    removeEventListener: (type, listener) => listeners.delete(listener)
+  };
+  const stored = new Map([["jskit.themePreference", "system"]]);
+  globalThis.window = {
+    localStorage: {
+      getItem: (key) => stored.get(key) ?? null,
+      setItem: (key, value) => stored.set(key, String(value))
+    },
+    matchMedia: (query) => {
+      assert.equal(query, "(prefers-color-scheme: dark)");
+      return media;
+    }
+  };
+  context.after(() => {
+    delete globalThis.window;
+  });
+  const placementRuntime = createPlacementRuntimeStub();
+  const router = createRouterStub("/w/acme/dashboard");
+  const themeController = createVuetifyThemeController("light");
+  const runtime = createTestRuntime({
+    placementRuntime,
+    router,
+    vueApp: createVueAppWithThemeController(themeController)
+  });
+
+  await runtime.initialize();
+  await runtime.applyBootstrapPayload({
+    request: createBootstrapRequest("/w/acme/dashboard", "acme"),
+    payload: {
+      session: { authenticated: true, userId: "1" },
+      userSettings: { theme: "system" },
+      workspaces: [{ id: "1", slug: "acme", name: "Workspace" }],
+      permissions: []
+    }
+  });
+  assert.equal(themeController.global.name.value, "workspace-light");
+
+  prefersDark = true;
+  for (const listener of [...listeners]) {
+    listener({ matches: true });
+  }
+  assert.equal(themeController.global.name.value, "workspace-dark");
+
+  runtime.shutdown();
+  assert.equal(listeners.size, 0);
+});
+
 test("bootstrap placement runtime applies workspace palette and clears it when leaving workspace routes", async () => {
   const placementRuntime = createPlacementRuntimeStub();
   const router = createRouterStub("/w/acme/dashboard");
