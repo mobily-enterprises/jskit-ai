@@ -411,6 +411,36 @@
       "reason": "claims a package data test's own MySQL or MariaDB database, one of TEST_DB_NAME's lettered copies, with a named lock on the database server, and recreates it empty"
     },
     {
+      "file": "packages/database-runtime/src/server/postgresTestDatabaseCopy.js",
+      "rule": "no-direct-knex",
+      "reason": "claims another test database on PostgreSQL (claimTestDatabaseCopy()), one of the run's lettered copies, with an advisory lock on the maintenance database, and recreates it from the snapshot or empty"
+    },
+    {
+      "file": "packages/database-runtime/src/server/postgresTestDatabaseCopy.js",
+      "rule": "no-transaction-reader",
+      "reason": "claims another test database on PostgreSQL (claimTestDatabaseCopy()), one of the run's lettered copies, with an advisory lock on the maintenance database, and recreates it from the snapshot or empty"
+    },
+    {
+      "file": "packages/database-runtime/src/server/postgresTestDatabaseCopy.js",
+      "rule": "sql-literal",
+      "reason": "claims another test database on PostgreSQL (claimTestDatabaseCopy()), one of the run's lettered copies, with an advisory lock on the maintenance database, and recreates it from the snapshot or empty"
+    },
+    {
+      "file": "packages/database-runtime/src/server/postgresTestDatabaseCopy.js",
+      "rule": "no-hand-scope",
+      "reason": "claims another test database on PostgreSQL (claimTestDatabaseCopy()), one of the run's lettered copies, with an advisory lock on the maintenance database, and recreates it from the snapshot or empty"
+    },
+    {
+      "file": "packages/database-runtime/src/server/postgresTestDatabaseCopy.js",
+      "rule": "no-hand-context",
+      "reason": "claims another test database on PostgreSQL (claimTestDatabaseCopy()), one of the run's lettered copies, with an advisory lock on the maintenance database, and recreates it from the snapshot or empty"
+    },
+    {
+      "file": "packages/database-runtime/src/server/postgresTestDatabaseCopy.js",
+      "rule": "knex-reason",
+      "reason": "claims another test database on PostgreSQL (claimTestDatabaseCopy()), one of the run's lettered copies, with an advisory lock on the maintenance database, and recreates it from the snapshot or empty"
+    },
+    {
       "file": "packages/database-runtime/src/server/providers/DatabaseProvider.js",
       "rule": "no-direct-knex",
       "reason": "provides runtime.database, registers its health check (select 1) and destroys the Knex client at shutdown"
