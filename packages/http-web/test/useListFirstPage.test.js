@@ -165,3 +165,28 @@ test("clearing the search starts the list again at its first page when vue-query
   assert.equal(list.items.length, PAGE_SIZE);
   assert.deepEqual(requests.slice(requestsBefore), [{ limit: PAGE_SIZE }]);
 });
+
+test("a first-page reload after three pages reads only the first page again", async (t) => {
+  const { list, requests } = await mountProjectList(t);
+  await list.loadMore();
+  await waitFor(() => list.items.length === PAGE_SIZE * 3 && !list.isFetching, "The list loads its third page.");
+
+  const requestsBefore = requests.length;
+  await list.reload({ firstPageOnly: true });
+  await waitFor(() => !list.isFetching, "The first-page reload settles.");
+
+  assert.deepEqual(requests.slice(requestsBefore), [{ limit: PAGE_SIZE }]);
+  assert.equal(list.items.length, PAGE_SIZE);
+  assert.equal(list.hasMore, true);
+});
+
+test("a reload without firstPageOnly still reads every page shown", async (t) => {
+  const { list, requests } = await mountProjectList(t);
+
+  const requestsBefore = requests.length;
+  await list.reload();
+  await waitFor(() => !list.isFetching, "The reload settles.");
+
+  assert.deepEqual(requests.slice(requestsBefore), [{ limit: PAGE_SIZE }, { limit: PAGE_SIZE, cursor: "1" }]);
+  assert.equal(list.items.length, PAGE_SIZE * 2);
+});
