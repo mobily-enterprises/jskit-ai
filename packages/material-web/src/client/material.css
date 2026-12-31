@@ -77,6 +77,22 @@
     padding-inline: 0 16px;
   }
 
+  /* A switch that is off is Material 3's unselected switch: a surface-container-highest track with its 2dp border in
+     outline, and an outline thumb. Vuetify's inset "material" switch (the VSwitch default) mixes surface-variant and
+     on-surface-variant with fixed greys, which assumes Vuetify's dark surface-variant; Material 3's is a light tone in
+     a light scheme, so the off track came out inverted, dark in light and light in dark, with its thumb under 3:1
+     against it. A switch that is on keeps its primary track and on-primary thumb; a disabled or invalid one keeps
+     Vuetify's look. */
+  .v-switch--inset-material .v-selection-control:not(.v-selection-control--dirty, .v-selection-control--disabled, .v-selection-control--error) .v-switch__track {
+    background-color: rgb(var(--v-theme-surface-container-highest));
+    border-color: rgb(var(--v-theme-outline));
+  }
+
+  .v-switch--inset-material .v-selection-control:not(.v-selection-control--dirty, .v-selection-control--disabled, .v-selection-control--error) .v-switch__thumb {
+    background-color: rgb(var(--v-theme-outline));
+    color: rgb(var(--v-theme-surface-container-highest));
+  }
+
   /* Sliders and range sliders: the inactive track (secondary-container, the track-color default) at full strength, as
      Material 3 draws it. Vuetify fades it to 38% (24% for the pill variant) whenever the slider has a colour, which the
      md3 blueprint always gives it, so an app's own track-color was faded too: a secondary-container track all but

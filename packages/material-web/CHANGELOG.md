@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fix.** A switch that is off is Material 3's unselected switch in light and dark: a `surface-container-highest` track with its border in `outline`, and an `outline` thumb. Vuetify's inset `material` switch (the `VSwitch` default) mixed `surface-variant` and `on-surface-variant` with fixed greys, which assumes Vuetify's dark `surface-variant`; Material 3's is a light tone in a light scheme, so the off track came out inverted, dark in light and light in dark, with its thumb under 3:1 against it. A switch that is on, disabled or invalid is unchanged. `materialWeb.test.js` reads the rule and its layer in material.css.
+
 ## 0.1.25 - 2026-12-29
 
 - A browser's stored Material schemes (`jskit:material-themes`) are the last four theme inputs it used, newest first, whether computed or reused. A reused input kept its place, so an app's own theme, stored first, fell out once a seed picker previewed four other seeds, and the next start computed it again; a start that reuses an input not already newest now stores it first. `materialWeb.test.js` reuses the app's theme, adds another input, and finds the app's theme still stored.
