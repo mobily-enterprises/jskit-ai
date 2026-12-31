@@ -234,7 +234,7 @@ Local functions
 
 ### `src/client/composables/records/useAddEdit.js`
 Exports
-- `useAddEdit({ ownershipFilter = ROUTE_VISIBILITY_WORKSPACE, surfaceId = "", access = "auto", resource = null, apiSuffix = "", queryKeyFactory, viewPermissions = [], savePermissions = [], readMethod = "GET", readEnabled = true, writeMethod = "PATCH", client, transport, requestRecovery, requestRecoveryLabel, placementSource = "http-web.add-edit", fallbackLoadError = "jskit.http.resource.loadFailed", fallbackSaveError = "", fieldErrorKeys, clearOnRouteChange = true, model, input, mapLoadedToModel, buildRawPayload, buildSavePayload, onSaveSuccess, validationFeedback = true, requestQueryParams, recordIdParam = "recordId", routeParams = null, routeRecordId, apiUrlTemplate = "", viewUrlTemplate = "", listUrlTemplate = "", saveRecordIdSelector, messages = {}, realtime })`
+- `useAddEdit({ ownershipFilter = ROUTE_VISIBILITY_WORKSPACE, surfaceId = "", access = "auto", resource = null, apiSuffix = "", queryKeyFactory, viewPermissions = [], savePermissions = [], readMethod = "GET", readEnabled = true, writeMethod = "PATCH", client, transport, requestRecovery, requestRecoveryLabel, placementSource = "http-web.add-edit", fallbackLoadError = "jskit.http.resource.loadFailed", fallbackSaveError = "", fieldErrorKeys, shownFieldErrorKeys, clearOnRouteChange = true, model, input, mapLoadedToModel, buildRawPayload, buildSavePayload, onSaveSuccess, validationFeedback = true, requestQueryParams, recordIdParam = "recordId", routeParams = null, routeRecordId, apiUrlTemplate = "", viewUrlTemplate = "", listUrlTemplate = "", saveRecordIdSelector, messages = {}, realtime })`
 
 ### `src/client/composables/records/useCrudAddEdit.js`
 Exports
@@ -317,7 +317,7 @@ Local functions
 ### `src/client/composables/runtime/useFieldErrorBag.js`
 Exports
 - `normalizeFieldErrorKeys(keys)`
-- `useFieldErrorBag(keys = [])`
+- `useFieldErrorBag(keys = [], { shownKeys } = {})`
 
 ### `src/client/composables/runtime/useListCore.js`
 Exports

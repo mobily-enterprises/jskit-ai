@@ -195,7 +195,7 @@ Local functions
 
 ### `src/client/lib/theme.js`
 Exports
-- `followSystemColorScheme(themeController, { media = pageColorSchemeMedia(), storage = pageLocalStorage(), onChange = () => {} } = {})`
+- `followSystemColorScheme(themeController, { media = pageColorSchemeMedia(), storage = pageLocalStorage(), preference = () => readPersistedThemePreference({ storage }), onChange = () => {} } = {})`
 - `hexColorToRgb(value = "")`
 - `normalizeThemePreference(value)`
 - `persistBootstrapThemePreference(payload = {}, options = {})`

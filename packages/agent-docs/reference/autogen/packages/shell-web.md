@@ -390,6 +390,8 @@ Exports
 - `ShellPageTitle`
 - `ShellPageTitleTrailing`
 - `ShellPageActionsTarget`
+- `APP_ENVIRONMENT_BAND_HEIGHT`
+- `appEnvironmentBannerShown`
 - `useShellAppBar`
 - `useShellLayoutState`
 - `useShellPageTitle`
