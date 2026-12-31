@@ -11,9 +11,12 @@ const BANNERED_ENVIRONMENTS = Object.freeze(["development", "test", "staging"]);
 // a staging page that real people use reads `<prefix>stagingRealPeople` and its description instead.
 const BANNER_TEXT_PREFIX = "jskit.shell.appEnvironment.";
 const STAGING_REAL_PEOPLE_TEXT = "stagingRealPeople";
+// The height of the band ShellLayout reserves above its app bar while the banner shows: the banner hangs inside it, so
+// it covers neither the bar's items nor the page title at any width.
+const APP_ENVIRONMENT_BAND_HEIGHT = 24;
 
-// A small tab hanging from the top edge, above everything, that never takes a click or a tap: it marks the page
-// without covering a control the person needs. Amber with near-black text reads the same in light and dark themes.
+// A small tab hanging from the top edge, above everything, that never takes a click or a tap; under ShellLayout it
+// hangs in the band the layout reserves for it (APP_ENVIRONMENT_BAND_HEIGHT), so it covers nothing. Amber with near-black text reads the same in light and dark themes.
 const APP_ENVIRONMENT_BANNER_STYLE = Object.freeze({
   position: "fixed",
   top: "env(safe-area-inset-top, 0px)",
@@ -38,7 +41,8 @@ function removeNothing() {}
  * Shows the page's environment, "Development", "Test" or "Staging", from the page's APP_ENV meta tag, so everyone
  * using a copy that is not production knows what it sends; a staging page that real people use shows
  * "Staging · real people", saying its email and messages reach the people they are for. It needs no application
- * code: the shell adds it to the page's body, outside the application's own layout. A production page, or a page
+ * code: the shell adds it to the page's body, outside the application's own layout, and ShellLayout moves its app bar
+ * and the page below it (`appEnvironmentBannerShown`). A production page, or a page
  * that names no environment, gets none. Returns the function that removes it.
  * @param {object} [options]
  * @param {Document | null} [options.documentObject]
@@ -73,6 +77,15 @@ function installAppEnvironmentBanner({
 }
 
 /**
+ * Whether the page shows the environment banner, so a layout reserves the band it hangs in.
+ * @param {Document | null} [documentObject]
+ * @returns {boolean}
+ */
+function appEnvironmentBannerShown(documentObject = pageDocument()) {
+  return Boolean(documentObject?.getElementById(APP_ENVIRONMENT_BANNER_ID));
+}
+
+/**
  * The shell's banner runtime: `install()` shows the banner as the shell boots, `dispose()` removes it as it shuts
  * down.
  * @param {Parameters<typeof installAppEnvironmentBanner>[0]} [options]
@@ -96,4 +109,10 @@ function createAppEnvironmentBannerRuntime(options) {
   });
 }
 
-export { APP_ENVIRONMENT_BANNER_ID, createAppEnvironmentBannerRuntime, installAppEnvironmentBanner };
+export {
+  APP_ENVIRONMENT_BAND_HEIGHT,
+  APP_ENVIRONMENT_BANNER_ID,
+  appEnvironmentBannerShown,
+  createAppEnvironmentBannerRuntime,
+  installAppEnvironmentBanner
+};

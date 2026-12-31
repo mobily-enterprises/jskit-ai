@@ -180,3 +180,32 @@ test("a medium bar folds its page actions, then moves its own items into More ac
   assert.deepEqual({ actionsInBar: short.actionsInBar, itemsInBar: short.itemsInBar, titleClipped: short.titleClipped },
     { actionsInBar: ["Close", "Submit"], itemsInBar: order, titleClipped: false }, `768px, a short title: ${JSON.stringify(short)}`);
 });
+
+test("the environment banner hangs in a band above the app bar, covering none of its items nor the page title, at 1280px and 390px", options, async ({ page }) => {
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto(`${REVIEW}&appEnv=development`);
+    await expect(page.getByTestId("jskit-shell-page-title")).toHaveText("Module record");
+    const at = `${viewport.width}px`;
+    const banner = await page.getByTestId("jskit-app-environment-banner").boundingBox();
+    const band = await page.getByTestId("jskit-app-environment-band").boundingBox();
+    const bar = await page.getByTestId("jskit-shell-app-bar").boundingBox();
+    assert.deepEqual({ top: band.y, width: band.width }, { top: 0, width: viewport.width }, `${at}: the band spans the top`);
+    assert.ok(banner.y + banner.height <= band.y + band.height, `${at}: the banner fits the band (${JSON.stringify(banner)})`);
+    assert.equal(bar.y, band.y + band.height, `${at}: the bar starts below the band`);
+    const pageTop = await page.locator("main").evaluate((element) => Number.parseFloat(getComputedStyle(element).paddingTop));
+    assert.equal(pageTop, band.height + bar.height, `${at}: the page starts below the bar`);
+    // Nothing the person reads or presses in the bar, nor the page, lies under the banner.
+    const covered = await page.evaluate(({ x, y, width, height }) => [
+      ...document.querySelectorAll("[data-testid=jskit-shell-app-bar] :is(button, a, [data-testid=jskit-shell-page-title]), main button, main a")
+    ].filter((element) => {
+      const box = element.getBoundingClientRect();
+      return box.width > 0 && box.left < x + width && box.right > x && box.top < y + height && box.bottom > y;
+    }).map((element) => element.outerHTML.slice(0, 80)), banner);
+    assert.deepEqual(covered, [], `${at}: the banner covers nothing`);
+  }
+  await page.goto(REVIEW);
+  await expect(page.getByTestId("jskit-shell-page-title")).toHaveText("Module record");
+  assert.equal(await page.getByTestId("jskit-app-environment-band").count(), 0, "a page without the banner has no band");
+  assert.equal((await page.getByTestId("jskit-shell-app-bar").boundingBox()).y, 0, "and its bar starts at the top");
+});
