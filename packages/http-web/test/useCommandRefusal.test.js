@@ -117,3 +117,24 @@ test("a refusal the screen handles reaches no shell report; one it does not hand
   }]);
   assert.equal(unhandled.command.messageType, "error");
 });
+
+// Before, handlesError was called unguarded: one that threw replaced the refusal, so run() rejected with its TypeError
+// and nothing reached the shell, and a run refused before sending rejected where it answered null.
+test("a handlesError that throws counts as not handled: the refusal still reports and run() answers as before", async () => {
+  const handlesError = (error) => error.details.reason === "not_empty";
+
+  const answered = await payOrderCommand(["orders.pay"], { handlesError });
+  await assert.rejects(answered.command.run(), (error) => error.status === 403 && error.code === "ACTION_PERMISSION_DENIED");
+  assert.deepEqual(answered.notices, [{
+    source: "http-web.command.feedback",
+    message: "Forbidden.",
+    intent: "action-feedback",
+    severity: "error"
+  }]);
+  assert.equal(answered.command.messageType, "error");
+
+  const beforeSending = await payOrderCommand(["orders.view"], { handlesError });
+  assert.equal(await beforeSending.command.run(), null, "A refused run still answers null.");
+  assert.deepEqual(beforeSending.requests, []);
+  assert.deepEqual(beforeSending.notices, answered.notices);
+});
