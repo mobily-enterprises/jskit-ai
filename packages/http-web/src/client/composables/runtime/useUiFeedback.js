@@ -2,6 +2,9 @@ import { ref } from "vue";
 import { useShellWebErrorRuntime } from "@jskit-ai/shell-web/client/error";
 import { toUiErrorMessage } from "../support/errorMessageHelpers.js";
 
+// Feedback that has no form's field bag names no field that shows its error.
+const NO_FIELD_BAG = Object.freeze({ shownFields: () => [] });
+
 /** @param {import("../../types.js").UiFeedbackOptions} [options] */
 function useUiFeedback({
   initialType = "success",
@@ -9,7 +12,8 @@ function useUiFeedback({
   successChannel = "",
   warningChannel = "",
   errorChannel = "",
-  dedupeWindowMs = 2000
+  dedupeWindowMs = 2000,
+  fieldBag = NO_FIELD_BAG
 } = {}) {
   const message = ref("");
   const messageType = ref(String(initialType || "success"));
@@ -89,7 +93,9 @@ function useUiFeedback({
       severity: "error",
       channel: errorChannel,
       dedupeKey: `${normalizedSource}:error:${message.value}`,
-      dedupeWindowMs
+      dedupeWindowMs,
+      // The fields the form shows this refusal on, so the shell does not repeat it in a snackbar.
+      fieldsShown: fieldBag.shownFields()
     });
 
     if (!reportResult?.skipped) {

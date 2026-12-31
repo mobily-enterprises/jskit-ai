@@ -6,6 +6,8 @@
 
 - **Change.** `useList().reload({ firstPageOnly: true })` (and `usePagedCollection`'s) reads only the list's first page again, so a poll is one request however many pages are shown. The later pages are dropped and `loadMore()` reads them again, since they follow cursors a changed first page would leave with records missing or repeated. `reload()` without it reads every page shown, as before; before, there was no way to read only the first.
 
+- **Fix.** A refusal whose every field error shows on one of a form's fields is no longer repeated in the shell's error snackbar. `useUiFeedback` takes the form's `fieldBag` and reports the fields holding an error as `fieldsShown`; `useAddEdit` and `useCommand` pass theirs. A field bag names its fields with an error through `shownFields()`: with `fieldErrorKeys`, those keys holding one; without them it names none, since it does not know which fields the screen draws, so such a form's refusals still show in the snackbar (`useUiFeedback.test.js`).
+
 ## 0.2.133 - 2026-12-29
 
 - `CrudListScreen` takes a `#record-avatar` slot (slot props `record`, `records`, `index` and `row`, as `table-row`'s): what it renders leads the record's title on its card and fills a leading cell of its table row, under an empty header cell, so cards and table show the same avatar from one slot. The table cell right after it, the record's name, wraps instead of ending in an ellipsis, as the card's title already does. A list without the slot renders as before. Before, an avatar could go only in an app's own `table-row` cells and had no place on the cards.
