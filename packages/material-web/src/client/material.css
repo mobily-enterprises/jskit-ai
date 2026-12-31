@@ -20,6 +20,29 @@
   }
 }
 
+/*
+ * A link in running text is drawn in the scheme's primary role, underlined, in light and dark. Vuetify gives a bare
+ * link no colour, so the browser's own blue and visited purple showed. It sits in Vuetify's lowest layer, so every
+ * component that draws a link of its own (a button, list item, card or chip with `to`), every colour class and every
+ * app rule keeps its colour.
+ */
+@layer vuetify-core {
+  a {
+    color: rgb(var(--v-theme-primary));
+  }
+}
+
+/*
+ * A paragraph has no top margin of its own, so `<p class="mb-0">` sits flush, as it did under Vuetify 3, whose reset
+ * took every margin to 0; Vuetify 4's resets none, which left the browser's 1em above every paragraph. A paragraph
+ * keeps the browser's space after it, and in Vuetify's lowest layer every margin class (mt-4, my-2) still wins.
+ */
+@layer vuetify-core {
+  p {
+    margin-block-start: 0;
+  }
+}
+
 :root {
   --md-sys-motion-easing-standard: cubic-bezier(0.2, 0, 0, 1);
   --md-sys-motion-easing-emphasized: cubic-bezier(0.2, 0, 0, 1);
@@ -75,6 +98,22 @@
 
   .v-switch .v-selection-control > .v-label {
     padding-inline: 0 16px;
+  }
+
+  /* A switch that is off is Material 3's unselected switch: a surface-container-highest track with its 2dp border in
+     outline, and an outline thumb. Vuetify's inset "material" switch (the VSwitch default) mixes surface-variant and
+     on-surface-variant with fixed greys, which assumes Vuetify's dark surface-variant; Material 3's is a light tone in
+     a light scheme, so the off track came out inverted, dark in light and light in dark, with its thumb under 3:1
+     against it. A switch that is on keeps its primary track and on-primary thumb; a disabled or invalid one keeps
+     Vuetify's look. */
+  .v-switch--inset-material .v-selection-control:not(.v-selection-control--dirty, .v-selection-control--disabled, .v-selection-control--error) .v-switch__track {
+    background-color: rgb(var(--v-theme-surface-container-highest));
+    border-color: rgb(var(--v-theme-outline));
+  }
+
+  .v-switch--inset-material .v-selection-control:not(.v-selection-control--dirty, .v-selection-control--disabled, .v-selection-control--error) .v-switch__thumb {
+    background-color: rgb(var(--v-theme-outline));
+    color: rgb(var(--v-theme-surface-container-highest));
   }
 
   /* Sliders and range sliders: the inactive track (secondary-container, the track-color default) at full strength, as
