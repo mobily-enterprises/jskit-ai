@@ -6,6 +6,7 @@ import {
 import { writeLastWorkspaceSlug } from "../lib/lastWorkspace.js";
 import { normalizePermissionList } from "@jskit-ai/http-web/client/lib/permissions";
 import {
+  followSystemColorScheme,
   persistBootstrapThemePreference,
   resolveBootstrapThemeName,
   setVuetifyPrimaryColorOverride,
@@ -447,6 +448,15 @@ function createBootstrapPlacementRuntime({
     applyWorkspaceColorFromPlacementContext("init");
     routeGuards.enforceSurfaceAccessForCurrentRoute();
     enforceCurrentWorkspaceStatus();
+
+    const themeController = getVuetifyThemeController();
+    if (themeController) {
+      cleanup.push(
+        followSystemColorScheme(themeController, {
+          onChange: () => applyWorkspaceColorFromPlacementContext("color-scheme")
+        })
+      );
+    }
 
     const unsubscribePlacement = placementRuntime.subscribe((event = {}) => {
       if (!shouldApplyWorkspaceColorForContextUpdate(event)) {
