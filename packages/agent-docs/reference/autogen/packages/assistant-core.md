@@ -490,7 +490,7 @@ Local functions
 ### `src/server/conversation/claudeProcess.js`
 Exports
 - `claudeUnexpectedExitMessage(processExit = {})`
-- `readClaudeCodeAuthStatus({ env, credentialHome, command = "claude", commandRunner, signal })`
+- `readClaudeCodeAuthStatus({ env, credentialHome, command = "claude", commandRunner, signal, refresh = false })`
 - `claudeConnectionIdentity(configRoot, providerId, baseUrl, apiKey)`
 - `claudeModelConfiguration({ providerId, model: modelId }, connection)`
 - `verifyClaudeProviderKey(provider, apiKey, fetchImpl)`
