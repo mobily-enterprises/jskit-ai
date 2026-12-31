@@ -616,10 +616,16 @@ test("material.css draws segmented buttons, filter chips, fixed tabs and dialog 
   );
 });
 
-// The cascade layer a rule of material.css sits in: the last `@layer <name> {` before it, or "" when none is.
+// The cascade layer a rule of material.css sits in: the last `@layer <name> {` before it whose block is still open at
+// the rule, or "" when none is.
 function layerOf(css, index) {
   const layers = [...css.slice(0, index).matchAll(/@layer ([a-z-]+) \{/gu)];
-  return layers.at(-1)?.[1] || "";
+  for (const layer of layers.reverse()) {
+    const between = css.slice(layer.index + layer[0].length, index);
+    const depth = 1 + (between.match(/\{/gu)?.length ?? 0) - (between.match(/\}/gu)?.length ?? 0);
+    if (depth > 0) return layer[1];
+  }
+  return "";
 }
 
 function ruleOf(css, selector) {
@@ -661,4 +667,10 @@ test("a plain link in text takes the primary role, under every component's and c
   const link = ruleOf(css, "a");
   assert.equal(link.layer, "vuetify-core", "the link rule sits in Vuetify's lowest layer");
   assert.match(link.body, /^\s*color: rgb\(var\(--v-theme-primary\)\);\s*$/u);
+  // On a surface drawn in a strong colour role a link takes that surface's own text colour, since primary text on a
+  // primary or inverse surface does not show: it stays underlined.
+  const onColour = ruleOf(css, ":is(.v-snackbar, .v-alert--variant-flat, .v-alert--variant-elevated, .bg-primary, " +
+    ".bg-secondary, .bg-tertiary, .bg-error, .bg-success, .bg-info, .bg-warning, .bg-inverse-surface) a");
+  assert.equal(onColour.layer, "vuetify-core");
+  assert.match(onColour.body, /^\s*color: inherit;\s*$/u);
 });
