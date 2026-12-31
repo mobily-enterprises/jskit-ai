@@ -19,8 +19,9 @@
 // itself. Its own stop, its exit and the stop from outside each claim the file's one stop record, so a stop is recorded
 // once; an exit then stopped from outside adds a record of its own (`lingered-<key>-exit.json`), and a second line in
 // the report. The exit window covers Node's own work as the process exits, which is never cut short when it writes
-// coverage or a profile. This works on Linux, and on macOS by ps, not yet verified on a Mac; on Windows, where
-// processes are not read, a file has its own stop only.
+// coverage or a profile, unless the file's own stop made that exit: Node joins its thread pool as it exits, so a call
+// still running there (an open() of a FIFO no process writes to) holds that exit for ever. This works on Linux, and on
+// macOS by ps, not yet verified on a Mac; on Windows, where processes are not read, a file has its own stop only.
 // A test file's own process also gets, before the file loads, a folder of its own in the run's folder for the files a
 // JSKIT app keeps in its own folder by default, its uploads and sign-in's files (app-files.mjs), which the run removes.
 import { execFileSync } from "node:child_process";
@@ -327,7 +328,10 @@ function stopFromOutside({ directory, label }, running, now, write, processes) {
     return "done";
   }
   const exitingFor = () => `${running.exitingAtLeast ? "at least " : ""}${(Math.round(now - running.exitingMs) / 1000).toFixed(1)} s`;
-  if (exiting && running.exitWork) {
+  // A file its own stop already stopped is failing anyway: its exit is not left to finish, however its coverage or
+  // profile fares. Its exit can wait for ever on work in Node's thread pool, which Node joins as a process exits: an
+  // open() of a FIFO no process opens to write never returns, and no signal but SIGKILL ends it.
+  if (exiting && running.exitWork && !running.stopped) {
     write(`\njskit test: ${name} has been exiting ${exitingFor()}, past its ${(running.lingerMs / 1000).toFixed(1)} s linger bound, ` +
       `and is not stopped from outside: Node writes ${running.exitWork === "NODE_V8_COVERAGE" ? "its coverage (NODE_V8_COVERAGE)" : `a profile (${running.exitWork})`} as it exits.\n`, `exit work ${key}`);
     return "wait";
@@ -353,7 +357,8 @@ function stopFromOutside({ directory, label }, running, now, write, processes) {
     write(`\njskit test: could not stop the processes ${name} started (${error.code ?? error.message}).\n`);
   }
   const lingering = running.endedMs !== null;
-  const value = exiting ? { file, ms: Math.round(now - running.exitingMs), resources: null, exiting: true, ...(running.exitingAtLeast ? { atLeast: true } : {}) }
+  const value = exiting ? { file, ms: Math.round(now - running.exitingMs), resources: null, exiting: true,
+    ...(running.exitingAtLeast ? { atLeast: true } : {}), ...(running.stopped ? { stopped: true } : {}) }
     : lingering ? { file, ms: Math.round(now - running.endedMs), resources: null, afterHooks: !running.hooksEnded }
       : { file, reason: `${running.reason}, ${NOT_YIELDING}`, ms: Math.round(now - running.startedMs), outside: true };
   // An exit stopped from outside has a record of its own, beside the one its exit or its own stop wrote.
@@ -553,7 +558,7 @@ if (stopsFile && isMainThread && process.env.NODE_TEST_CONTEXT && !runsTestFiles
       try {
         writeFileSync(`${running}.tmp`, JSON.stringify({
           ...stop, key, pid: process.pid, ppid: process.ppid, start, startedMs: started, endedMs: late > 0 ? null : ended, hooksEnded,
-          exitingMs, exitWork
+          exitingMs, exitWork, stopped: stopping
         }));
         renameSync(`${running}.tmp`, running);
       } catch (error) {
