@@ -98,8 +98,9 @@ test("the auth views fill the viewport through AuthScreen: a card on wide window
   assert.match(screen, /const compact = computed\(\(\) => width\.value < 960\);/);
   assert.match(screen, /const fullBleed = computed\(\(\) => width\.value < 600\);/);
   assert.match(screen, /\.auth-screen\s*\{[\s\S]*position:\s*fixed;/);
-  // The full-viewport screen starts below shell banners shown on this bar-less surface.
-  assert.match(screen, /\.auth-screen\s*\{[\s\S]*inset:\s*var\(--shell-error-banners-inline-height, 0px\) 0 0;/);
+  // The full-viewport screen starts below the surface's app bar and below shell banners shown on a bar-less surface.
+  assert.match(screen, /--auth-screen-start:\s*calc\(var\(--v-layout-top, 0px\) \+ var\(--shell-error-banners-inline-height, 0px\)\);/);
+  assert.match(screen, /\.auth-screen\s*\{[\s\S]*inset:\s*var\(--auth-screen-start\) 0 0;/);
   assert.doesNotMatch(screen, /min-height:\s*100dvh/);
   for (const [name, card] of [
     ["DefaultLoginView", "auth-card"],

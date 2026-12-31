@@ -2,8 +2,9 @@
 import { computed, useSlots } from "vue";
 import { useDisplay } from "vuetify";
 
-// The screen every auth view fills: the whole window below the shell's banners. On a phone (under 600px) the card is
-// the screen; wider, it is a card on the surface, centred, its top fixed so nothing moves as a view changes its mode.
+// The screen every auth view fills: the whole window below the surface's app bar and the shell's banners. On a phone
+// (under 600px) the card is the screen; wider, it is a card on the surface, centred, its top fixed so nothing moves as
+// a view changes its mode.
 // The app's brand, when it gives one, is a pane beside the card on expanded windows (960px and wider), on
 // surface-container so the screen's one focal point in colour stays its main action, and a compact row above it below
 // that, lined up with the card; the slot gets { compact } to tell them apart. The page's one h1 is the card's.
@@ -34,13 +35,15 @@ const hasBrand = computed(() => Boolean(slots.brand));
 
 <style scoped>
 .auth-screen {
-  /* Start below shell banners shown on a surface without an app bar. */
-  --auth-screen-height: calc(100dvh - var(--shell-error-banners-inline-height, 0px));
+  /* Start below the surface's app bar, the layout's top Vuetify gives the v-main the screen is in (the bar's height and
+     the shell's banners below it), and below shell banners shown on a surface without an app bar. */
+  --auth-screen-start: calc(var(--v-layout-top, 0px) + var(--shell-error-banners-inline-height, 0px));
+  --auth-screen-height: calc(100dvh - var(--auth-screen-start));
   --auth-screen-top-inset: env(safe-area-inset-top, 0px);
   /* The brand pane's padding, which the card's top lines up with beside it. */
   --auth-brand-pane-padding: 48px;
   position: fixed;
-  inset: var(--shell-error-banners-inline-height, 0px) 0 0;
+  inset: var(--auth-screen-start) 0 0;
   z-index: 1;
   display: flex;
   overflow-y: auto;

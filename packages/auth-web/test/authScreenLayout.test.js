@@ -8,10 +8,14 @@ import { fileURLToPath } from "node:url";
 const source = readFileSync(fileURLToPath(new URL("../src/client/views/AuthScreen.vue", import.meta.url)), "utf8");
 const rule = source.match(/\n\.auth-screen\s*\{([^}]*)\}/)?.[1] || "";
 
+function ownDeclaration(name) {
+  return rule.match(new RegExp(`(?:^|[;\\s])${name}:\\s*([^;]+);`))?.[1]?.trim();
+}
+
 function declaration(name) {
-  const value = rule.match(new RegExp(`(?:^|[;\\s])${name}:\\s*([^;]+);`))?.[1];
+  const value = ownDeclaration(name);
   assert.ok(value, `.auth-screen declares ${name}`);
-  return value.trim();
+  return value;
 }
 
 // The first value of a shorthand, its parentheses kept whole.
@@ -26,14 +30,15 @@ function firstValue(shorthand) {
   return shorthand;
 }
 
-// A length in px, with `var(--name, fallback)` taken from `properties` (else its fallback) and `100dvh` the window.
+// A length in px, with `var(--name, fallback)` taken from `properties`, else from the rule's own declaration of it,
+// else its fallback, and `100dvh` the window.
 function resolve(value, { properties = {}, windowHeight = 844 } = {}) {
   let expression = value;
   let previous = "";
   while (previous !== expression) {
     previous = expression;
     expression = expression.replace(/var\((--[\w-]+)(?:,\s*([^()]*))?\)/g, (match, name, fallback = "0px") =>
-      name in properties ? properties[name] : fallback);
+      name in properties ? properties[name] : ownDeclaration(name) ?? fallback);
   }
   expression = expression.replace(/100dvh/g, `${windowHeight}px`).replace(/calc\(/g, "(").replace(/(-?\d+(?:\.\d+)?)px/g, "$1");
   assert.match(expression, /^[\d\s+\-*/().]+$/, `${value} is a length the test can work out`);
