@@ -81,10 +81,11 @@ async function checkSignature(request, { region, accessKeyId, secretAccessKey })
 }
 
 /**
- * A stand-in for one S3 bucket over HTTP on 127.0.0.1, enough for unstorage's s3 driver: an object's PUT, GET, HEAD
- * and DELETE, and the bucket's listing (ListObjects). It holds the objects in memory, refuses a request whose AWS
- * signature does not match the credentials it was given with S3's own error codes, and records each request, so a
- * test sees what reached the bucket and how it was answered.
+ * A stand-in for one S3 bucket over HTTP on 127.0.0.1, enough for unstorage's s3 driver and JSKIT's listing: an
+ * object's PUT, GET, HEAD and DELETE, and the bucket's listing in pages of 1,000 (ListObjects, and ListObjectsV2 with
+ * its continuation token). It holds the objects in memory, refuses a request whose AWS signature does not match the
+ * credentials it was given with S3's own error codes, and records each request, so a test sees what reached the
+ * bucket and how it was answered.
  * @param {{ bucket: string, region: string, accessKeyId: string, secretAccessKey: string }} credentials
  */
 async function startS3StandIn(credentials) {
@@ -109,16 +110,29 @@ async function startS3StandIn(credentials) {
         return { status: 405, body: errorXml("MethodNotAllowed", "The specified method is not allowed against this resource.") };
       }
       const prefix = url.searchParams.get("prefix") || "";
-      const keys = [...objects.keys()].filter((name) => name.startsWith(prefix)).sort();
+      // ListObjectsV2 (list-type=2) goes on from a continuation token, here the page's last key; ListObjects (v1)
+      // always answers the first page.
+      const version2 = url.searchParams.get("list-type") === "2";
+      const token = url.searchParams.get("continuation-token");
+      const after = version2 && token ? Buffer.from(token, "base64url").toString("utf8") : "";
+      const keys = [...objects.keys()].filter((name) => name.startsWith(prefix) && name > after).sort();
       const page = keys.slice(0, LIST_PAGE_SIZE);
+      const truncated = keys.length > page.length;
       const contents = page
         .map((name) => `<Contents>${xmlElements({ Key: name, Size: objects.get(name).length, StorageClass: "STANDARD" })}</Contents>`)
         .join("");
+      const paging = version2
+        ? {
+            KeyCount: page.length,
+            ...(token ? { ContinuationToken: token } : {}),
+            ...(truncated ? { NextContinuationToken: Buffer.from(page.at(-1), "utf8").toString("base64url") } : {})
+          }
+        : {};
       return {
         status: 200,
         body:
           '<?xml version="1.0" encoding="UTF-8"?>\n<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">' +
-          xmlElements({ Name: bucket, Prefix: prefix, MaxKeys: LIST_PAGE_SIZE, IsTruncated: keys.length > page.length }) +
+          xmlElements({ Name: bucket, Prefix: prefix, MaxKeys: LIST_PAGE_SIZE, IsTruncated: truncated, ...paging }) +
           `${contents}</ListBucketResult>`
       };
     }
