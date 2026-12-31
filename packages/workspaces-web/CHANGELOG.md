@@ -4,6 +4,10 @@
 
 - **Fix.** The workspace surface's theme follows a change of the system colour scheme after load, without a reload. Under the `system` theme preference the bootstrap runtime resolved the scheme once and applied `light` or `dark` (or `workspace-light` / `workspace-dark`), so a later change of the system scheme showed only after a reload. `lib/theme.js` adds `followSystemColorScheme`, which listens to `matchMedia("(prefers-color-scheme: dark)")` while the persisted preference is `system`, applies the matching theme and re-applies the workspace palette; the runtime stops listening at `shutdown()`. A chosen light or dark preference is left alone. `theme.test.js` and `bootstrapPlacementRuntime.test.js` prove it.
 
+## 0.2.179 - 2026-12-31
+
+- Released for its dependencies' updates; no changes of its own.
+
 ## 0.2.178 - 2026-12-29
 
 - Signing in from an invitation comes back to the invitation page the person opened, where Accept shows. `WorkspaceInviteLanding`'s **Sign in**, **Create account** and **Use a different account** carried `returnTo` `/invite/<token>` whatever path the application routed the page at, so in an application with its own `workspaceInvitations.invitePath`, or one reading the token from the query, the person landed on a page that does not exist after signing in, creating an account, signing in with a provider or confirming their email. The page now returns to its own address (`route.fullPath`); auth-web still keeps only a same-app path. `workspaceInviteLanding.test.js` proves it.
