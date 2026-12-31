@@ -71,7 +71,8 @@ the [test pass](/guide/framework/test-pass).
   ([Realtime](/guide/app-extras/realtime#event-contract)). A `setInterval`
   that refetches is a finding. Where no event exists and a list must poll, the
   poll calls `reload({ firstPageOnly: true })` on its `useList`, which reads
-  only the first page again instead of every page shown.
+  only the first page again instead of every page shown. That reload drops the
+  later pages the person scrolled into; they come back with `loadMore()`.
 - **Render what is visible.** A long list reads pages and renders with pages
   or `v-virtual-scroll`
   ([Screens](/guide/framework/sanity-checks#screens)).
