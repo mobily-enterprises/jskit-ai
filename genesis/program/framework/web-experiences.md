@@ -29,6 +29,26 @@ value stays hidden while options load and reads as unavailable afterwards. The
 application remains responsible for route policy, product vocabulary, and the
 server authorization behind every visible action.
 
+`ShellSectionTabs` (`@jskit-ai/shell-web/client/components/ShellSectionTabs`)
+is a page's row of section tabs: a navigation named by its `label`, over the
+`outline-variant` divider, its tabs in one row that scrolls sideways and fades
+on each side with tabs past it. The selected section tab scrolls only its own
+row to show itself when the page opens, when it becomes selected, and when the
+row or its tabs change size. While a development, test or staging page shows
+its environment banner, `ShellLayout` reserves a 24px band above its app bar
+for it; a layout of the application's own reserves it with
+`appEnvironmentBannerShown()` and `APP_ENVIRONMENT_BAND_HEIGHT` from
+`@jskit-ai/shell-web/client`. While a dialog or bottom sheet is open, the
+shell's error snackbar goes to the top at every width. A refusal whose every
+field error the form already shows beside its fields is not repeated in the
+snackbar. When `useCommand`'s `handlesError(error)` answers `true`, a server
+refusal the screen shows itself stays out of the command's feedback and the
+shell's report, while `run()` still rejects with it.
+`useList().reload({ firstPageOnly: true })` reads only the first page again
+and drops the later pages for `loadMore()`. Under the `system` theme
+preference, the workspace surface's theme follows a change of the system colour
+scheme without a reload.
+
 `@jskit-ai/console-core` gives an application one owner's console. The first
 signed-in user whose session is read becomes the console's owner, recorded in
 the package-owned `console_settings` table; the bootstrap payload carries a

@@ -43,7 +43,10 @@ test written for a single database: the test file passes its environment
 (`process.env`), and the test is skipped only on a run whose `DB_CLIENT` names
 another database; on its own database's run, or a run that names none, it fails
 without `TEST_DB_NAME`. `jskit check`'s `test/data-test-skip` rule names a data
-test whose `skip` reads the environment itself.
+test whose `skip` reads the environment itself. On PostgreSQL a copy claimed
+with `claimTestDatabaseCopy()` is not dropped when its test ends: the teardown
+closes its connections and gives up the claim, the run's end drops it, and a
+claim takes a copy that does not exist before one a teardown left.
 
 A transaction the database aborts as a deadlock victim is rolled back in full
 and runs again, up to three more times, when JSKIT opens it as the outermost
