@@ -686,7 +686,9 @@ the application's `knexfile.js`:
   or failed, closes each copy's connections and gives up its claim. On MySQL
   and MariaDB it drops the copy. On PostgreSQL it leaves the copy, since a
   `DROP DATABASE` there waits on a checkpoint that can outlast an after hook's
-  bound: the next claim of that copy recreates it, and the run's end drops it.
+  bound, and the run's end drops it. A PostgreSQL claim takes a copy that does
+  not exist before one a teardown left, so it drops a left copy only when all
+  26 were left.
   A test that only needs another database on the server (to hold a
   transaction or a lock there) passes `empty: true`: the copy is left empty,
   so neither the claim nor the drop pays for the snapshot's tables.

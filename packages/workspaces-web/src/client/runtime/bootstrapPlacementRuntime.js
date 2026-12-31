@@ -457,15 +457,12 @@ function createBootstrapPlacementRuntime({
     routeGuards.enforceSurfaceAccessForCurrentRoute();
     enforceCurrentWorkspaceStatus();
 
-    const themeController = getVuetifyThemeController();
-    if (themeController) {
-      cleanup.push(
-        followSystemColorScheme(themeController, {
-          preference: () => (pageLocalStorage() ? readPersistedThemePreference() : appliedThemePreference),
-          onChange: () => applyWorkspaceColorFromPlacementContext("color-scheme")
-        })
-      );
-    }
+    cleanup.push(
+      followSystemColorScheme(getVuetifyThemeController(), {
+        preference: () => (pageLocalStorage() ? readPersistedThemePreference() : appliedThemePreference),
+        onChange: () => applyWorkspaceColorFromPlacementContext("color-scheme")
+      })
+    );
 
     const unsubscribePlacement = placementRuntime.subscribe((event = {}) => {
       if (!shouldApplyWorkspaceColorForContextUpdate(event)) {

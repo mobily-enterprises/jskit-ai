@@ -301,7 +301,8 @@ function stopStarted(pid, processes) {
  * (stopStarted). Says why when it does not stop it, except one already exiting, whose end is expected. Returns
  * "done"; "retry" when the process cannot be read yet; "claimed" when its own stop or its exit claimed its stop record
  * first, so it is ending by itself, and is watched from then on as exiting; "wait" when it is exiting while Node writes
- * its coverage or a profile, which is never cut short.
+ * its coverage or a profile, which is never cut short; "exited" when it was exiting and has ended, though its parent
+ * may not have collected it yet (alive() still finds such a process), so its exit is timed now.
  */
 function stopFromOutside({ directory, label }, running, now, write, processes) {
   const { pid, file, key } = running;
@@ -315,7 +316,8 @@ function stopFromOutside({ directory, label }, running, now, write, processes) {
   }
   if (found.state === "gone") {
     // Ended as it should: in its exit, or just now, its exit having claimed its record or marked it exiting.
-    if (exiting || claimed(directory, key) || readRunning(path.join(directory, `${RUNNING_PREFIX}${key}.json`))?.exitingMs != null) return "done";
+    if (exiting) return "exited";
+    if (claimed(directory, key) || readRunning(path.join(directory, `${RUNNING_PREFIX}${key}.json`))?.exitingMs != null) return "done";
     write(`\njskit test: did not stop ${name}: its process ${pid} has already ended, without the record its exit writes (a signal or a crash ended it).\n`);
     return "done";
   }
@@ -445,8 +447,12 @@ function watchFileStops(directories, { write = (text) => process.stderr.write(te
           const running = JSON.parse(text);
           const claim = claimedAt.get(running.key);
           const exitingMs = running.exitingMs ?? claim?.ms ?? null;
+          const decide = () => {
+            decided.add(where);
+            rmSync(where, { force: true });
+          };
           // An exiting process that has ended: its record goes, with how long its exit took.
-          if (exitingMs !== null && !alive(running.pid)) {
+          const exited = () => {
             if (running.exitingMs !== null) {
               try {
                 writeFileSync(path.join(entry.directory, `${EXIT_TOOK_PREFIX}${running.key}.json`),
@@ -455,8 +461,10 @@ function watchFileStops(directories, { write = (text) => process.stderr.write(te
                 // Its exit goes untimed; nothing else depends on it.
               }
             }
-            decided.add(where);
-            rmSync(where, { force: true });
+            decide();
+          };
+          if (exitingMs !== null && !alive(running.pid)) {
+            exited();
             continue;
           }
           const due = exitingMs !== null ? exitingMs + running.lingerMs
@@ -467,10 +475,8 @@ function watchFileStops(directories, { write = (text) => process.stderr.write(te
             const ms = claimedWhen(entry.directory, running.key);
             claimedAt.set(running.key, ms === null ? { ms: now, atLeast: true } : { ms, atLeast: false });
           }
-          else if (outcome === "done") {
-            decided.add(where);
-            rmSync(where, { force: true });
-          }
+          else if (outcome === "exited") exited();
+          else if (outcome === "done") decide();
         } catch (error) {
           say(`\njskit test: could not read a test file's stop record ${name} (${error.message}).\n`, `record ${name} ${error.message}`);
         }

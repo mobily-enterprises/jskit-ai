@@ -10,7 +10,7 @@ import { userSettingsTableResource } from "../../src/shared/resources/userSettin
 
 // The migrated users tables in a database of the test file's own, made on first use and dropped when the file ends:
 // on MariaDB/MySQL a lettered copy of TEST_DB_NAME that createPackageTestKnex() claims (the file's suffix is not
-// used), on PostgreSQL a schema in TEST_DB_NAME named after TEST_DB_NAME, the file's suffix and the process id. Each
+// used), on PostgreSQL a schema of its own in TEST_DB_NAME that createPackageTestKnex() makes. Each
 // test keeps to its own users. The tables come from Knex's own run of the package's migrations folder, so they are made
 // by the migrations production runs, in the order it runs them (the collation migration included).
 const MIGRATIONS_DIRECTORY = fileURLToPath(new URL("../../migrations", import.meta.url));

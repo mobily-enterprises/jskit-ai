@@ -168,6 +168,30 @@ test("an exiting file whose process has ended, or whose id another process now h
   });
 });
 
+test("an exiting file whose process has ended but waits for its parent to collect it has its exit timed, even writing coverage", { skip: !PROC && "reads processes from /proc" }, async () => {
+  await withDirectory(async (directory) => {
+    // A parent that never collects its child: the child, ended at once, stays a zombie while the parent runs.
+    const parent = spawn("sh", ["-c", "sh -c 'exit 0' & echo $!; exec sleep 30"], { stdio: ["ignore", "pipe", "ignore"] });
+    try {
+      const pid = Number(await new Promise((resolve) => parent.stdout.once("data", resolve)));
+      const state = () => readFileSync(`/proc/${pid}/stat`, "utf8").split(") ")[1].split(" ")[0];
+      for (const until = Date.now() + 5000; state() !== "Z" && Date.now() < until;) await wait(20);
+      assert.equal(state(), "Z", "the child has ended, uncollected");
+      // Past its bound long ago, Node writing its coverage as it exits.
+      const record = writeRunning(directory, { file: "test/zombie.test.js", pid, start: startOf(pid), ppid: parent.pid,
+        exitingMs: clock() - 120_000, exitWork: "NODE_V8_COVERAGE" });
+      const said = await watchFor(directory);
+      assert.equal(said, "");
+      assert.deepEqual(readdirSync(directory).filter((name) => name.startsWith("running-")), []);
+      const took = JSON.parse(readFileSync(path.join(directory, `exit-took-${record.key}.json`), "utf8"));
+      assert.equal(took.file, "test/zombie.test.js");
+      assert.ok(took.ms >= 120_000, JSON.stringify(took));
+    } finally {
+      parent.kill("SIGKILL");
+    }
+  });
+});
+
 test("a stop is made even when its claim cannot be written, and the watch says what failed instead of failing", { skip: !PROC && "reads processes from /proc" }, async (t) => {
   await withDirectory(async (directory) => {
     // Only a claim another made holds a stop back.

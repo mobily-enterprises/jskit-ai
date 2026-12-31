@@ -5,9 +5,8 @@ import { LOCAL_AUTH_MIGRATIONS, startLocalAuthRecords } from "./localAuthRuntime
 
 // Local sign-in's tables in a PostgreSQL schema of the test file's own in TEST_DB_NAME (createPackageTestKnex's, whose
 // session is in UTC as an application's connection is), migrated once, at the file's first test, and dropped after its
-// last, as mysqlLocalAuth.js does on
-// MariaDB/MySQL: a test starts on the migrated tables with their rows deleted instead of replaying the migrations
-// into a schema of its own. Nothing connects until a test opens the database, so a file skipped on another database's
+// last, as mysqlLocalAuth.js does on MariaDB/MySQL: a test starts on the migrated tables with their rows deleted
+// instead of replaying the migrations into a schema of its own. Nothing connects until a test opens the database, so a file skipped on another database's
 // run never reaches PostgreSQL. Each test gets a Knex of its own on the schema, destroyed after it, with the provider
 // started as an application starts it. A test that takes a migration down brings it up again, so the next finds the
 // same tables.

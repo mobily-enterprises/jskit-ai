@@ -119,13 +119,11 @@ function prefixS3Driver(driver, { prefix = "", endpoint, bucket, region, accessK
     return `${prefix}${value.replace(/[:\\]/gu, "/")}`;
   };
 
-  async function listKeys(base) {
-    const keys = await listAllKeys(client, bucketUrl, prefixed(base));
-    return keys.filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length));
-  }
-
   const listing = {
-    getKeys: (base) => listKeys(base),
+    async getKeys(base) {
+      const keys = await listAllKeys(client, bucketUrl, prefixed(base));
+      return keys.filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length));
+    },
     // Every batch is sent, then the keys S3 did not delete refuse together, by name.
     async clear(base) {
       const keys = await listAllKeys(client, bucketUrl, prefixed(base));
