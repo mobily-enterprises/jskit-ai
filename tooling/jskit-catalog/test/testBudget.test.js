@@ -831,9 +831,13 @@ test("jskit test fails a file still busy past the linger bound after its last te
   });
 });
 
+// How long the work lasts that a file leaves running and the run must not wait for (SPIN, and each `sleep 30`): a run
+// that ends sooner was not held by it, at any load. A tighter bound on the run's wall-clock time would also count its
+// start-up, which grows with the machine's load.
+const HELD_MS = 30_000;
 // 30 s of work without a turn of the process's event loop, so no timer in it runs: bounded, so that a process left
 // running ends by itself.
-const SPIN = "const until = Date.now() + 30_000;\n";
+const SPIN = `const until = Date.now() + ${HELD_MS};\n`;
 
 test("jskit test stops from outside a file whose process never yields past its stop time, names it, and leaves the other files alone", async () => {
   await withProject({
@@ -854,8 +858,8 @@ test("jskit test stops from outside a file whose process never yields past its s
     const said = `after ${Math.round(elapsed)} ms\nstdout:\n${outcome.stdout}\nstderr:\n${outcome.stderr}`;
     assert.equal(outcome.signal ?? null, null, said);
     assert.equal(outcome.code, 1, said);
-    // Stopped about a second after their stop times, long before their work would have ended.
-    assert.ok(elapsed < 20_000, said);
+    // Stopped before their work would have ended (their stop times are checked below, from the report).
+    assert.ok(elapsed < HELD_MS, said);
     for (const file of ["test/spins.test.js", "test/microtasks.test.js"]) {
       const name = file.replaceAll(".", "\\.");
       const stopped = new RegExp(`^ {2}${name} was stopped after ([\\d.]+) s, past 3 times its 2\\.0 s bound, not yielding to its event ` +
@@ -892,8 +896,8 @@ test("jskit test stops from outside the processes a stopped file started, so a c
     const elapsed = performance.now() - started;
     const said = `after ${Math.round(elapsed)} ms\nstdout:\n${outcome.stdout}\nstderr:\n${outcome.stderr}`;
     assert.equal(outcome.code, 1, said);
-    // The run ends about a second after the file's stop, not when the command would have.
-    assert.ok(elapsed < 15_000, said);
+    // The run ends after the file's stop, before the command would have ended.
+    assert.ok(elapsed < HELD_MS, said);
     const command = Number(await readFile(path.join(root, "blocked.pid"), "utf8"));
     assert.match(outcome.stderr, /^ {2}test\/blocked\.test\.js was stopped after [\d.]+ s, past 3 times its 1\.0 s bound, not yielding to its event loop: it did not finish\./mu, said);
     assert.match(outcome.stderr, new RegExp(`^jskit test: also stopped the process test/blocked\\.test\\.js started \\(${command}\\)\\.$`, "mu"), said);
@@ -916,9 +920,13 @@ test("a file's own stop ends the processes it started too, so one that shares it
     const elapsed = performance.now() - started;
     const said = `after ${Math.round(elapsed)} ms\nstdout:\n${outcome.stdout}\nstderr:\n${outcome.stderr}`;
     assert.equal(outcome.code, 1, said);
-    assert.ok(elapsed < 9000, said);
+    // The run did not wait for the process the file started.
+    assert.ok(elapsed < HELD_MS, said);
     const server = Number(await readFile(path.join(root, "server.pid"), "utf8"));
+    // Its own stop, which names what held it open, stopped it, and the stop from outside, which says so on the run's
+    // stderr, never did.
     assert.match(outcome.stdout, /^jskit test: stopped test\/serves\.test\.js [\d.]+ s after its last test and after hooks, held open by: .*ProcessWrap/mu, said);
+    assert.doesNotMatch(outcome.stderr, /^jskit test: stopped test\/serves\.test\.js /mu, said);
     assert.match(outcome.stdout, new RegExp(`^jskit test: also stopped the process test/serves\\.test\\.js started \\(${server}\\)\\.$`, "mu"), said);
     assert.ok(processEnded(server), said);
   });
@@ -940,7 +948,8 @@ test("jskit test stops from outside a file whose exit listener never ends, its l
     const elapsed = performance.now() - started;
     const said = `after ${Math.round(elapsed)} ms\nstdout:\n${outcome.stdout}\nstderr:\n${outcome.stderr}`;
     assert.equal(outcome.code, 1, said);
-    assert.ok(elapsed < 15_000, said);
+    // The run did not wait for its exit listener to end.
+    assert.ok(elapsed < HELD_MS, said);
     const stopped = new RegExp("^ {2}test/exit-blocks\\.test\\.js was still exiting ([\\d.]+) s after its process began to exit, and it was " +
       "stopped, busy, not yielding to its event loop\\. Find what its process\\.on\\(\"exit\"\\) listeners do that never ends \\(a blocking call " +
       "such as execFileSync or spawnSync\\) and end it, or do that work in an after hook\\.$", "mu").exec(outcome.stderr);
@@ -984,9 +993,12 @@ test("a file's own hang stop ends the processes it started too, so one that shar
     const elapsed = performance.now() - started;
     const said = `after ${Math.round(elapsed)} ms\nstdout:\n${outcome.stdout}\nstderr:\n${outcome.stderr}`;
     assert.equal(outcome.code, 1, said);
-    assert.ok(elapsed < 9000, said);
+    // The run did not wait for the process the file started.
+    assert.ok(elapsed < HELD_MS, said);
     const server = Number(await readFile(path.join(root, "server.pid"), "utf8"));
+    // Its own stop stopped it, and the stop from outside, which says so on the run's stderr, never did.
     assert.match(outcome.stdout, /^jskit test: stopped test\/hangs-serving\.test\.js after [\d.]+ s, past 3 times its 1\.0 s bound\.$/mu, said);
+    assert.doesNotMatch(outcome.stderr, /^jskit test: stopped test\/hangs-serving\.test\.js /mu, said);
     assert.match(outcome.stdout, new RegExp(`^jskit test: also stopped the process test/hangs-serving\\.test\\.js started \\(${server}\\)\\.$`, "mu"), said);
     assert.ok(processEnded(server), said);
   });
@@ -1009,7 +1021,8 @@ test("jskit test stops from outside a file whose after hook blocks past its ling
     const elapsed = performance.now() - started;
     const said = `after ${Math.round(elapsed)} ms\nstdout:\n${outcome.stdout}\nstderr:\n${outcome.stderr}`;
     assert.equal(outcome.code, 1, said);
-    assert.ok(elapsed < 9000, said);
+    // The run did not wait for their after hooks to end.
+    assert.ok(elapsed < HELD_MS, said);
     for (const file of ["test/hook-blocks.test.js", "test/hook-blocks-later.test.js"]) {
       const name = file.replaceAll(".", "\\.");
       const stopped = new RegExp(`^ {2}${name}'s after hooks still ran ([\\d.]+) s after its last test, and it was stopped, busy, not yielding ` +
