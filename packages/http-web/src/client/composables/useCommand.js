@@ -62,10 +62,11 @@ function useCommand({
     fallbackSaveError: fallbackRunError
   });
 
-  const feedback = useUiFeedback({
-    source: `${placementSource}.feedback`
-  });
   const fieldBag = useFieldErrorBag(fieldErrorKeys);
+  const feedback = useUiFeedback({
+    source: `${placementSource}.feedback`,
+    fieldBag
+  });
 
   const command = useCommandCore({
     model,

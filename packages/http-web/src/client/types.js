@@ -139,6 +139,8 @@
  * @property {string} [warningChannel]
  * @property {string} [errorChannel]
  * @property {number} [dedupeWindowMs]
+ * @property {Pick<FieldErrorBag, "shownFields">} [fieldBag] The form's field bag: an error reports the fields
+ *   that show it (`fieldsShown`), so the shell does not repeat a refusal its fields show in a snackbar.
  */
 
 /** @typedef {ReturnType<typeof import("./composables/runtime/useUiFeedback.js").useUiFeedback>} UiFeedback */

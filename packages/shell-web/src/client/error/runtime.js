@@ -10,6 +10,7 @@ import {
 } from "./normalize.js";
 import { createListenerSubscription } from "@jskit-ai/kernel/shared/support/listenerSet";
 import { createDefaultErrorPolicy } from "./policy.js";
+import { showsOnFields } from "./presentation.js";
 import { useJskitText } from "../i18n.js";
 
 const { t } = useJskitText();
@@ -41,11 +42,14 @@ function normalizeErrorEvent(rawEvent = {}) {
   );
   const status = Number.isFinite(statusCandidate) ? Math.trunc(statusCandidate) : 0;
 
-  const fieldErrors = isRecord(source.fieldErrors)
-    ? Object.freeze({ ...source.fieldErrors })
-    : isRecord(source.details?.fieldErrors)
-      ? Object.freeze({ ...source.details.fieldErrors })
-      : null;
+  // The event's own field errors, otherwise its cause's: a server refusal's details.fieldErrors, or a client check's.
+  const fieldErrorsSource = [source, source.details, cause, cause?.details]
+    .find((candidate) => isRecord(candidate?.fieldErrors));
+  const fieldErrors = fieldErrorsSource ? Object.freeze({ ...fieldErrorsSource.fieldErrors }) : null;
+  // The fields whose error the screen shows beside them.
+  const fieldsShown = Array.isArray(source.fieldsShown)
+    ? Object.freeze(source.fieldsShown.map((field) => normalizeText(field)).filter(Boolean))
+    : null;
 
   const details = isRecord(source.details) ? Object.freeze({ ...source.details }) : null;
 
@@ -70,6 +74,7 @@ function normalizeErrorEvent(rawEvent = {}) {
     dedupeWindowMs: normalizeNonNegativeInteger(source.dedupeWindowMs, 0),
     traceId: normalizeText(source.traceId),
     fieldErrors,
+    fieldsShown,
     details,
     cause: cause || null,
     timestamp: Number(Date.now())
@@ -324,6 +329,21 @@ function createErrorRuntime({
         result: silentResult
       });
       return silentResult;
+    }
+
+    // A refusal its form already shows on every field it refuses is not said again in a snackbar.
+    if (decision.channel === "snackbar" && showsOnFields(event)) {
+      const shownOnFieldsResult = Object.freeze({
+        event,
+        decision,
+        skipped: true,
+        reason: "shown-on-fields"
+      });
+      notify({
+        type: "reported.shownOnFields",
+        result: shownOnFieldsResult
+      });
+      return shownOnFieldsResult;
     }
 
     if (shouldSkipByDedupe(decision)) {

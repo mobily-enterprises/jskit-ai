@@ -86,8 +86,9 @@ const {
     <!-- Material 3 keeps a snackbar clear of the actions it reports on. Vuetify places it inside the layout, above the
          navigation bar and a FAB that takes layout room (`<v-fab app layout>`). On a phone it is centred there; on
          wider windows it starts at the content's start edge and takes at most half its width, clear of end-aligned
-         FABs and form actions (Save), so a person can press Save again while it shows. On a phone a message that
-         shows while a dialog or a bottom sheet is open goes to the top, clear of that surface's actions at its bottom.
+         FABs and form actions (Save), so a person can press Save again while it shows. A message that shows while a
+         dialog or a bottom sheet is open goes to the top at every width, clear of that surface's actions at its bottom
+         (a tall dialog keeps them near the window's bottom on a desktop too).
          One that shows while a side drawer is open goes just below the drawer's header at every width, clear of the
          header's actions (an assistant's Minimise and Close) and of the composer at its bottom: `snackbarStyle` starts
          the area it lays itself out in there.
@@ -213,8 +214,8 @@ const {
 }
 
 /* The snackbar is teleported out of this component, so its rules are written for its own classes. Compact windows
-   (below 600dp) centre it, at the bottom or, over a dialog, at the top; wider ones keep it at the start, at most half
-   the content's width. Over a side drawer it is centred below the drawer's header. */
+   (below 600dp) centre it; wider ones keep it at the start, at most half the content's width. Over a dialog it is
+   centred at the top at every width, and over a side drawer centred below the drawer's header. */
 @media (max-width: 599.98px) {
   :global(.shell-error-host__snackbar.v-snackbar--start) {
     justify-content: center;

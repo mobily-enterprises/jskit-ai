@@ -143,10 +143,11 @@ function useAddEdit({
     fallbackSaveError: effectiveMessages.saveError
   });
 
-  const feedback = useUiFeedback({
-    source: `${placementSource}.feedback`
-  });
   const fieldBag = useFieldErrorBag(fieldErrorKeys);
+  const feedback = useUiFeedback({
+    source: `${placementSource}.feedback`,
+    fieldBag
+  });
 
   const addEdit = useAddEditCore({
     model,

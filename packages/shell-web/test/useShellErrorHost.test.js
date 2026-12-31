@@ -86,7 +86,7 @@ test("snackbars show one at a time and the next opens after the last one leaves"
   app.unmount();
 });
 
-test("a message that shows over an open dialog sits at the top of a compact window", async (t) => {
+test("a message that shows over an open dialog sits at the top, on a phone and at desktop widths", async (t) => {
   const { app, host, openSurfaces, store, windowWidth } = mountHost(t, { width: 390 });
   store.present("snackbar", { message: "Shown over the page" });
   await nextTick();
@@ -100,9 +100,12 @@ test("a message that shows over an open dialog sits at the top of a compact wind
     store.present("snackbar", { message: "Shown over a modal surface" });
     await nextTick();
     assert.equal(host.snackbarLocation.value, "top", surface);
-    // Wider windows keep it at the bottom start: a centred surface ends above the window's bottom edge.
-    windowWidth.value = 1024;
-    assert.equal(host.snackbarLocation.value, "bottom start", surface);
+    // Wider windows put it at the top too: a tall dialog, as a scrollable form, keeps its actions at the window's
+    // bottom there, where a message at the bottom start would lie over them.
+    for (const width of [1024, 1280, 1920]) {
+      windowWidth.value = width;
+      assert.equal(host.snackbarLocation.value, "top", `${surface} at ${width}px`);
+    }
     windowWidth.value = 390;
     // It keeps its place while it shows, though the surface closes under it.
     openSurfaces.length = 0;
@@ -112,6 +115,24 @@ test("a message that shows over an open dialog sits at the top of a compact wind
     await nextTick();
     host.onSnackbarAfterLeave();
   }
+  app.unmount();
+});
+
+test("a message that shows over an open dialog in a desktop window sits at the top, and the next one with none at the bottom start", async (t) => {
+  const { app, host, openSurfaces, store } = mountHost(t, { width: 1280 });
+  openSurfaces.push(".v-dialog.v-overlay--active");
+  store.present("snackbar", { message: "Integration settings saved." });
+  await nextTick();
+  assert.equal(host.snackbarLocation.value, "top");
+  assert.equal(host.snackbarStyle.value, null);
+  openSurfaces.length = 0;
+  host.onSnackbarModelValue(false);
+  await nextTick();
+  host.onSnackbarAfterLeave();
+
+  store.present("snackbar", { message: "Saved." });
+  await nextTick();
+  assert.equal(host.snackbarLocation.value, "bottom start");
   app.unmount();
 });
 

@@ -45,10 +45,22 @@ function resolveBannerPlacement(top = 0) {
   return Object.freeze({ inline: !(Number(top) > 0) });
 }
 
+// A form shows a field's refusal beside the field. A reported refusal is already in front of the person when every
+// field error it carries (`fieldErrors`, with a message) is on a field the screen shows (`fieldsShown`), so a snackbar
+// would only say it again. One with a field error the screen does not show, or with none, is not.
+function showsOnFields(event) {
+  const refusedFields = Object.entries(event?.fieldErrors || {})
+    .filter(([, message]) => String(message || "").trim())
+    .map(([field]) => field);
+  const fieldsShown = new Set(Array.isArray(event?.fieldsShown) ? event.fieldsShown : []);
+  return refusedFields.length > 0 && refusedFields.every((field) => fieldsShown.has(field));
+}
+
 export {
   actionsFor,
   resolveBannerPlacement,
   resolveSeverityColor,
   resolveSeverityIcon,
-  resolveTimeout
+  resolveTimeout,
+  showsOnFields
 };

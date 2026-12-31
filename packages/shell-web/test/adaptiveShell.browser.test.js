@@ -787,6 +787,41 @@ test("a snackbar over a phone's dialog sits clear of its actions, and Escape and
   await expect(snackbar).toBeVisible();
 });
 
+// At desktop widths a tall dialog (a scrollable form) keeps its actions near the window's bottom too, where a snackbar
+// at the bottom start lay over the action row. A message that shows while the dialog is open goes to the top there,
+// as on a phone, clear of the actions, which still answer while it shows.
+test("a snackbar over a desktop window's tall dialog sits clear of its actions", options, async ({ browser, vite }) => {
+  // Closed with the browser, which the fixture's after hook closes however the test ends.
+  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 1280, height: 800 } });
+  const box = (locator) => locator.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right };
+  });
+  const dialog = page.getByTestId("fixture-feedback-dialog");
+  const snackbar = page.locator(".shell-error-host__snackbar .v-snackbar__wrapper");
+  const settled = (locator) => locator.evaluate((element) => Promise.all(element.closest(".v-overlay").getAnimations({ subtree: true })
+    .filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime ?? Infinity))
+    .map((animation) => animation.finished.catch(() => null))));
+
+  await page.goto("/solo/settings");
+  await page.getByTestId("fixture-open-dialog").click();
+  await expect(dialog).toBeVisible();
+  await settled(dialog);
+  await page.getByTestId("fixture-dialog-save").click();
+  await expect(snackbar).toBeVisible();
+  await settled(snackbar);
+
+  const shown = await box(snackbar);
+  const actions = await box(dialog.locator(".v-card-actions"));
+  assert.ok(actions.bottom > 800 * 0.75, `The dialog's actions sit near the window's bottom: ${JSON.stringify(actions)}`);
+  assert.equal(overlaps(shown, actions), false, `The snackbar covers the dialog's actions: ${JSON.stringify({ shown, actions })}`);
+  assert.ok(shown.bottom <= actions.top, `The snackbar sits above the dialog's actions: ${JSON.stringify({ shown, actions })}`);
+  await page.getByTestId("fixture-dialog-close").click();
+  await expect(dialog).toBeHidden();
+  await snackbar.getByRole("button", { name: "Dismiss", exact: true }).click();
+  await expect(snackbar).toBeHidden();
+});
+
 // A side drawer keeps its own controls at both edges, as an assistant's does: Minimise and Close in its header at the
 // top, its composer at the bottom. A message reported from inside it (Declined., after an approval) covers neither,
 // on a phone or wider. A snackbar at the top of a phone's window lay over the header's Close: a press there took the

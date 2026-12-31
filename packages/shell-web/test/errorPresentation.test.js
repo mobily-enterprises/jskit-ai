@@ -5,7 +5,8 @@ import {
   resolveBannerPlacement,
   resolveSeverityColor,
   resolveSeverityIcon,
-  resolveTimeout
+  resolveTimeout,
+  showsOnFields
 } from "../src/client/error/presentation.js";
 
 test("each severity has its color and icon, and anything else reads as an error", () => {
@@ -41,4 +42,19 @@ test("banners float below a top app bar and join the page without one", () => {
   assert.deepEqual(resolveBannerPlacement(), { inline: true });
   assert.deepEqual(resolveBannerPlacement(Number.NaN), { inline: true });
   assert.deepEqual(resolveBannerPlacement(64), { inline: false });
+});
+
+// A refusal whose every field error the screen shows beside its field (`fieldsShown`) is already in front of the
+// person; one with a field error the screen does not show, or with none, is not.
+test("a refusal shows on its fields only when every field error it carries is one the screen shows", () => {
+  const fieldErrors = { email: "Email is already taken.", name: "" };
+  assert.equal(showsOnFields({ fieldErrors, fieldsShown: ["email", "name"] }), true);
+  // An empty message is no refusal of that field.
+  assert.equal(showsOnFields({ fieldErrors, fieldsShown: ["email"] }), true);
+  assert.equal(showsOnFields({ fieldErrors: { ...fieldErrors, plan: "Choose a plan." }, fieldsShown: ["email"] }), false);
+  assert.equal(showsOnFields({ fieldErrors, fieldsShown: [] }), false);
+  assert.equal(showsOnFields({ fieldErrors }), false);
+  assert.equal(showsOnFields({ fieldErrors: null, fieldsShown: ["email"] }), false);
+  assert.equal(showsOnFields({ fieldErrors: { name: "" }, fieldsShown: ["name"] }), false);
+  assert.equal(showsOnFields(null), false);
 });

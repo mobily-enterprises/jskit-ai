@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createApp } from "vue";
 import { SHELL_WEB_ERROR_RUNTIME_KEY } from "@jskit-ai/shell-web/client/error";
+import { useFieldErrorBag } from "../src/client/composables/runtime/useFieldErrorBag.js";
 import { useUiFeedback } from "../src/client/composables/runtime/useUiFeedback.js";
 
 const CAVEAT = "Invite created, but email delivery failed. Copy the invite link to share it.";
@@ -61,4 +62,33 @@ test("success() still reports a success on its own channel", () => {
   assert.equal(reports[0].severity, "success");
   assert.equal(reports[0].channel, "snackbar");
   assert.equal(reports[0].dedupeKey, "http-web.ui-feedback:success:Invite sent.");
+});
+
+// The shell keeps a refusal out of the snackbar when every field error it carries shows beside its field: the
+// feedback tells it which fields of its form's field bag hold an error. A bag with no fixed fields does not know which
+// of them the screen draws, so it names none.
+test("error() names the fields of its form's field bag that show an error, so the shell does not repeat them", () => {
+  const fieldBag = useFieldErrorBag(["email", "name"]);
+  const { feedback, reports } = feedbackWithShell({ source: "members.invite", fieldBag });
+  const refusal = { message: "Validation failed.", details: { fieldErrors: { email: "Email is already taken." } } };
+
+  fieldBag.apply({ email: "Email is already taken." });
+  feedback.error(refusal);
+  assert.deepEqual(reports[0].fieldsShown, ["email"]);
+  assert.equal(reports[0].cause, refusal);
+
+  fieldBag.clear();
+  feedback.error(new Error("Unable to create invite."));
+  assert.deepEqual(reports[1].fieldsShown, []);
+
+  const openBag = useFieldErrorBag();
+  const open = feedbackWithShell({ fieldBag: openBag });
+  openBag.apply({ email: "Email is already taken." });
+  open.feedback.error(refusal);
+  assert.deepEqual(open.reports[0].fieldsShown, []);
+
+  // Without a field bag the report names no field.
+  const plain = feedbackWithShell({});
+  plain.feedback.error(refusal);
+  assert.deepEqual(plain.reports[0].fieldsShown, []);
 });
