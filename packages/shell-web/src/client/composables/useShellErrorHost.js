@@ -4,7 +4,6 @@ import { useShellWebErrorRuntime } from "../error/inject.js";
 import { resolveBannerPlacement } from "../error/presentation.js";
 import { useShellErrorPresentationStore } from "../stores/useShellErrorPresentationStore.js";
 import { useJskitText } from "../i18n.js";
-import { useShellWindowSizeClass } from "./useShellWindowSizeClass.js";
 
 const BANNER_INLINE_HEIGHT_PROPERTY = "--shell-error-banners-inline-height";
 // The name of the top layout item floating banners take below the app bar, and its order: after every default-order
@@ -14,8 +13,8 @@ const BANNER_LAYOUT_ITEM_NAME = "shell-error-host-banners";
 const BANNER_LAYOUT_ITEM_ORDER = 1;
 // Above Vuetify's overlays (2400), as the banners always were.
 const BANNER_Z_INDEX = 2600;
-// An open dialog (a bottom sheet is one), which keeps its actions at its bottom edge, where a compact window's snackbar
-// shows.
+// An open dialog (a bottom sheet is one), which keeps its actions at its bottom edge, where a snackbar shows: on a phone,
+// and at wider widths when the dialog is tall (a scrollable form).
 const OPEN_DIALOG_SELECTOR = ".v-dialog.v-overlay--active";
 // An open side drawer (a temporary navigation drawer, such as an assistant's), which keeps controls at both edges: its
 // header's actions at the top and its composer at the bottom.
@@ -122,16 +121,13 @@ function useShellErrorHost() {
   onBeforeUnmount(stopObservingBanners);
   const snackbarOpen = ref(false);
   // Material 3 keeps a snackbar clear of the actions it reports on, and a message keeps the place it showed in until
-  // it leaves. One that shows while a dialog is open sits at the top of a compact window, clear of the dialog's actions
-  // at the bottom. One that shows while a side drawer is open sits just below the drawer's header at every width, clear
-  // of its header's actions and of its composer.
-  const { isCompact } = useShellWindowSizeClass();
+  // it leaves. One that shows while a dialog is open sits at the top at every width, clear of the dialog's actions at
+  // the bottom. One that shows while a side drawer is open sits just below the drawer's header at every width, clear of
+  // its header's actions and of its composer.
   const snackbarOverDialog = ref(false);
   // The area a message over a side drawer lays itself out in (belowDrawerHeader), or null.
   const snackbarStyle = ref(null);
-  const snackbarLocation = computed(() => (snackbarStyle.value || (isCompact.value && snackbarOverDialog.value)
-    ? "top"
-    : "bottom start"));
+  const snackbarLocation = computed(() => (snackbarStyle.value || snackbarOverDialog.value ? "top" : "bottom start"));
 
   function hasSnackbarEntry(entry = null) {
     if (!entry?.id) {
