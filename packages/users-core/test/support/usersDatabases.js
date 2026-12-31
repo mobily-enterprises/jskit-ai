@@ -1,7 +1,6 @@
-import knexLib from "knex";
 import { after } from "node:test";
 import { fileURLToPath } from "node:url";
-import { createPackageTestKnex, requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
+import { createPackageTestKnex } from "@jskit-ai/database-runtime/server/testDatabases";
 import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
 import { createTestResourceRuntime } from "@jskit-ai/resource-runtime/test";
 import { createUsersExtensions } from "../../src/server/usersExtensions.js";
@@ -44,30 +43,11 @@ async function openMysqlDatabase(_suffix, cleanups) {
   return migratedUsers(knex);
 }
 
-async function openPostgresSchema(suffix, cleanups) {
-  const database = requireTestDatabase(process.env);
-  const schema = `${database}_${suffix}_${process.pid}`;
-  if (schema.length > 63) throw new Error(`Test schema name ${schema} is longer than PostgreSQL's 63 characters.`);
-  const connection = {
-    host: process.env.DB_HOST,
-    port: Number(process.env.DB_PORT) || 5432,
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    database
-  };
-  const admin = knexLib({ client: "pg", connection, pool: { min: 0, max: 1 } });
-  const knex = knexLib({ client: "pg", connection, searchPath: [schema], pool: { min: 0, max: 6 } });
-  cleanups.push(async () => {
-    try {
-      await knex.destroy();
-      await admin.raw("DROP SCHEMA IF EXISTS ?? CASCADE", [schema]);
-    } finally {
-      await admin.destroy();
-    }
-  });
-  await admin.raw("DROP SCHEMA IF EXISTS ?? CASCADE", [schema]);
-  await admin.raw("CREATE SCHEMA ??", [schema]);
-  return migratedUsers(knex, schema);
+// A schema of the file's own in TEST_DB_NAME, made with createPackageTestKnex(), whose session is in UTC as an
+// application's connection is; its teardown is one of the file's.
+async function openPostgresSchema(_suffix, cleanups) {
+  const knex = await createPackageTestKnex({ after: (cleanup) => cleanups.push(cleanup) }, { environment: { ...process.env, DB_CLIENT: "pg" } });
+  return migratedUsers(knex, knex.client.config.searchPath[0]);
 }
 
 function fileDatabase(openDatabase, suffix) {
@@ -100,8 +80,8 @@ function usersDatabase(suffix) {
 /**
  * The file's PostgreSQL schema in TEST_DB_NAME, used as usersDatabase() is. Its tests skip with
  * skipUnlessDialect("pg") on a run for another database.
- * @param {string} suffix A short name unique to the test file: the schema is named after TEST_DB_NAME, this suffix
- *   and the process id.
+ * @param {string} suffix A short name for the test file; on PostgreSQL it names nothing, as the schema is the file's
+ *   own.
  */
 function postgresUsersDatabase(suffix) {
   return fileDatabase(openPostgresSchema, suffix);

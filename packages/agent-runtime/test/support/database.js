@@ -1,7 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import knexLib from "knex";
-import { requireTestDatabase, skipUnlessDialect } from "@jskit-ai/database-runtime/server/testDatabases";
+import { createPackageTestKnex, skipUnlessDialect } from "@jskit-ai/database-runtime/server/testDatabases";
 import { createTestResourceRuntime } from "@jskit-ai/resource-runtime/test";
 import { agentResources } from "../../src/server/index.js";
 
@@ -15,24 +14,18 @@ export const OTHER_DATABASE = skipUnlessDialect("pg", process.env);
 // The goal work each test database's tests left running in the background (createGoals' `background`).
 const backgroundWork = new WeakMap();
 
+// The test's schema is createPackageTestKnex's, whose session is in UTC as an application's connection is.
 export async function testDatabase(context) {
-  requireTestDatabase(process.env);
-  const schema = `agent_test_${process.pid}_${Date.now()}`;
-  const connection = { host: process.env.DB_HOST, port: Number(process.env.DB_PORT) || 5432, user: process.env.DB_USER, password: process.env.DB_PASSWORD, database: process.env.TEST_DB_NAME };
-  const admin = knexLib({ client: "pg", connection });
-  await admin.raw(`create schema "${schema}"`);
-  const knex = knexLib({ client: "pg", connection, searchPath: [schema] });
-  await knex.migrate.latest({ directory: path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "migrations"), extension: "cjs", schemaName: schema, loadExtensions: [".cjs"] });
   const running = new Set();
-  backgroundWork.set(knex, running);
+  // A round a test's turn left running ends on its database first (after hooks run in the order they are added): a
+  // query that reaches the pool while it closes waits on the pool's 60-second acquire timer, which held the test file
+  // open.
   context.after(async () => {
-    // A round a test's turn left running ends on its database first: a query that reaches the pool while it
-    // closes waits on the pool's 60-second acquire timer, which held the test file open.
     while (running.size) await Promise.allSettled([...running]);
-    await knex.destroy();
-    await admin.raw(`drop schema "${schema}" cascade`);
-    await admin.destroy();
   });
+  const knex = await createPackageTestKnex(context, { environment: { ...process.env, DB_CLIENT: "pg" } });
+  await knex.migrate.latest({ directory: path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "migrations"), extension: "cjs", schemaName: knex.client.config.searchPath[0], loadExtensions: [".cjs"] });
+  backgroundWork.set(knex, running);
   return knex;
 }
 

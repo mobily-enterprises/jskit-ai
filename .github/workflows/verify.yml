@@ -142,10 +142,13 @@ jobs:
     services:
       postgres:
         image: postgres:17
+        # A server whose default time zone is ahead of UTC (initdb takes TZ), so a test connection that does not set its
+        # session to UTC, as createPackageTestKnex()'s does, reads every stored instant hours early and fails here.
         env:
           POSTGRES_DB: application_test
           POSTGRES_USER: application
           POSTGRES_PASSWORD: native_test_password
+          TZ: Australia/Perth
         ports:
           - 5432:5432
         options: >-
