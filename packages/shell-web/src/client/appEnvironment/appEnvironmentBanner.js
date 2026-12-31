@@ -16,7 +16,8 @@ const STAGING_REAL_PEOPLE_TEXT = "stagingRealPeople";
 const APP_ENVIRONMENT_BAND_HEIGHT = 24;
 
 // A small tab hanging from the top edge, above everything, that never takes a click or a tap; under ShellLayout it
-// hangs in the band the layout reserves for it (APP_ENVIRONMENT_BAND_HEIGHT), so it covers nothing. Amber with near-black text reads the same in light and dark themes.
+// hangs in the band the layout reserves for it (APP_ENVIRONMENT_BAND_HEIGHT), so it covers nothing. Amber with
+// near-black text reads the same in light and dark themes.
 const APP_ENVIRONMENT_BANNER_STYLE = Object.freeze({
   position: "fixed",
   top: "env(safe-area-inset-top, 0px)",
