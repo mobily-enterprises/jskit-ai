@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/push-web",
-  "version": "0.1.66",
+  "version": "0.1.67",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -80,10 +80,10 @@
   },
   "peerDependencies": {
     "@capacitor/push-notifications": "^9.0.2",
-    "@jskit-ai/auth-web": "0.2.126",
-    "@jskit-ai/http-web": "0.2.133",
+    "@jskit-ai/auth-web": "0.2.127",
+    "@jskit-ai/http-web": "0.2.134",
     "@jskit-ai/kernel": "0.2.64",
-    "@jskit-ai/shell-web": "0.2.106",
+    "@jskit-ai/shell-web": "0.2.107",
     "vue": "^3.5.44",
     "vuetify": "^4.3.0"
   },

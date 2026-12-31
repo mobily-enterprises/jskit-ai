@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.107 - 2026-12-31
+
 - **Fix.** `ShellLayout` keeps the navigation menu button on an inner page when a wider window's closed drawer is hidden (`desktopDrawerClosedMode: "hidden"`, drawer closed, not modal): there is no rail to hold it, so the app bar shows the menu button first, then Up, where before it showed Up alone and the menu could not be opened. The button keeps its `ref`, `aria-label`, `aria-expanded`, `aria-controls` and the focus return on close. A modal drawer's inner page, and an open drawer, keep Up alone in the bar (#523).
 
 ## 0.2.106 - 2026-12-29

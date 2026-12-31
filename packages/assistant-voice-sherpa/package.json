@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/assistant-voice-sherpa",
-  "version": "0.1.254",
+  "version": "0.1.255",
   "type": "module",
   "description": "Optional native Sherpa speech engine and explicit model preparation for assistant voice.",
   "repository": {
@@ -24,7 +24,7 @@
     "tooling"
   ],
   "dependencies": {
-    "@jskit-ai/assistant-voice": "0.2.207",
+    "@jskit-ai/assistant-voice": "0.2.208",
     "sherpa-onnx-node": "1.13.6"
   },
   "jskit": {

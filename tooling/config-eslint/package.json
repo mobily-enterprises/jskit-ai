@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/config-eslint",
-  "version": "0.1.262",
+  "version": "0.2.0",
   "description": "Shared flat ESLint presets for JSKIT projects.",
   "type": "module",
   "files": [
