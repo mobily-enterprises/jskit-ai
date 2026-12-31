@@ -652,3 +652,13 @@ test("an unselected switch draws its track and thumb from Material 3's roles in 
     assert.match(theme.colors.outline, HEX);
   }
 });
+
+// A link in running text takes the scheme's primary role. Vuetify gives a bare link no colour, so the browser's own
+// blue and visited purple showed. The rule sits in Vuetify's lowest layer, so every component that draws a link of its
+// own (a button, list item, card or chip with `to`), every colour class and every app rule keeps its colour.
+test("a plain link in text takes the primary role, under every component's and class's colour", async () => {
+  const css = await readFile(path.join(PACKAGE_ROOT, "src/client/material.css"), "utf8");
+  const link = ruleOf(css, "a");
+  assert.equal(link.layer, "vuetify-core", "the link rule sits in Vuetify's lowest layer");
+  assert.match(link.body, /^\s*color: rgb\(var\(--v-theme-primary\)\);\s*$/u);
+});
