@@ -50,23 +50,28 @@ With a prefix, reads, writes and deletes reach only objects under it, and a
 key with a `.` or `..` part (plain or as `%2e`) refuses before any request,
 because the URL would resolve it outside the prefix. `getKeys` and `clear`
 list with S3's `prefix` parameter, so they never see or remove another
-application's objects, and return keys without the prefix. Each listing
-still reads at most 1,000 objects, now counted under the prefix only. The
+application's objects, and return keys without the prefix. The
 access key can then be limited to `<prefix>/*` for objects, and to that
 prefix for `s3:ListBucket`.
 
 Without `JSKIT_STORAGE_S3_PREFIX`, keys start at the bucket's root, as before.
 
-### What `s3` does not do
+### Listing and clearing
+
+`getKeys(base)` and `clear()` read every page of the listing
+(ListObjectsV2, which S3 answers 1,000 keys at a time, followed by its
+continuation token), with S3's `prefix` parameter set to the base, so they
+see every object however many the bucket holds. unstorage 1.17.5's own `s3`
+driver reads only the listing's first page, of the whole bucket whatever base
+is asked for, so JSKIT lists instead of it, with the same credentials.
+`clear()` deletes what it listed with DeleteObjects, 1,000 keys a request, and
+refuses naming each key S3 did not delete.
 
 Without a prefix, give the storage a bucket of its own: its keys start at the
-bucket's root. unstorage 1.17.5's `s3` driver reads only the first page of a
-listing, the bucket's first 1,000 objects, whatever prefix is asked for (with
-`JSKIT_STORAGE_S3_PREFIX`, the first 1,000 under it):
+bucket's root, and `clear()` removes every object in the bucket.
 
-- `getKeys(base)` is right while the bucket holds at most 1,000 objects, and
-  silently short after that.
-- `clear()` removes those first 1,000 objects and keeps the rest.
+### What `s3` does not do
+
 - `getMeta()` returns only the object's `x-amz-meta-*` headers, with no size
   or modification time.
 
