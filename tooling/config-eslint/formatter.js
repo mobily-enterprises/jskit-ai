@@ -1,4 +1,4 @@
-const SOURCE_FILES = "**/*.{js,mjs,ts,mts}";
+const SOURCE_FILES = "**/*.{js,mjs}";
 // Lines that may run past the width: allow comments, ESLint directives and JSDoc type tags, whose text cannot wrap.
 const LONG_TEXT_PATTERN = "readable-check: allow|eslint-disable|@typedef|@type \\{|@param \\{|@property \\{|@returns \\{";
 const NOT_FORMATTED = Object.freeze([

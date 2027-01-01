@@ -513,25 +513,6 @@ test("test/data-test-skip names a data test's own skip that reads the environmen
   });
 });
 
-// A file is a data test only when it uses the run's test database: it reads TEST_DB_NAME from the environment or uses
-// JSKIT's test-database helpers. A test of a tool that starts its own database servers named TEST_DB_NAME once, as a
-// binding in sample settings, and the rule refused its own skips.
-test("test/data-test-skip counts a file as a data test only when it reads TEST_DB_NAME or uses the test-database helpers", async () => {
-  await withProject({
-    "package.json": { name: "skips", private: true },
-    "test/ownServers.test.js": await dataTestSkipFixture("own-servers.test.js.txt"),
-    "test/readsTestDatabase.test.js": await dataTestSkipFixture("reads-test-database.test.js.txt"),
-    "test/destructuresTestDatabase.test.js": await dataTestSkipFixture("destructures-test-database.test.js.txt"),
-    "test/claimsTestDatabase.test.js": await dataTestSkipFixture("claims-test-database.test.js.txt")
-  }, async (root) => {
-    assert.deepEqual(await findings(root), [
-      "test/claimsTestDatabase.test.js:3 test/data-test-skip",
-      "test/destructuresTestDatabase.test.js:4 test/data-test-skip",
-      "test/readsTestDatabase.test.js:3 test/data-test-skip"
-    ]);
-  });
-});
-
 test("test/test-database-is-app-database names a CI workflow whose test database is the app's DB_NAME", async () => {
   await withProject({
     "package.json": { name: "shop", private: true },

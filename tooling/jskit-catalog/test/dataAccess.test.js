@@ -203,23 +203,6 @@ test("a second table resource for a table, a repeated name and an unreadable one
   });
 });
 
-// The data-access check read only JavaScript, so a table resource written in TypeScript was never seen. TypeScript
-// sources are read like JavaScript; a declaration file holds only types, and a TypeScript test is a test.
-test("a TypeScript table resource is read like a JavaScript one, and a declaration file or TypeScript test is not", async () => {
-  await withProject({
-    ...TABLES,
-    "packages/legacy/src/shared/legacyReceivalResource.ts": "export const legacy = defineTableResource({ name: \"legacyReceivals\", tableName: \"receivals\" });\n",
-    "packages/legacy/src/shared/legacy.d.ts": "export declare const typed: ReturnType<typeof defineTableResource>; // defineTableResource({ name: \"x\", tableName: \"receivals\" })\n",
-    "packages/legacy/src/shared/legacyResource.spec.ts": "defineTableResource({ name: \"specReceivals\", tableName: \"receivals\" });\n"
-  }, async (root) => {
-    const result = await checkDataAccess({ projectRoot: root });
-    assert.deepEqual(findingLines(result).filter((line) => /receival/iu.test(line)), [
-      "packages/legacy/src/shared/legacyReceivalResource.ts:1 data/one-resource-per-table",
-      "packages/receivals/src/shared/receivalResource.js:3 data/one-resource-per-table"
-    ]);
-  });
-});
-
 const SCOPES = Object.freeze({
   "packages/leagues/src/server/LeagueSettlementFeature.js": [
     "export const SettlementFeature = defineFeature({",

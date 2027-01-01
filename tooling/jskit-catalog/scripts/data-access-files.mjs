@@ -9,11 +9,10 @@ import { lintSkipped } from "./lint-ignores.mjs";
 // paths it skipped, which it lists.
 
 const FRAMEWORK_DIRECTORY = path.join("node_modules", "@jskit-ai");
-// JavaScript and TypeScript sources; a declaration file (.d.ts) holds only types.
-const SOURCE_FILE = /(?<!\.d)\.[cm]?[jt]s$/u;
+const SOURCE_FILE = /\.[cm]?js$/u;
 const VUE_FILE = /\.vue$/u;
-const APP_FILE = /(?<!\.d)\.(?:[cm]?[jt]s|vue)$/u;
-const SKIPPED_FILE = /\.(?:test|spec|vitest)\.[cm]?[jt]s$/u;
+const APP_FILE = /\.(?:[cm]?js|vue)$/u;
+const SKIPPED_FILE = /\.(?:test|spec|vitest)\.[cm]?js$/u;
 // Code that defines no table resource or system scope an app runs: dependencies, anywhere; and, at the root of the app or
 // of one of its packages (PACKAGE_DIRECTORY), build output, tests and fixtures, migrations and seeds, the examples,
 // templates and documentation JSKIT packages carry, and the native projects Capacitor makes (android/, ios/: its bridge
@@ -65,21 +64,14 @@ async function frameworkPackages(root) {
   return packages;
 }
 
-// The app's own source files and Vue components, relative to root (POSIX): those the walk above keeps, the
-// dependencies, build output, tests and the rest it skips left out. `jskit check`'s import part (missing-imports.mjs)
-// reads them too.
-async function appSourceFiles(root) {
-  const files = [];
-  await walk(root, "", files, APP_FILE);
-  return files.map(toPosixPath);
-}
-
 // The app's source files and Vue components but those its ESLint config ignores outside server source (lintSkipped),
 // and the source files of its installed @jskit-ai packages (framework: true): `sources`, each { file, absolute,
 // framework }, and `vue`, each { file, absolute }, which data/search-q reads for the list screens they show. With each
 // app source file's ESLint config (`lint`, lintConfigs) and the paths of the files skipped (`skipped`, skippedPaths).
 async function sourceFiles(root) {
-  const names = await appSourceFiles(root);
+  const appFiles = [];
+  await walk(root, "", appFiles, APP_FILE);
+  const names = appFiles.map(toPosixPath);
   const { lint, skipped, paths } = await lintSkipped(root, names);
   const read = names.filter((file) => !skipped.has(file)).map((file) => ({ file, absolute: path.join(root, file) }));
   const sources = read.filter(({ file }) => SOURCE_FILE.test(file)).map((entry) => ({ ...entry, framework: false }));
@@ -96,4 +88,4 @@ async function sourceFiles(root) {
   };
 }
 
-export { appSourceFiles, sourceFiles };
+export { sourceFiles };

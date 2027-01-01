@@ -85,37 +85,6 @@ the version JSKIT's packages require ([One json-rest-api](#one-json-rest-api)).
 It installs once from the root and checks the new `package-lock.json` before
 succeeding.
 
-### Release lines
-
-A release that breaks applications starts a new line: a version's line is its
-major, or for a `0.x` version its major and minor (`0.2.245` is on line `0.2`,
-`1.4.2` on line `1`). An application stays on the line of the
-`@jskit-ai/jskit-catalog` version its root declares until it is asked to move.
-When the latest catalog is on a later line, `npm run jskit:update` changes
-nothing itself: it asks npm for the latest published catalog of the
-application's line (`npm view @jskit-ai/jskit-catalog@0.2 version`) and runs
-that exact version's `update` with the same arguments, then prints one line
-saying it stayed on `0.2` and that `--next-line` moves the application to the
-next line. `npx jskit add` does the same.
-
-Move to the next line deliberately:
-
-```bash
-npm run jskit:update -- --next-line
-```
-
-The update then moves every pin to the latest catalog. After the install it
-prints each declared JSKIT package that changed line, the catalog included,
-with its old and new version and the `**Breaking.**` entries of its installed
-`node_modules/<package>/CHANGELOG.md` for the versions after the old one, up to
-the new one. With `--no-install` it prints none. Fix what they name, then run
-`npm run jskit:check`.
-
-The updater refuses a catalog on an earlier line than the application's, with
-`--next-line` too, and changes nothing. An application whose root declares no
-catalog, or declares it as something other than a version (a `file:` link),
-updates as before.
-
 ### One JSKIT version
 
 An application's JSKIT version is one value: the exact `@jskit-ai/jskit-catalog`
@@ -191,36 +160,6 @@ instead: a package at the same version adds none, and a package the lock lacked
 adds all of its own. A package whose version moved has no earlier files there
 to compare, so the updater names it (`<package> <previous> -> <new>`) rather
 than counting its migrations as new, and says to run `npm run db:migrate`.
-
-### Imports the installed release exports
-
-A release can stop exporting a name, or a whole subpath, that the application
-imports. Node then refuses to load the importing module ("The requested module
-'...' does not provide an export named '...'", or
-`ERR_PACKAGE_PATH_NOT_EXPORTED`), which neither the graph nor lint sees.
-`jskit check` reads every static `import` and `export ... from` of an
-`@jskit-ai/*` specifier in the application's own source, the files its
-data-access part reads (`.js`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts` and the
-`<script>` blocks of `.vue` files; not tests, dependencies, build output, or
-what the application's ESLint config ignores outside server source). It
-resolves each specifier through the installed package's `package.json`
-`exports`, with Node's conditions, and reads the exports of the module it
-reaches, following `export * from` across files and packages. It parses those
-modules and never runs them. A name behind an `export * from` a CommonJS module,
-or from a module it cannot resolve, is not judged, and a type-only import is
-left out, as TypeScript erases it.
-
-| Rule | Reports | Section |
-| --- | --- | --- |
-| `imports/missing-export` | a name the application imports, or re-exports, from an `@jskit-ai/*` module that the installed release does not export | [Imports the installed release exports](#imports-the-installed-release-exports) |
-| `imports/missing-subpath` | an `@jskit-ai/*` specifier whose subpath the installed package's `exports` does not have, or maps to a file the installed package lacks | [Imports the installed release exports](#imports-the-installed-release-exports) |
-
-Each finding names the import's file and line, the name, the specifier and the
-installed package's version. The package's `CHANGELOG.md` names what replaced
-it: import that instead, or stay on the earlier release line, which exports it.
-`npm run jskit:update` and `jskit add` run the same check after their install,
-and when it fails they refuse and restore the previous manifests, lockfile and
-installed tree, listing each finding.
 
 ## Add a JSKIT package
 

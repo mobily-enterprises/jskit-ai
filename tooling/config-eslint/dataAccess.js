@@ -1,6 +1,6 @@
 import { jskitPlugin } from "./plugin/index.js";
 
-const SOURCE_FILES = "**/*.{js,mjs,cjs,ts,mts,cts}";
+const SOURCE_FILES = "**/*.{js,mjs,cjs}";
 // What the data-access rules leave alone: client code, which never reaches the database, and tests, migrations and
 // seeds, which reach it directly on purpose. Each is told by a name that says so, not by a folder that merely tends to
 // hold it, and a folder only at the root of the app or of one of its packages (ROOT), where its name says what the whole
@@ -16,8 +16,8 @@ const NOT_DATA_ACCESS_SOURCE = Object.freeze([
   "**/*.{test,spec,vitest}.*",
   `${ROOT}migrations/**`,
   `${ROOT}{seed,seeds}/**`,
-  `${ROOT}{scripts,bin}/seed*.{js,mjs,cjs,ts,mts,cts}`,
-  `${ROOT}seed*.{js,mjs,cjs,ts,mts,cts}`,
+  `${ROOT}{scripts,bin}/seed*.{js,mjs,cjs}`,
+  `${ROOT}seed*.{js,mjs,cjs}`,
   `${ROOT}{dist,build,coverage}/**`
 ]);
 

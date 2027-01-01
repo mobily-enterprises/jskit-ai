@@ -1,13 +1,13 @@
 import { jskitPlugin } from "./plugin/index.js";
 
-const SERVER_SOURCE_FILES = "**/*.{js,mjs,ts,mts}";
+const SERVER_SOURCE_FILES = "**/*.{js,mjs}";
 // Tests and client code. Shared modules are checked where a glob selects them:
 // the rules cover every module a capability value is built from.
 const NOT_SERVER_SOURCE = Object.freeze([
   "**/{test,tests,client,components,pages}/**",
   "**/*.{test,spec,vitest}.*"
 ]);
-const HAND_WRITTEN_FILES = "**/*.{js,mjs,cjs,ts,mts,cts,vue}";
+const HAND_WRITTEN_FILES = "**/*.{js,mjs,cjs,vue}";
 const TEST_FILES = Object.freeze([
   "**/{test,tests}/**",
   "**/*.{test,spec,vitest}.*"

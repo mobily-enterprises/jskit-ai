@@ -4552,12 +4552,10 @@ neither operation is a conversation or an account store.
 inspection. Hosts select the executable and credential home and retain their
 execution policy; the reader returns only public account fields. Reads of one
 account (configuration root, credential home and Claude identity variables)
-share one answer whichever runner or executable asks. A signed-in answer is
-kept until a sign-in, sign-out or token refresh changes `.credentials.json`; a
-signed-out answer is kept for at most 30 seconds, because a sign-in need not
-change that file's details; `refresh: true` asks Claude again at once. Claude
-Code's own `.claude.json` rewrites, during turns and after each status run, do
-not repeat the read. The ordinary runtime supplies this integration automatically. A read
+share one answer whichever runner or executable asks, kept until a sign-in,
+sign-out or token refresh changes `.credentials.json`; Claude Code's own
+`.claude.json` rewrites, during turns and after each status run, do not repeat
+the read. The ordinary runtime supplies this integration automatically. A read
 the runner reports as timed out (`timedOut`) or refused for now (`retryable`) is
 reported and reused for 30 seconds, so a busy host is not asked again by every
 caller; a read that ran and failed is asked again next time. macOS reuses

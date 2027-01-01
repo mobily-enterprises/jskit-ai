@@ -14,18 +14,11 @@ Use this on demand; do not load the full index at startup.
 
 ### src
 
-### `src/changelog.mjs`
-Exports
-- `assertBreakingDeclared(comparisons, breaking)`
-- `closeUnreleasedChangelog(dir, version, date)`
-- `unreleasedBreaking(dir)`
-Local functions
-- `unreleasedChangelog(dir)`
-
 ### `src/manifests.mjs`
 Exports
 - `DEPENDENCY_FIELDS`
 - `assertNoOutsidePathDependencies(records, repoRoot)`
+- `bumpPatch(version)`
 - `collectPatternPackageJsonPaths(packageRoot, nestedManifests = ["patterns", "examples"])`
 - `collectPublishDependencies(packageJson, localNames)`
 - `collectVersionMismatches(packageJson, versions, source)`
@@ -34,7 +27,6 @@ Exports
 - `discoverReleasePackages(repoRoot)`
 - `fileExists(absolutePath)`
 - `formatRedundantReleaseManifests(entries)`
-- `nextVersion(version, { newLine = false } = {})`
 - `prepareManifests(records, versions, repoRoot, config)`
 - `readJsonFile(absolutePath)`
 - `redundantReleaseManifests(repoRoot, rootJson)`
@@ -75,8 +67,6 @@ Local functions
 - `withGitModes(root)`
 - `listFiles(root, relative, names)`
 - `sameSnapshot(left, right)`
-- `exportSubpaths(manifest)`
-- `contractChanges(published, candidate)`
 
 ### `src/release.mjs`
 Exports
@@ -84,6 +74,7 @@ Exports
 - `ciVerdict(runs)`
 - `recordCiOverride(repoRoot, head, message)`
 - `assertReleaseCheckout(repoRoot, { allowAhead = false, anyBranch = false, branch = "main", intent = "publish" } = {})`
+- `bumpPatch`
 - `collectPublishDependencies`
 - `collectPatternPackageJsonPaths`
 - `collectVersionMismatches`
@@ -91,7 +82,6 @@ Exports
 - `discoverManifests`
 - `discoverReleasePackages`
 - `main(argv = process.argv.slice(2))`
-- `nextVersion`
 - `parseArgs(argv = [])`
 - `topologicalPublishOrder`
 - `updatePackageDependencyVersions`
@@ -103,6 +93,7 @@ Local functions
 - `compareVersions(left, right)`
 - `assertNoNewerVersions(records, inspection)`
 - `lockfileNeedsUpdate(records, repoRoot)`
+- `closeUnreleasedChangelog(dir, version, date)`
 - `runPrepareCommand(source, config)`
 - `stagedPath(relative)`
 - `withoutIgnored(repoRoot, files)`

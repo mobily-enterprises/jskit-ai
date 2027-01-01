@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { capacitorMigrationSteps, checkCapacitor, formatCapacitorFinding } from "./capacitor.mjs";
@@ -41,8 +40,6 @@ const CHECK_SCRIPT = "jskit check";
 // resource-runtime's), every write the app's api.transaction reaches inside JSKIT fails with "transaction must be an
 // active transaction from api.transaction".
 const SINGLE_COPY_DEPENDENCIES = Object.freeze(["json-rest-api"]);
-// An exact version, or a caret or tilde range on one, as an app declares a JSKIT package.
-const DECLARED_VERSION_PATTERN = /^[\^~]?(\d+)\.(\d+)\.(\d+)$/u;
 
 function normalizeCatalog(catalog = {}) {
   const releasePackages = catalog?.release?.packages;
@@ -64,129 +61,6 @@ function normalizeCatalog(catalog = {}) {
       .filter((entry) => versions.has(entry))
   );
   return Object.freeze({ versions, singletonPackages, singleCopyDependencies: singleCopyDependencies(catalog?.packages) });
-}
-
-function versionParts(version) {
-  const match = DECLARED_VERSION_PATTERN.exec(String(version || "").trim());
-  return match ? match.slice(1).map(Number) : null;
-}
-
-function compareVersions(left, right) {
-  const [a, b] = [versionParts(left), versionParts(right)];
-  return (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]);
-}
-
-/**
- * A version's line: its major, or for 0.x its major.minor (0.2.245 is on "0.2", 1.4.2 on "1"). A JSKIT release that
- * breaks an app starts a new line, which an update crosses only when asked (--next-line).
- * @param {string} version an exact version, or a caret or tilde range on one
- * @returns {string | null} null for anything else, such as a file: dependency
- */
-function versionLine(version) {
-  const parts = versionParts(version);
-  if (!parts) return null;
-  return parts[0] === 0 ? `0.${parts[1]}` : String(parts[0]);
-}
-
-// The line the app's root declares the catalog on and the running catalog's, when they differ; null when they match or
-// the root declares no catalog on a line, which leaves the update as it was.
-async function catalogLineChange(root, catalog) {
-  const manifestPath = path.join(root, "package.json");
-  if (!(await fileExists(manifestPath))) return null;
-  const manifest = (await readJsonRecord(manifestPath)).value;
-  const field = CATALOG_FIELDS.find((name) => Object.hasOwn(manifest[name] || {}, CATALOG_PACKAGE_ID));
-  const declared = field ? String(manifest[field][CATALOG_PACKAGE_ID]) : "";
-  const running = normalizeCatalog(catalog).versions.get(CATALOG_PACKAGE_ID);
-  const [appLine, runningLine] = [versionLine(declared), versionLine(running)];
-  if (!appLine || !runningLine || appLine === runningLine) return null;
-  return { declared, running, appLine, runningLine };
-}
-
-// Runs a command in the current directory: with `capture`, returns its standard output, else it shares this process's.
-function runCatalogCommand(command, args, { capture }) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { env: process.env, stdio: ["inherit", capture ? "pipe" : "inherit", "inherit"] });
-    let stdout = "";
-    child.stdout?.on("data", (chunk) => { stdout += chunk; });
-    child.on("error", reject);
-    child.on("close", (code) => resolve({ status: code ?? 1, stdout }));
-  });
-}
-
-// Runs the same jskit command with the latest published catalog of the app's line, resolved to its exact version first:
-// npx given a range would run any copy the app or npx's cache holds that satisfies it, such as the app's own older one.
-async function runLineCatalog({ appLine, runningLine, running }, commandArgs, runCommand) {
-  const spec = `${CATALOG_PACKAGE_ID}@${appLine}`;
-  const viewed = await runCommand("npm", ["view", spec, "version", "--json", "--prefer-online"], { capture: true });
-  let versions = [];
-  try {
-    versions = [JSON.parse(viewed.stdout || "null")].flat().filter((entry) => versionLine(entry) === appLine);
-  } catch {
-    versions = [];
-  }
-  if (viewed.status !== 0 || versions.length < 1) {
-    throw new Error(`npm view ${spec} found no published catalog on the app's JSKIT ${appLine}; nothing was changed. ` +
-      `Run the update again once npm answers, or pass --next-line to move the app to ${runningLine}.`);
-  }
-  const version = versions.sort(compareVersions).at(-1);
-  const { status } = await runCommand("npx", ["--yes", `${CATALOG_PACKAGE_ID}@${version}`, ...commandArgs], { capture: false });
-  return Object.freeze({
-    line: appLine,
-    version,
-    nextLine: runningLine,
-    status,
-    message: `Stayed on JSKIT ${appLine}: ran ${CATALOG_PACKAGE_ID}@${version}, the latest of the app's line, since this ` +
-      `catalog (${running}) starts the breaking line ${runningLine}; npm run jskit:update -- --next-line moves the app to ` +
-      `${runningLine}.`
-  });
-}
-
-// The **Breaking** entries of a CHANGELOG.md in the released versions after `from`, up to `to`, newest first.
-function breakingEntries(changelog, from, to) {
-  const entries = [];
-  let version = null;
-  let entry = null;
-  for (const line of changelog.split("\n")) {
-    if (/^#{1,2} /u.test(line)) {
-      const heading = /^## (\d+\.\d+\.\d+)\b/u.exec(line)?.[1];
-      version = heading && compareVersions(heading, from) > 0 && compareVersions(heading, to) <= 0 ? heading : null;
-      entry = null;
-    } else if (line.startsWith("#") || !line.trim()) {
-      entry = null;
-    } else if (version && line.startsWith("- ")) {
-      entry = line.startsWith("- **Breaking") ? { version, text: line.slice(2).trim() } : null;
-      if (entry) entries.push(entry);
-    } else if (entry) {
-      entry.text += ` ${line.trim()}`;
-    }
-  }
-  return entries;
-}
-
-// What breaks for the app in each JSKIT package an update moved to another line, read from the CHANGELOG.md npm
-// installed with it; "" when none moved.
-async function formatBreakingChanges(root, updates, catalog) {
-  const moves = new Map();
-  for (const { manifest } of updates) {
-    for (const field of DEPENDENCY_FIELDS) {
-      for (const [packageId, from] of Object.entries(manifest.value?.[field] || {})) {
-        const to = catalog.release.packages[packageId];
-        const fromLine = versionLine(from);
-        if (!to || !fromLine || fromLine === versionLine(to)) continue;
-        if (!moves.has(packageId) || compareVersions(from, moves.get(packageId).from) < 0) moves.set(packageId, { from, to });
-      }
-    }
-  }
-  if (moves.size < 1) return "";
-  const lines = ["The update moved these JSKIT packages to another line; the Breaking entries of their CHANGELOG.md since the app's versions:"];
-  for (const [packageId, { from, to }] of [...moves].sort(([a], [b]) => a.localeCompare(b))) {
-    const changelog = await readOptionalFile(path.join(root, "node_modules", packageId, "CHANGELOG.md"));
-    const entries = changelog.exists ? breakingEntries(changelog.contents, from, to) : [];
-    lines.push(`${packageId} ${from} -> ${to}`, ...(!changelog.exists
-      ? [`- node_modules/${packageId}/CHANGELOG.md is missing`]
-      : entries.length < 1 ? ["- no Breaking entries"] : entries.map(({ version, text }) => `- ${version}: ${text}`)));
-  }
-  return lines.join("\n");
 }
 
 // Each single-copy dependency the catalog's packages require: its one version, and every catalog package that needs it,
@@ -903,14 +777,9 @@ async function planProjectUpdate({
 
 /**
  * Pins a project's JSKIT dependencies to the catalog (planProjectUpdate), with `addPackageIds` added first (jskit add),
- * and installs them; a failed install or check restores the manifests, lockfile and node_modules. When the root
- * declares its catalog on an earlier line than this catalog's (versionLine), it changes nothing and runs `commandArgs`
- * with the latest catalog of the app's line instead (`stayedOnLine`), unless `nextLine`; it refuses a catalog on an
- * earlier line than the app's, with `nextLine` too. After an install, `breakingReport` names the Breaking entries of each package that moved line.
- * An install whose packages no longer export a name the app imports (checkMissingImports) is rolled back too.
+ * and installs them; a failed install or check restores the manifests, lockfile and node_modules.
  * @param {object} options
  * @param {typeof runNpmInstall} [options.installProject] installs the project and returns the transaction that commits or rolls back its node_modules
- * @param {typeof runCatalogCommand} [options.runCommand] runs npm view and npx for the app's line's catalog
  */
 async function updateProject({
   projectRoot = process.cwd(),
@@ -918,20 +787,8 @@ async function updateProject({
   install = true,
   installProject = runNpmInstall,
   additionalManifests: givenManifests = [],
-  addPackageIds = [],
-  nextLine = false,
-  commandArgs = [],
-  runCommand = runCatalogCommand
+  addPackageIds = []
 } = {}) {
-  const lineChange = await catalogLineChange(path.resolve(projectRoot), catalog);
-  if (lineChange && compareVersions(lineChange.running, lineChange.declared) < 0) {
-    throw new Error(`This catalog, ${lineChange.running}, is on JSKIT ${lineChange.runningLine}, older than the app's ` +
-      `${lineChange.appLine} (package.json's ${CATALOG_PACKAGE_ID} is ${lineChange.declared}); nothing was changed. ` +
-      "Run npm run jskit:update, which runs the latest catalog.");
-  }
-  if (lineChange && !nextLine) {
-    return Object.freeze({ stayedOnLine: await runLineCatalog(lineChange, commandArgs, runCommand) });
-  }
   const plan = await planProjectUpdate({ projectRoot, catalog, additionalManifests: givenManifests, addPackageIds });
   const {
     root, updates, catalogVersion, addedPackages, retiredPackageIds, additionalManifests,
@@ -952,15 +809,6 @@ async function updateProject({
       const result = await checkProject({ projectRoot: root, catalog, additionalManifests });
       if (!result.ok) {
         throw new Error(`JSKIT graph remains inconsistent after npm install:\n- ${result.issues.join("\n- ")}`);
-      }
-      // A release that no longer exports a name the app imports installs and passes the graph, then fails at load.
-      // Loaded here, after the install it judges: the pin plans updates with this module and never reads imports.
-      const { checkMissingImports, formatMissingImportFinding } = await import("./missing-imports.mjs");
-      const imports = await checkMissingImports({ projectRoot: root });
-      if (!imports.ok) {
-        throw new Error("JSKIT update refused: the installed packages no longer export what the application imports, so " +
-          "it would fail at load; the previous manifests, lockfile and node_modules are restored:\n" +
-          imports.findings.map((finding) => `- ${formatMissingImportFinding(finding)}`).join("\n"));
       }
       // The previous lock's top-level JSKIT versions, for packages node_modules did not hold before.
       const previousLock = packageLockSnapshot.exists ? JSON.parse(packageLockSnapshot.contents) : {};
@@ -995,7 +843,6 @@ async function updateProject({
   }
 
   return Object.freeze({
-    breakingReport: install ? await formatBreakingChanges(root, updates, catalog) : "",
     changedFiles: Object.freeze(
       updates.map((update) => toPosixPath(path.relative(root, update.manifest.absolutePath)))
     ),

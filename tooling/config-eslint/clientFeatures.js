@@ -3,7 +3,7 @@ import vueParser from "vue-eslint-parser";
 import { jskitPlugin } from "./plugin/index.js";
 import { sizeLimitRules } from "./typedFeatures.js";
 
-const CLIENT_SOURCE_FILES = "**/*.{js,mjs,ts,mts,vue}";
+const CLIENT_SOURCE_FILES = "**/*.{js,mjs,vue}";
 const COMPONENT_FILES = "**/*.vue";
 const TEST_FILES = Object.freeze([
   "**/{test,tests}/**",

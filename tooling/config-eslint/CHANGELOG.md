@@ -2,10 +2,6 @@
 
 ## Unreleased
 
-## 0.2.0 - 2026-12-31
-
-- **Breaking.** The presets lint TypeScript files (`.ts`, `.mts`, `.cts`), such as an app's Playwright specs `tests/e2e/*.spec.ts` and the helpers they import, with the same rules as JavaScript, where `eslint .` used to skip every one in silence: `baseConfig` reads them with `@typescript-eslint/parser` (no type-aware rules), and `nodeConfig`, `webConfig`, `vueConfig`, `typedFeaturesConfig`, `clientFeaturesConfig`, `dataAccessConfig` and the formatter rules select them beside the JavaScript they already did. `no-unused-vars` is typescript-eslint's for TypeScript files (`@typescript-eslint/no-unused-vars`, same options), since ESLint's own reports a type's names, such as an interface method's parameter. Declaration files (`**/*.d.ts`) are ignored. `@typescript-eslint/parser`, `@typescript-eslint/eslint-plugin` and `typescript` are dependencies of the preset, so an app needs no setup of its own; an app with TypeScript sources now sees their findings.
-
 ## 0.1.262 - 2026-12-29
 
 - `jskit/no-duplicate-helper` and `jskit/named-repeated-type` leave `*.spec.*` and `*.vitest.*` files out of the package sources they compare a file with, as they did `*.test.*` files and as the README says. A helper repeated only in a `reader.spec.js` beside it was reported as a duplicate.

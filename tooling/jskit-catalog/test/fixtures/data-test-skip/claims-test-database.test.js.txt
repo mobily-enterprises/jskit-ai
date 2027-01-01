@@ -1,3 +1,0 @@
-import test from "node:test";
-import { claimTestDatabaseCopy } from "@jskit-ai/database-runtime/server/testDatabases";
-test("rows", { skip: !process.env.CI }, async () => { void claimTestDatabaseCopy; });
