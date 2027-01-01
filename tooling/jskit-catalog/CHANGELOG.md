@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.247 - 2027-01-01
+
+- **Fix.** This 0.2-line catalog pins the runtime package versions of catalog 0.3.2, among them `@jskit-ai/assistant-core` 0.2.178, whose `readClaudeCodeAuthStatus` keeps a signed-out answer for at most 30 seconds and takes `refresh: true` to skip the cached answer, and `@jskit-ai/shell-web` 0.2.107, whose `ShellLayout` keeps the navigation menu button on an inner page when a wider window's closed drawer is hidden. Its `jskit` commands, `@jskit-ai/config-eslint` 0.1.262 and `@jskit-ai/agent-docs` 0.1.494 stay those of the 0.2 line, so an app on 0.2 takes it with `npm run jskit:update` and no Breaking change.
+
 ## 0.2.246 - 2026-12-29
 
 - **Behaviour change:** a time limit warns before it fails. A test past its `testMs`, a file past its bound (`fileMs` or its own), or a `jskit test` run past `runMs` prints one warning line, `jskit test: warning: <name> took <time>, past its <limit> limit (×<times>)`, and passes; at 3 times its limit or more it fails, naming it ("test/x.test.js took 3.1 s, past 3 times its 1.0 s bound."). So a test can get there, `jskit test` gives each test 3 times `testMs` as its timeout (a command's own `--test-timeout` is kept as given) and stops a file still running at 3 times its bound, where it was twice. Before, a limit failed at itself, so a suite whose limits were measured on a bigger machine failed on a 2-CPU slot running one file at a time. `lingerMs` and `graceMs` are unchanged. `ADVISORY_TIMES`, `overLimit` and `warningLine` are exported from `testing/time-report.mjs`.
