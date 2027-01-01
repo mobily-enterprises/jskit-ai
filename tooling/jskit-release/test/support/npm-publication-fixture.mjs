@@ -1,4 +1,5 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -471,6 +472,32 @@ else{console.error('gh: Not Found (HTTP 404)');process.exit(1);}
   };
 }
 
+const EXCHANGE_SERVER = fileURLToPath(new URL("./oidc-exchange-server.mjs", import.meta.url));
+
+// Starts the stand-in for GitHub's ID-token endpoint and npm's OIDC exchange (oidc-exchange-server.mjs), whose
+// exchange refuses the packages `refused` names, as npm refuses one whose trusted publisher expired.
+async function startExchangeServer(t, directory, refused) {
+  const log = path.join(directory, "oidc.jsonl");
+  await writeFile(log, "");
+  const server = spawn(process.execPath, [EXCHANGE_SERVER, log, refused.join(",")], { stdio: ["ignore", "pipe", "inherit"] });
+  const exited = once(server, "exit");
+  t.after(async () => {
+    server.kill();
+    await exited;
+  });
+  const port = await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    exited.then(([code]) => reject(new Error(`The OIDC stand-in exited (${code}) before listening.`)));
+    server.stdout.once("data", data => resolve(String(data).trim()));
+  });
+  server.stdout.destroy();
+  const origin = `http://127.0.0.1:${port}`;
+  const requests = async () => (await readFile(log, "utf8")).trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
+  // How the stand-in answers from now on: "" as GitHub and npm do, or a failure (oidc-exchange-server.mjs).
+  const answerAs = mode => writeFile(`${log}.mode`, mode);
+  return { origin, requests, answerAs };
+}
+
 // Publishes the fixture's regenerated packages as their current versions, the state a preparation starts from.
 async function publishFixtureBaseline(f) {
   f.regenerate();
@@ -499,5 +526,6 @@ function callKinds(calls) {
 }
 
 export {
-  callKinds, copyFixtureTemplate, fixtureTemplate, fixtureVersions, publicationFixture, publicationTemplate, publishFixtureBaseline
+  callKinds, copyFixtureTemplate, fixtureTemplate, fixtureVersions, publicationFixture, publicationTemplate, publishFixtureBaseline,
+  startExchangeServer
 };
