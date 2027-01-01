@@ -294,6 +294,42 @@ so add them for the packages a release will publish (its dry run lists them)
 just before starting the workflow; the publish refuses, naming them, any whose
 trusted publisher npm no longer accepts.
 
+### Publishing an older line's catalog (`--line`)
+
+`jskit-release publish --line <major>.<minor>` (`--line 0.2`, say) publishes a
+catalog on an older line, for applications pinned there, while `latest` keeps
+naming the newest line's catalog. It combines with `--trusted-publishing` and
+`--dry-run`, and refuses `--ci-override`: a line release waits for no CI.
+`prepare` and `pin` refuse `--line`. It:
+
+- requires a clean checkout whose HEAD is origin's `release/<line>` branch (any
+  local branch, or a detached HEAD, at that commit);
+- publishes only `@jskit-ai/jskit-catalog`, packed from the committed checkout,
+  and prepares nothing: the branch holds the catalog prepared by hand. Its
+  version must be on the line (`0.2.x` for `--line 0.2`);
+- checks, before any upload, the catalog alone against npm: it refuses when
+  npm has a newer catalog on the same line (one on another line, such as
+  `0.3.2`, is fine), refuses, naming each, a version the catalog's
+  `catalog/packages.json` `release.packages` pins that npm does not have, skips
+  a catalog version npm already has with the same contents, and refuses
+  different contents under it. The other packages of the branch are neither
+  compared with npm nor checked for coordinated versions: a line branch holds a
+  mix of the lines' published versions;
+- uploads with `npm publish <tarball> --access public --tag line-<line>`
+  (`--provenance` too under `--trusted-publishing`, after the same repository
+  and trusted-publisher checks as a release from `main`), never under `latest`,
+  and runs no `npm dist-tag`. An application installs it by its exact version
+  or `@jskit-ai/jskit-catalog@line-<line>`;
+- with `--dry-run`, says which catalog version it would upload under which
+  dist-tag, or that npm already has it, and uploads nothing.
+
+The publish workflow runs it when started on `release/<line>` with its `line`
+input set to that line: its job runs only on `main` with an empty `line`, or on
+`release/<line>` with that line. The input reaches the script as the `LINE`
+environment variable, which must match `^[0-9]+\.[0-9]+$`, and both the publish
+and its dry run get `--line "$LINE"`. Its final `npm run verify:registry` runs
+as on `main`.
+
 After a JSKIT release, the repositories built on JSKIT move their pins only
 through their maintainers' pin-run command, which runs `jskit-release pin` and
 its checks for each of them together, never by hand or in an ad hoc session.

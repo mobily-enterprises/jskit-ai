@@ -7,6 +7,7 @@ repository through the published `@jskit-ai/release` tool.
 
 - Main: `tooling/jskit-release/src/release.mjs`
 - `tooling/jskit-release/src/npm-publication.mjs`
+- `tooling/jskit-release/src/trusted-publishing.mjs`
 - `package.json`
 - `.github/workflows/publish-packages.yml`
 
@@ -101,7 +102,15 @@ through the job's GitHub Actions OIDC identity with provenance, and before any
 upload makes npm's OIDC exchange for every package it would upload, which
 uploads nothing; when npm refuses one, the whole run is refused, naming each such
 package and its fix (recreate its trusted publisher on npmjs.com). Dry runs
-report the same plan without writing, pushing or uploading. Registry
+report the same plan without writing, pushing or uploading.
+`publish --line <major>.<minor>` publishes only `@jskit-ai/jskit-catalog`, a
+version of that older line, from a clean checkout at origin's `release/<line>`,
+under the `line-<line>` dist-tag, never `latest` and with no dist-tag move; it
+prepares nothing, and before the upload refuses a newer catalog on the same
+line and each version the catalog pins that npm lacks, skips an identical
+published version and refuses different contents under it, without checking the
+branch's other packages. The publish workflow's `line` input runs it, on
+`release/<line>` only. Registry
 verification is a separate network-dependent operation. `release` verifies and
 then runs `npm-publish`. `jskit-release pin --from <repoDir>...` lets consuming
 repositories follow released versions, install (retrying through a throwaway
