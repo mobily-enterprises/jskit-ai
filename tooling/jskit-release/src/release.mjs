@@ -9,6 +9,7 @@ import {
   collectPatternPackageJsonPaths,
   collectPublishDependencies,
   collectVersionMismatches,
+  compareVersions,
   currentVersionMap,
   discoverManifests,
   discoverReleasePackages,
@@ -27,6 +28,7 @@ import {
   validateReleaseState
 } from "./manifests.mjs";
 import { assertBreakingDeclared, closeUnreleasedChangelog, unreleasedBreaking } from "./changelog.mjs";
+import { assertTrustedPublishers, assertTrustedPublishingEnvironment, assertTrustedRepository, githubRepository } from "./trusted-publishing.mjs";
 import { REGISTRY_CONCURRENCY, assertGitModes, createPublicationInspection, fileState, inParallel, npmEnvironment, planPublication, snapshotFiles } from "./npm-publication.mjs";
 
 // The release target is the working directory (or --cwd). Its publishable
@@ -47,7 +49,9 @@ import { REGISTRY_CONCURRENCY, assertGitModes, createPublicationInspection, file
 //   versionFiles     JSON files whose `version` must equal the package version
 // `publish --trusted-publishing` is the publish workflow's mode: npm trusted publishing, where each upload authenticates
 // with the GitHub Actions job's OIDC identity and carries provenance, never an npm token (see publishCommand).
-const USAGE = "Usage: jskit-release <prepare|publish|pin> [--cwd <dir>] [--dry-run] [--registry <url>] [--from <repoDir>...] [--branch <name>] [--no-commit|--no-push] [--ci-override <reason>] [--trusted-publishing]";
+// `publish --line <major>.<minor>` publishes only the catalog of that older line, from origin's release/<line> branch,
+// under the line-<line> dist-tag (see publishLine).
+const USAGE = "Usage: jskit-release <prepare|publish|pin> [--cwd <dir>] [--dry-run] [--registry <url>] [--from <repoDir>...] [--branch <name>] [--no-commit|--no-push] [--ci-override <reason>] [--trusted-publishing] [--line <major.minor>]";
 const DEFAULT_REGISTRY = "https://registry.npmjs.org";
 const CATALOG_PACKAGE = "@jskit-ai/jskit-catalog";
 
@@ -108,6 +112,12 @@ function parseArgs(argv = []) {
       options.registry = normalizeRegistryUrl(inline ?? args.shift() ?? "");
       continue;
     }
+    if (name === "--line" && intent === "publish") {
+      const value = String(inline ?? args.shift() ?? "").trim();
+      if (!/^\d+\.\d+$/u.test(value)) throw new Error(`--line requires a release line as <major>.<minor> (0.2, say), not "${value}".`);
+      options.line = value;
+      continue;
+    }
     if (name === "--ci-override" && intent === "publish") {
       const value = String(inline ?? args.shift() ?? "").trim();
       if (value.length < 10) throw new Error("--ci-override requires the reason, in words, for publishing while CI is not green.");
@@ -122,6 +132,9 @@ function parseArgs(argv = []) {
   if (options.trustedPublishing && options.ciOverride) {
     throw new Error("--ci-override cannot be combined with --trusted-publishing: the publish workflow does not wait for CI, so " +
       "there is nothing to override.");
+  }
+  if (options.line && options.ciOverride) {
+    throw new Error("--ci-override cannot be combined with --line: a line release waits for no CI, so there is nothing to override.");
   }
   if (options.noCommit && options.noPush) {
     throw new Error("--no-commit and --no-push cannot be combined: --no-commit leaves the edits uncommitted, --no-push commits them without pushing.");
@@ -151,13 +164,6 @@ async function runNpm(args, { cwd } = {}) {
       reject(new Error(`npm ${args.join(" ")} failed (code=${code}, signal=${signal || "none"})`));
     });
   });
-}
-
-function compareVersions(left, right) {
-  const a = left.split(".").map(part => parseInt(part, 10));
-  const b = right.split(".").map(part => parseInt(part, 10));
-  for (let index = 0; index < 3; index++) if (a[index] !== b[index]) return a[index] - b[index];
-  return 0;
 }
 
 // Returns each package's published versions, by name.
@@ -435,103 +441,6 @@ async function createNpmUserConfig(registry, directory, records = []) {
   return configPath;
 }
 
-// The GitHub repository ("owner/name") origin names, or "" when origin is not on GitHub.
-function githubRepository(url) {
-  const match = /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/u.exec(String(url || "").trim());
-  return match ? match[1] : "";
-}
-
-// npm trusted publishing (GitHub Actions OIDC) needs npm 11.5.1 or later.
-const TRUSTED_PUBLISHING_NPM = "11.5.1";
-
-/**
- * Refuses a trusted publish anywhere but a GitHub Actions job that can ask for its OIDC identity (`permissions:
- * id-token: write`), with no npm token in its environment (npm would fall back to one) and an npm that publishes
- * through OIDC.
- */
-function assertTrustedPublishingEnvironment(repoRoot, env = process.env) {
-  for (const name of ["NPM_TOKEN", "NODE_AUTH_TOKEN"]) {
-    if (String(env[name] || "").trim()) {
-      throw new Error(`--trusted-publishing publishes with GitHub Actions OIDC, never an npm token, and ${name} is set: remove it from the job.`);
-    }
-  }
-  if (env.GITHUB_ACTIONS !== "true") {
-    throw new Error("--trusted-publishing runs only in a GitHub Actions job (the publish workflow), whose OIDC identity npm trusts; " +
-      "from a maintainer's machine, run jskit-release publish logged in with `npm login`.");
-  }
-  if (!env.ACTIONS_ID_TOKEN_REQUEST_URL || !env.ACTIONS_ID_TOKEN_REQUEST_TOKEN) {
-    throw new Error("--trusted-publishing needs the job's OIDC identity: give the job `permissions: id-token: write`.");
-  }
-  const version = execFileSync("npm", ["--version"], { cwd: repoRoot, env: npmEnvironment(env), encoding: "utf8", timeout: 120_000 }).trim();
-  if (!/^\d+\.\d+\.\d+/u.test(version) || compareVersions(version, TRUSTED_PUBLISHING_NPM) < 0) {
-    throw new Error(`npm trusted publishing needs npm ${TRUSTED_PUBLISHING_NPM} or later; this job has npm ${version}.`);
-  }
-}
-
-// The GitHub repository ("owner/name") a package.json `repository` names, or "".
-function manifestRepository(packageJson) {
-  const value = typeof packageJson.repository === "string" ? packageJson.repository : packageJson.repository?.url;
-  const shorthand = /^(?:github:)?([^/:@\s]+\/[^/:\s]+)$/u.exec(String(value || "").trim());
-  return shorthand ? shorthand[1].replace(/\.git$/u, "") : githubRepository(value);
-}
-
-/**
- * Refuses, before any upload, packages whose provenance npm would reject: a trusted publish carries provenance, and npm
- * accepts it only when the package's repository.url names the repository the workflow runs in, exactly.
- */
-function assertTrustedRepository(records, repoRoot, env = process.env) {
-  const repository = String(env.GITHUB_REPOSITORY || "").trim()
-    || githubRepository(spawnSync("git", ["remote", "get-url", "origin"], { cwd: repoRoot, encoding: "utf8" }).stdout);
-  if (!repository) throw new Error("--trusted-publishing publishes from a GitHub repository, and neither GITHUB_REPOSITORY nor origin names one.");
-  const wrong = records.map(record => [record.name, manifestRepository(record.packageJson)]).filter(([, named]) => named !== repository);
-  if (wrong.length) {
-    throw new Error(`npm trusted publishing publishes provenance, which needs each package's package.json repository.url to name ` +
-      `github.com/${repository} exactly, and these do not:\n${wrong.map(([name, named]) => `- ${name} (${named ? `names ${named}` : "no repository"})`)
-        .join("\n")}\nSet each one's "repository": { "type": "git", "url": "git+https://github.com/${repository}.git", "directory": "<its folder>" }, ` +
-      "prepare and land that release, then publish again.");
-  }
-}
-
-// One HTTP request of the trusted-publisher check: its status (0 when it never got an answer), its JSON body, and a
-// reason to show.
-async function requestJson(url, init) {
-  try {
-    const response = await fetch(url, { ...init, signal: AbortSignal.timeout(30_000) });
-    const text = await response.text();
-    let body = null;
-    try { body = JSON.parse(text); } catch { body = null; }
-    return { status: response.status, body, reason: `${response.status} ${body?.message || text.slice(0, 200) || response.statusText}` };
-  } catch (error) {
-    return { status: 0, body: null, reason: error.message };
-  }
-}
-
-/**
- * Refuses the whole run, before any upload, when npm would not let this job publish one of `names`. npm's publish
- * trades the job's GitHub Actions OIDC token for a publish credential one package at a time (npm's lib/utils/oidc.js:
- * POST <registry>/-/npm/v1/oidc/token/exchange/package/<name>), and when a package's trusted publisher refuses that
- * trade (npm expires an entry no publish used within about two days of its creation) npm goes on without a credential
- * and that upload fails with ENEEDAUTH, after earlier packages were uploaded. The same exchange, made first for every
- * package, uploads nothing; the short-lived credentials it returns are left unused.
- */
-async function assertTrustedPublishers(names, registry, env = process.env) {
-  const audience = `npm:${new URL(registry).hostname}`;
-  const request = new URL(env.ACTIONS_ID_TOKEN_REQUEST_URL);
-  request.searchParams.append("audience", audience);
-  const identity = await requestJson(request, { headers: { Accept: "application/json", Authorization: `Bearer ${env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}` } });
-  if (!identity.body?.value) {
-    throw new Error(`GitHub gave this job no OIDC token for ${audience} (${identity.reason}), so nothing was uploaded: run the publish workflow again.`);
-  }
-  const results = await Promise.all(names.map(async (name) => [name, await requestJson(
-    new URL(`/-/npm/v1/oidc/token/exchange/package/${name.replace("/", "%2f")}`, registry),
-    { method: "POST", headers: { Accept: "application/json", Authorization: `Bearer ${identity.body.value}` } })]));
-  const failed = results.filter(([, result]) => !result.body?.token);
-  if (!failed.length) return;
-  throw new Error(`npm would not let this workflow publish ${failed.length} of the ${names.length} packages this release uploads, so nothing ` +
-    `was uploaded:\n${failed.map(([name, result]) => `- ${name} (${result.reason}): ${result.status >= 400 && result.status < 500
-      ? "recreate its trusted publisher on npmjs.com" : "npm could not be asked; run the publish workflow again"}`).join("\n")}\n`);
-}
-
 /**
  * What a commit's CI says, from its GitHub Actions runs on push: "green" when there is at least one and every one
  * completed as success, skipped or neutral; otherwise the reason it is not.
@@ -598,16 +507,19 @@ function git(repoRoot, args) {
   }).trim();
 }
 
-// The checkout a release writes from: on `branch` (main for every publish; a
-// pin may name another with --branch), clean, and at origin's commit for that
+// The checkout a release writes from: on `branch` (main for every publish but a
+// line release's, whose is release/<line>; a pin may name another with
+// --branch), clean, and at origin's commit for that
 // branch. The tool never switches or resets branches; the caller checks out.
 // allowAhead is for a caller that pushes nothing: its local commits stay local,
 // so only a checkout missing part of origin's branch is unsafe. anyBranch is for
 // a publish that pushes nothing: any branch, or a detached HEAD, whose HEAD is
 // origin's commit for `branch`. Returns the current branch ("" when detached).
-// intent names the command in each refusal: a pin is refused as a pin, never as a publish.
+// intent names the command in each refusal: a pin is refused as a pin, never as a publish, and "line" (a line
+// release, whose branch is release/<line>) as `publish --line <line>`.
 function assertReleaseCheckout(repoRoot, { allowAhead = false, anyBranch = false, branch = "main", intent = "publish" } = {}) {
-  const action = branch !== "main" ? `pin --branch ${branch}` : intent === "pin" ? "pin" : "Publish";
+  const action = intent === "line" ? `publish --line ${branch.replace(/^release\//u, "")}`
+    : branch !== "main" ? `pin --branch ${branch}` : intent === "pin" ? "pin" : "Publish";
   const current = git(repoRoot, ["branch", "--show-current"]);
   if (!anyBranch && current !== branch) {
     throw new Error(`${action} requires the ${branch} branch.`);
@@ -800,6 +712,41 @@ async function uploadInDependencyOrder(entries, recordsByName, upload) {
   if (waiting.length) throw new Error(`No upload order puts every package after the packages it requires: ${waiting.map(entry => entry.name).join(", ")}.`);
 }
 
+/**
+ * The npm arguments of a publish's uploads and dist-tag moves, and the configuration its registry reads take. With
+ * NPM_TOKEN, a private configuration in `directory` holding it; without, the maintainer's own npm login (`npm login`), and
+ * npm asks for each upload's 2FA code itself, as packages whose Publishing access disallows tokens require. Trusted
+ * publishing writes no configuration and runs no whoami.
+ */
+async function npmPublishLogin(registry, directory, records, trustedPublishing) {
+  const token = String(process.env.NPM_TOKEN || "").trim();
+  let configPath = trustedPublishing || !token ? "" : await createNpmUserConfig(registry, directory, records);
+  // Trusted publishing has no login for whoami to show: assertTrustedPublishers checks its OIDC identity instead.
+  if (!trustedPublishing && configPath) {
+    // A token npm refuses (the packages disallow tokens, or it expired) gives way to the maintainer's own login.
+    try {
+      await runNpm(["whoami", "--registry", registry, "--userconfig", configPath]);
+    } catch {
+      process.stdout.write("npm refuses NPM_TOKEN; publishing with your own npm login instead.\n");
+      configPath = "";
+    }
+  }
+  const npmArgs = ["--registry", registry, "--workspaces=false", ...(configPath ? ["--userconfig", configPath] : [])];
+  if (!trustedPublishing && !configPath) {
+    try {
+      await runNpm(["whoami", "--registry", registry]);
+    } catch (error) {
+      throw new Error(`You are not logged in to npm (${error.message}): run \`npm login\`, then publish again; npm asks for a 2FA code at each upload.`);
+    }
+  }
+  return { configPath, npmArgs };
+}
+
+// Uploads a tarball under the dist-tag `tag`; a trusted publish adds provenance.
+function uploadTarball(tarball, tag, { trustedPublishing, npmArgs }) {
+  return runNpm(["publish", tarball, "--access", "public", "--tag", tag, ...(trustedPublishing ? ["--provenance"] : []), ...npmArgs]);
+}
+
 // `carried` (from a publish's preparation) supplies tarballs already packed; publish still rechecks every exact
 // version against npm before any upload.
 // `trustedPublishing`: npm authenticates each upload with the job's OIDC identity and adds provenance; no token is read.
@@ -812,28 +759,7 @@ async function publishRelease(records, { cwd: repoRoot, registry, trustedPublish
   const recordsByName = new Map(records.map((record) => [record.name, record]));
   const directory = await mkdtemp(path.join(tmpdir(), "jskit-release-"));
   try {
-    // With NPM_TOKEN, a private configuration holding it; without, the maintainer's own npm login (`npm login`), and
-    // npm asks for each upload's 2FA code itself, as packages whose Publishing access disallows tokens require.
-    const token = String(process.env.NPM_TOKEN || "").trim();
-    let configPath = trustedPublishing || !token ? "" : await createNpmUserConfig(registry, directory, records);
-    // Trusted publishing has no login for whoami to show: assertTrustedPublishers checks its OIDC identity instead.
-    if (!trustedPublishing && configPath) {
-      // A token npm refuses (the packages disallow tokens, or it expired) gives way to the maintainer's own login.
-      try {
-        await runNpm(["whoami", "--registry", registry, "--userconfig", configPath]);
-      } catch {
-        process.stdout.write("npm refuses NPM_TOKEN; publishing with your own npm login instead.\n");
-        configPath = "";
-      }
-    }
-    const npmArgs = ["--registry", registry, "--workspaces=false", ...(configPath ? ["--userconfig", configPath] : [])];
-    if (!trustedPublishing && !configPath) {
-      try {
-        await runNpm(["whoami", "--registry", registry]);
-      } catch (error) {
-        throw new Error(`You are not logged in to npm (${error.message}): run \`npm login\`, then publish again; npm asks for a 2FA code at each upload.`);
-      }
-    }
+    const { configPath, npmArgs } = await npmPublishLogin(registry, directory, records, trustedPublishing);
     const inspection = createPublicationInspection({ directory, registry, configPath });
     const histories = await assertNoNewerVersions(records, inspection);
     const tarballs = carried ? await committedTarballs(repoRoot, records, carried) : new Map();
@@ -849,8 +775,7 @@ async function publishRelease(records, { cwd: repoRoot, registry, trustedPublish
       await assertTrustedPublishers(uploading.map(entry => entry.name), registry);
     }
     for (const entry of uploading) await assertGitModes(entry.tarball, `${entry.name}@${entry.version}`);
-    const upload = (entry, tag) => runNpm(["publish", entry.tarball, "--access", "public", "--tag", tag,
-      ...(trustedPublishing ? ["--provenance"] : []), ...npmArgs]);
+    const upload = (entry, tag) => uploadTarball(entry.tarball, tag, { trustedPublishing, npmArgs });
     await uploadInDependencyOrder(uploading.filter(entry => entry.name !== CATALOG_PACKAGE), recordsByName,
       entry => upload(entry, "latest"));
     const catalog = plan.find(entry => entry.name === CATALOG_PACKAGE);
@@ -865,6 +790,67 @@ async function publishRelease(records, { cwd: repoRoot, registry, trustedPublish
   process.stdout.write("Publish complete.\n");
 }
 
+/**
+ * `publish --line <line>`: uploads only @jskit-ai/jskit-catalog, a <line>.x version, from origin's release/<line> branch,
+ * under the line-<line> dist-tag. It never uploads under latest and moves no dist-tag, so latest keeps naming the newest
+ * line's catalog, the one `npx @jskit-ai/jskit-catalog@latest` runs. The branch holds a hand-prepared catalog, and its
+ * other packages are a mix of the lines' published versions, so it prepares nothing, and before the upload checks only
+ * the catalog against npm (no newer version on its line; an identical published version is skipped, different contents
+ * under it refused) and that npm has every version the catalog pins. A dry run says what it would upload.
+ * @param {{ cwd: string, registry: string, line: string, dryRun: boolean, trustedPublishing: boolean }} options
+ */
+async function publishLine({ cwd: repoRoot, registry, line, dryRun, trustedPublishing }) {
+  if (trustedPublishing && !dryRun) assertTrustedPublishingEnvironment(repoRoot);
+  assertReleaseCheckout(repoRoot, { anyBranch: true, branch: `release/${line}`, intent: "line" });
+  const record = (await discoverReleasePackages(repoRoot)).find(candidate => candidate.name === CATALOG_PACKAGE);
+  if (!record) throw new Error(`publish --line ${line} publishes ${CATALOG_PACKAGE}, and this checkout has no such package.`);
+  const { version } = record.packageJson;
+  const spec = `${CATALOG_PACKAGE}@${version}`;
+  if (!version.startsWith(`${line}.`)) {
+    throw new Error(`publish --line ${line} publishes only a ${line}.x ${CATALOG_PACKAGE}, and this checkout's is ${version}.`);
+  }
+  assertNoOutsidePathDependencies([record], repoRoot);
+  const directory = await mkdtemp(path.join(tmpdir(), "jskit-release-"));
+  try {
+    // A dry run reads the registry as a preparation does, with NPM_TOKEN when it is set, and checks no login.
+    const token = String(process.env.NPM_TOKEN || "").trim();
+    const { configPath, npmArgs } = dryRun ? { configPath: token ? await createNpmUserConfig(registry, directory, [record]) : "", npmArgs: [] }
+      : await npmPublishLogin(registry, directory, [record], trustedPublishing);
+    const inspection = createPublicationInspection({ directory, registry, configPath });
+    const newer = (await inspection.versions(record))
+      .filter(published => /^\d+\.\d+\.\d+$/u.test(published) && published.startsWith(`${line}.`) && compareVersions(published, version) > 0)
+      .sort(compareVersions).at(-1);
+    if (newer) {
+      throw new Error(`${CATALOG_PACKAGE}: checkout version ${version} is behind published ${newer} on the ${line} line. ` +
+        `Update release/${line} before publishing it.`);
+    }
+    const pins = await catalogPins(record, record);
+    const served = await inParallel(pins, ([name, pinned]) => inspection.version({ name, dir: repoRoot, packageJson: { version: pinned } }));
+    const missing = pins.filter((pin, index) => served[index] === null);
+    if (missing.length) {
+      throw new Error(`${spec} pins versions npm does not have, so nothing was uploaded:\n${missing.map(([name, pinned]) => `- ${name}@${pinned}`)
+        .join("\n")}\nA line release publishes only the catalog: publish those versions first, or pin published ones on release/${line}.`);
+    }
+    const [entry] = await planPublication([record], { inspection });
+    const tag = `line-${line}`;
+    if (entry.state === "skip") {
+      process.stdout.write(`${spec} is already published; publish --line ${line} uploads nothing.\n`);
+    } else {
+      if (trustedPublishing) assertTrustedRepository([record], repoRoot);
+      if (dryRun) {
+        process.stdout.write(`Publish --line ${line} would upload ${spec} under the ${tag} dist-tag; latest stays where it is.\n`);
+      } else {
+        if (trustedPublishing) await assertTrustedPublishers([record.name], registry);
+        await assertGitModes(entry.tarball, spec);
+        await uploadTarball(entry.tarball, tag, { trustedPublishing, npmArgs });
+      }
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+  process.stdout.write(dryRun ? "Publish dry-run complete.\n" : "Publish complete.\n");
+}
+
 const branchName = branch => branch ? `the ${branch} branch` : "a detached HEAD";
 
 // publish on main: prepare the clean, current checkout, commit and push the
@@ -875,7 +861,12 @@ const branchName = branch => branch ? `the ${branch} branch` : "a detached HEAD"
 // needs preparation. A dry run only reports the plan and which of the two runs.
 // --trusted-publishing (the publish workflow) always takes the second path, on main too: the workflow pushes nothing,
 // so it uploads only a release main already holds, through the job's OIDC identity, once CI passed on that commit.
+// --line publishes only an older line's catalog, from release/<line>: publishLine.
 async function publishCommand(options) {
+  if (options.line) {
+    await publishLine(options);
+    return;
+  }
   const trusted = options.trustedPublishing;
   if (trusted && !options.dryRun) assertTrustedPublishingEnvironment(options.cwd);
   if (options.dryRun) {

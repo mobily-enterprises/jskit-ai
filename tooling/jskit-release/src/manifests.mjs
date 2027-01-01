@@ -53,6 +53,14 @@ function nextVersion(version, { newLine = false } = {}) {
   return major === 0 ? `0.${minor + 1}.0` : `${major + 1}.0.0`;
 }
 
+// Orders two x.y.z versions: negative when `left` is older, positive when newer, 0 when equal.
+function compareVersions(left, right) {
+  const a = left.split(".").map(part => parseInt(part, 10));
+  const b = right.split(".").map(part => parseInt(part, 10));
+  for (let index = 0; index < 3; index++) if (a[index] !== b[index]) return a[index] - b[index];
+  return 0;
+}
+
 // The folders a workspace or jskitRelease.manifests pattern can name, as jskit-catalog's project-manifests.mjs finds an
 // app's modules, so the pin, jskit update and jskit check read one module set: every folder holding a package.json,
 // relative to the root, never inside one of these folders or a dot folder.
@@ -437,6 +445,7 @@ export {
   collectPatternPackageJsonPaths,
   collectPublishDependencies,
   collectVersionMismatches,
+  compareVersions,
   currentVersionMap,
   discoverManifests,
   discoverReleasePackages,

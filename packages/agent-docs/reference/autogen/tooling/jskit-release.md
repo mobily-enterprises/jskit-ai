@@ -29,6 +29,7 @@ Exports
 - `collectPatternPackageJsonPaths(packageRoot, nestedManifests = ["patterns", "examples"])`
 - `collectPublishDependencies(packageJson, localNames)`
 - `collectVersionMismatches(packageJson, versions, source)`
+- `compareVersions(left, right)`
 - `currentVersionMap(records)`
 - `discoverManifests(repoRoot)`
 - `discoverReleasePackages(repoRoot)`
@@ -100,7 +101,6 @@ Exports
 Local functions
 - `normalizeRegistryUrl(value)`
 - `runNpm(args, { cwd } = {})`
-- `compareVersions(left, right)`
 - `assertNoNewerVersions(records, inspection)`
 - `lockfileNeedsUpdate(records, repoRoot)`
 - `runPrepareCommand(source, config)`
@@ -108,12 +108,6 @@ Local functions
 - `withoutIgnored(repoRoot, files)`
 - `prepareRelease({ cwd: repoRoot, dryRun, registry, report = false, carry = false, apply = true })`
 - `createNpmUserConfig(registry, directory, records = [])`
-- `githubRepository(url)`
-- `assertTrustedPublishingEnvironment(repoRoot, env = process.env)`
-- `manifestRepository(packageJson)`
-- `assertTrustedRepository(records, repoRoot, env = process.env)`
-- `requestJson(url, init)`
-- `assertTrustedPublishers(names, registry, env = process.env)`
 - `ciRunsVerdict(response)`
 - `assertCiGreen(repoRoot, { override = "" } = {})`
 - `git(repoRoot, args)`
@@ -125,7 +119,10 @@ Local functions
 - `uploadCatalogAsLatest(entry, record, inspection, upload)`
 - `committedTarballs(repoRoot, records, { entries, staged })`
 - `uploadInDependencyOrder(entries, recordsByName, upload)`
+- `npmPublishLogin(registry, directory, records, trustedPublishing)`
+- `uploadTarball(tarball, tag, { trustedPublishing, npmArgs })`
 - `publishRelease(records, { cwd: repoRoot, registry, trustedPublishing = false }, carried = null)`
+- `publishLine({ cwd: repoRoot, registry, line, dryRun, trustedPublishing })`
 - `branchName(branch)`
 - `publishCommand(options)`
 - `forgetPinnedLockEntries(repoRoot, names)`
@@ -135,6 +132,16 @@ Local functions
 - `runPinStep(repoRoot, name, argv, env = process.env)`
 - `writeInstalledAgentsBlock(repoRoot)`
 - `pinCommand({ cwd: repoRoot, from, dryRun, noCommit, noPush, branch })`
+
+### `src/trusted-publishing.mjs`
+Exports
+- `assertTrustedPublishers(names, registry, env = process.env)`
+- `assertTrustedPublishingEnvironment(repoRoot, env = process.env)`
+- `assertTrustedRepository(records, repoRoot, env = process.env)`
+- `githubRepository(url)`
+Local functions
+- `manifestRepository(packageJson)`
+- `requestJson(url, init)`
 
 ### bin
 

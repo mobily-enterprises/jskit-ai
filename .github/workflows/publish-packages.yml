@@ -5,7 +5,8 @@ name: Publish Packages
 # on npmjs.com names this repository, this file (publish-packages.yml) and the npm-publish environment. Run it from
 # main once the release commit (`jskit-release prepare`, committed and pushed) is on main; it does not wait for that
 # commit's Verify run. `jskit-release publish --trusted-publishing` refuses any other commit, and commits and pushes
-# nothing.
+# nothing. With the `line` input (0.2, say), run it from the branch release/<line> instead: it publishes only that older
+# line's @jskit-ai/jskit-catalog, under the line-<line> dist-tag, never latest (`jskit-release publish --line`).
 on:
   workflow_dispatch:
     inputs:
@@ -14,6 +15,11 @@ on:
         required: false
         type: boolean
         default: false
+      line:
+        description: Publish only the catalog of this older release line (0.2, say), from branch release/<line>; empty publishes main's release
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -31,8 +37,8 @@ jobs:
   # It runs no tests and does not wait for Verify on the commit it publishes, as the owner asked (17 Dec 2026): the
   # release is published as soon as it is on main.
   publish:
-    # A release is published from main only.
-    if: github.ref == 'refs/heads/main'
+    # A release is published from main only, and a line's catalog (the line input) from release/<line> only.
+    if: (github.ref == 'refs/heads/main' && inputs.line == '') || (inputs.line != '' && github.ref == format('refs/heads/release/{0}', inputs.line))
     runs-on: ubuntu-latest
     # The environment each package's npm trusted publisher names: only a job in it can publish, and its protection rules
     # (required reviewers, say) gate every release.
@@ -42,7 +48,8 @@ jobs:
       # npm trusted publishing: npm exchanges this job's OIDC token for a one-time publish credential.
       id-token: write
     steps:
-      # The exact commit the run was started on, detached: jskit-release refuses it unless it is still origin's main.
+      # The exact commit the run was started on, detached: jskit-release refuses it unless it is still origin's main (or,
+      # with the line input, origin's release/<line>).
       - name: Checkout
         uses: actions/checkout@v7
         with:
@@ -58,16 +65,23 @@ jobs:
         run: npm ci
 
       # Trusted publishing: no NPM_TOKEN or NODE_AUTH_TOKEN (jskit-release refuses either), and setup-node is given no
-      # registry-url, whose .npmrc would read NODE_AUTH_TOKEN.
+      # registry-url, whose .npmrc would read NODE_AUTH_TOKEN. The line input reaches the script as LINE, checked before
+      # use, never as text written into the script.
       - name: Publish coordinated packages
         shell: bash
+        env:
+          LINE: ${{ inputs.line }}
         run: |
           set -euo pipefail
           npm --version
+          if [[ -n "$LINE" && ! "$LINE" =~ ^[0-9]+\.[0-9]+$ ]]; then
+            echo "The line input must be <major>.<minor> (0.2, say), not \"$LINE\"." >&2
+            exit 1
+          fi
           if [[ "${{ inputs.dry_run }}" == "true" ]]; then
-            npm run npm-publish:dry-run -- --trusted-publishing
+            npm run npm-publish:dry-run -- --trusted-publishing ${LINE:+--line "$LINE"}
           else
-            npm run npm-publish -- --trusted-publishing
+            npm run npm-publish -- --trusted-publishing ${LINE:+--line "$LINE"}
           fi
 
       - name: Verify published registry state
